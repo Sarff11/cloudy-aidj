@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"testing"
@@ -106,5 +107,144 @@ func TestRestorePlayingState(t *testing.T) {
 	}
 	if p.Position().Milliseconds() != 12345 {
 		t.Fatalf("restored position = %dms, want 12345ms", p.Position().Milliseconds())
+	}
+}
+
+type stubConstDecoder struct {
+	rate   int
+	total  int64
+	pos    int64
+	sample float32
+}
+
+func (d *stubConstDecoder) SampleRate() int { return d.rate }
+func (d *stubConstDecoder) Channels() int   { return 2 }
+func (d *stubConstDecoder) Len() int64      { return d.total }
+func (d *stubConstDecoder) Read(dst []float32) (int, error) {
+	rem := d.total - d.pos
+	if rem <= 0 {
+		return 0, io.EOF
+	}
+	want := min(int64(len(dst)/2), rem)
+	for i := int64(0); i < want; i++ {
+		dst[2*i] = d.sample
+		dst[2*i+1] = d.sample
+	}
+	d.pos += want
+	if d.pos >= d.total {
+		return int(want * 2), io.EOF
+	}
+	return int(want * 2), nil
+}
+func (d *stubConstDecoder) SetPosition(frame int64) error {
+	d.pos = frame
+	return nil
+}
+
+// fetchDJIntro decodes a verified Douhua MP3 to stereo PCM and resampleStereo
+// preserves duration across sample-rate changes (e.g. 44.1 kHz to 96 kHz).
+func TestFetchDJIntroAndResample(t *testing.T) {
+	orig := djHTTPTransport
+	defer func() { djHTTPTransport = orig }()
+
+	sampleMP3, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	djHTTPTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(sampleMP3)), Request: r}, nil
+	})
+	pcm, err := fetchDJIntro(context.Background(), &netease.DJIntro{
+		AudioURL: "https://aidj.music.126.net/intro.mp3",
+		Voice:    netease.DouhuaTimbreKey,
+		GainDB:   -3.6,
+	})
+	if err != nil {
+		t.Fatalf("fetchDJIntro failed: %v", err)
+	}
+	if pcm.rate != 44100 || len(pcm.samples) == 0 || len(pcm.samples)%2 != 0 {
+		t.Fatalf("unexpected decoded PCM: rate=%d len=%d", pcm.rate, len(pcm.samples))
+	}
+	up := resampleStereo(pcm.samples, 44100, 96000)
+	wantFrames := int(math.Round(float64(len(pcm.samples)/2) * 96000.0 / 44100.0))
+	if got := len(up) / 2; absInt(got-wantFrames) > 2 {
+		t.Fatalf("resampled frames = %d, want ~%d", got, wantFrames)
+	}
+}
+
+func absInt(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+// djOverlay ducks the song intro, mixes Douhua voice after lead-in, smoothly
+// restores music to full gain after voice ends, and cancels cleanly on seek.
+func TestDJOverlayDuckingMixAndSeekCancel(t *testing.T) {
+	const rate = 1000 // small rate for exact deterministic frame checks
+	music := &stubConstDecoder{rate: rate, total: 5 * rate, sample: 0.5}
+	voiceFrames := rate // 1.0s of voice at +0.4
+	voiceSamples := make([]float32, voiceFrames*2)
+	for i := range voiceSamples {
+		voiceSamples[i] = 0.4
+	}
+	doneCount := 0
+	ov := newDJOverlay(music, &djVoicePCM{samples: voiceSamples, rate: rate, gainDB: -4.0}, 1.0, false, func() {
+		doneCount++
+	})
+	if !ov.active() {
+		t.Fatal("overlay should be active initially")
+	}
+
+	// Read 4 seconds in 100-frame chunks.
+	buf := make([]float32, 200)
+	var all []float32
+	for len(all) < 4*rate*2 {
+		n, err := ov.Read(buf)
+		all = append(all, buf[:n]...)
+		if err != nil {
+			break
+		}
+	}
+	// Frame 100 (0.10s, inside 0.35s lead-in): pure ducked music = 0.5 * djDuckGain.
+	gotLead := all[100*2]
+	wantLead := float32(0.5 * djDuckGain)
+	if math.Abs(float64(gotLead-wantLead)) > 0.005 {
+		t.Fatalf("lead-in sample = %.4f, want %.4f", gotLead, wantLead)
+	}
+	// Frame 800 (0.80s, middle of 1.0s voiceover): ducked music + voice > ducked music alone.
+	gotMix := all[800*2]
+	if gotMix <= wantLead+0.20 {
+		t.Fatalf("mixed voiceover sample = %.4f, expected clearly above ducked music %.4f", gotMix, wantLead)
+	}
+	// Frame 3000 (3.0s, well after 0.35s + 1.0s + 1.2s restore): full music = 0.5.
+	gotRestored := all[3000*2]
+	if math.Abs(float64(gotRestored-0.5)) > 0.005 {
+		t.Fatalf("restored music sample = %.4f, want 0.5000", gotRestored)
+	}
+	if ov.active() || doneCount != 1 {
+		t.Fatalf("after completion: active=%v doneCount=%d, want (false, 1)", ov.active(), doneCount)
+	}
+
+	// Seeking past the intro cancels an active overlay and restores music smoothly.
+	music2 := &stubConstDecoder{rate: rate, total: 5 * rate, sample: 0.5}
+	cancelDone := 0
+	ov2 := newDJOverlay(music2, &djVoicePCM{samples: voiceSamples, rate: rate, gainDB: -4.0}, 1.0, false, func() {
+		cancelDone++
+	})
+	if err := ov2.SetPosition(2 * rate); err != nil {
+		t.Fatal(err)
+	}
+	if ov2.active() || cancelDone != 1 {
+		t.Fatalf("after seek cancel: active=%v cancelDone=%d, want (false, 1)", ov2.active(), cancelDone)
+	}
+	// Read 0.5s after seek: should finish 0.25s cancel ramp and reach 0.5.
+	post := make([]float32, rate) // 500 frames = 0.5s
+	if _, err := ov2.Read(post); err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(float64(post[400*2]-0.5)) > 0.005 {
+		t.Fatalf("post-seek sample = %.4f, want 0.5000", post[400*2])
 	}
 }

@@ -163,6 +163,7 @@ type Player struct {
 	crossNext  *crossing     // the next track comes in under the one before
 	crossing   *crossing     // the track loading comes in under the one before
 	deck       *deck         // the last of the sound of the track playing
+	djOverlay  *djOverlay    // Douhua intro voiceover mixed over the song's opening
 	armed      *armed        // the end of the track playing, set to fade out
 	tail       *tail         // the track before, fading out under this one
 
@@ -1051,7 +1052,7 @@ func (p *Player) stop() {
 			out.Close()
 		})
 	}
-	p.out, p.stream, p.info, p.stretcher, p.layer, p.curSpeed = nil, nil, nil, nil, nil, 1
+	p.out, p.stream, p.info, p.stretcher, p.layer, p.djOverlay, p.curSpeed = nil, nil, nil, nil, nil, nil, 1
 	p.loading = false
 	p.seeking = false
 	p.fade.attach(nil, 1)
@@ -1159,23 +1160,25 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 	// A preload with its audio in plays now, with no wait for a post:
 	// the end of one track runs into the start of the next.
 	if pre != nil && pre.ready() {
-		p.opened(gen, t, pre.info, pre.s, pre.err, skipped, direction, crossIn)
+		p.opened(gen, t, pre.info, pre.s, pre.djIntro, pre.err, skipped, direction, crossIn)
 		return
 	}
+	wantIntro := from == 0 && retries == 0
 	go func() {
 		var info *netease.Stream
 		var s stream
+		var introPCM *djVoicePCM
 		var err error
 		if pre != nil {
 			select {
 			case <-pre.audio:
-				info, s, err = pre.info, pre.s, pre.err
+				info, s, introPCM, err = pre.info, pre.s, pre.djIntro, pre.err
 			case <-ctx.Done():
 				pre.discard()
 				err = ctx.Err()
 			}
 		} else {
-			info, s, err = p.openContext(ctx, t, level)
+			info, s, introPCM, err = p.openWithDJIntro(ctx, t, level, wantIntro)
 		}
 		p.post(func() {
 			if gen != p.gen {
@@ -1184,14 +1187,14 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 				}
 				return
 			}
-			p.opened(gen, t, info, s, err, skipped, direction, crossIn)
+			p.opened(gen, t, info, s, introPCM, err, skipped, direction, crossIn)
 		})
 	}()
 }
 
 // opened plays track t, its audio opened, or tells why it cannot: the
 // load of gen, which is the current one.
-func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream, err error, skipped, direction int, crossIn time.Duration) {
+func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream, introPCM *djVoicePCM, err error, skipped, direction int, crossIn time.Duration) {
 	if p.cancelLoad != nil {
 		p.cancelLoad()
 		p.cancelLoad = nil
@@ -1263,8 +1266,20 @@ func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream
 	// track of a higher rate below it. A shared output ignores it.
 	audio.SetRate(shaped.SampleRate())
 	dk.st = p.stretcher
-	p.deck, p.armed = dk, nil
-	p.out = audio.NewPlayer(dk)
+	p.deck, p.armed, p.djOverlay = dk, nil, nil
+	var src audio.Decoder = dk
+	if introPCM != nil && p.pending == 0 {
+		ov := newDJOverlay(dk, introPCM, p.gain, p.Normalize != nil && p.Normalize(), func() {
+			p.post(func() {
+				if gen == p.gen && p.Changed != nil {
+					p.Changed()
+				}
+			})
+		})
+		p.djOverlay = ov
+		src = ov
+	}
+	p.out = audio.NewPlayer(src)
 	// Coming in under the one before, its deck brings it in on the frame
 	// planned; from its middle, as a session picked up again, it fades
 	// in, as it does with no song to come in under.

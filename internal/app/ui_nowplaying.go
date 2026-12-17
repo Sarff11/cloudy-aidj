@@ -630,7 +630,7 @@ func (a *app) npControls(c *ui.Context, tr *netease.Track, accent ui.Color, calm
 			if tr.ProgramID != 0 {
 				// An episode's speed, where a song shows its quality.
 				a.speedButton(c)
-			} else if tr.IsDJAudio() {
+			} else if tr.IsDJAudio() || pl.DJOverlayActive() {
 				a.djVoiceBadge(c)
 			} else {
 				a.qualityBadge(c)

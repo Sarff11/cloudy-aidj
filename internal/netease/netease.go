@@ -83,14 +83,29 @@ type Track struct {
 	Origin *struct {
 		ID int64 `json:"songId"`
 	} `json:"originSongSimpleData,omitempty"`
-	// AudioURL and DJVoice hold an ephemeral private DJ voice clip in memory
-	// only. They are omitted from JSON so signed URLs are never written to disk.
-	AudioURL string `json:"-"`
-	DJVoice  string `json:"-"`
+	// AudioURL and DJVoice hold an ephemeral standalone private DJ voice clip
+	// in memory only. DJIntro holds an ephemeral voiceover clip mixed over the
+	// song's intro (fadeInOut). All are omitted from JSON so signed URLs are
+	// never written to disk.
+	AudioURL string   `json:"-"`
+	DJVoice  string   `json:"-"`
+	DJIntro  *DJIntro `json:"-"`
 }
 
-// IsDJAudio reports whether t is a private DJ commentary voice clip.
+// DJIntro holds an ephemeral official private DJ commentary clip paired with a
+// song to mix over its intro with music ducking.
+type DJIntro struct {
+	AudioURL   string
+	Voice      string
+	DurationMS int64
+	GainDB     float64
+}
+
+// IsDJAudio reports whether t is a standalone private DJ commentary voice clip.
 func (t *Track) IsDJAudio() bool { return t != nil && t.AudioURL != "" }
+
+// HasDJIntro reports whether t carries an ephemeral intro voiceover clip.
+func (t *Track) HasDJIntro() bool { return t != nil && t.DJIntro != nil && t.DJIntro.AudioURL != "" }
 
 // Privilege is what NetEase lets the listener signed in, or nobody, do
 // with a track.

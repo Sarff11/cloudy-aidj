@@ -210,6 +210,8 @@ func (a *app) djToggleButton(c *ui.Context, muted, active ui.Color, glyph, size 
 	switch {
 	case a.radioStarting == aidjRadio:
 		tip = "正在开启豆花伴听…（点击取消）"
+	case a.pl.DJOverlayActive():
+		tip = "豆花前奏解读中 · 拖动进度条可跳过，点击退出"
 	case a.pl.Radio() == aidjRadio && a.hasAIDJSnapshot():
 		tip = "豆花伴听中 · 点击关闭并恢复原列表"
 	case a.pl.Radio() == aidjRadio:
@@ -222,13 +224,17 @@ func (a *app) djToggleButton(c *ui.Context, muted, active ui.Color, glyph, size 
 	return btn
 }
 
-// djVoiceBadge labels a playing Douhua commentary clip in Now Playing where a
-// song shows its quality badge.
+// djVoiceBadge labels a playing Douhua commentary clip (or active intro
+// voiceover) in Now Playing where a song shows its quality badge.
 func (a *app) djVoiceBadge(c *ui.Context) {
 	ink := a.pal.accent
+	label := "豆花 · 私人 DJ"
+	if a.pl.DJOverlayActive() {
+		label = "豆花前奏解读中"
+	}
 	ui.Box(c.Key("dj-voice-badge")).Height(16).Padding(0, 6).Radius(4).Center().Border(1, ink.Alpha(0.65)).
-		Label("豆花 · 私人 DJ").Children(func() {
-		ui.Text(c, "豆花 · 私人 DJ").FontSize(9.5).FontWeight(800).LetterSpacing(0.4).TextColor(ink).SingleLine()
+		Label(label).Children(func() {
+		ui.Text(c, label).FontSize(9.5).FontWeight(800).LetterSpacing(0.4).TextColor(ink).SingleLine()
 	})
 }
 

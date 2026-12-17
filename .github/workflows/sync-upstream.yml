@@ -75,7 +75,7 @@ jobs:
             echo "New upstream target found: $target ($merge_ref)"
           fi
 
-      - name: Merge upstream while preserving fork updates config
+      - name: Merge upstream while preserving fork updates config and README
         if: steps.fetch.outputs.merged == 'true'
         id: merge
         env:
@@ -84,37 +84,50 @@ jobs:
           set -euo pipefail
           target="${{ steps.fetch.outputs.target }}"
           merge_ref="${{ steps.fetch.outputs.merge_ref }}"
-          # Save our fork's updates block before merging so upstream cannot redirect updates back.
+          # Save our fork's updates block and custom README before merging so upstream never overwrites them.
           jq '.updates // empty' mygo.json > "$RUNNER_TEMP/fork-updates.json"
+          cp README.md "$RUNNER_TEMP/fork-readme.md"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           if ! git merge --no-edit "$merge_ref"; then
             conflicts="$(git diff --name-only --diff-filter=U)"
-            # Auto-resolve mygo.json if it is the only conflict: take upstream version + fork updates.
-            if [ "$conflicts" = "mygo.json" ]; then
-              git checkout --theirs mygo.json
-              if [ -s "$RUNNER_TEMP/fork-updates.json" ]; then
-                jq --slurpfile up "$RUNNER_TEMP/fork-updates.json" '.updates = $up[0]' mygo.json > "$RUNNER_TEMP/mygo.json"
-                mv "$RUNNER_TEMP/mygo.json" mygo.json
-              else
-                jq 'del(.updates)' mygo.json > "$RUNNER_TEMP/mygo.json"
-                mv "$RUNNER_TEMP/mygo.json" mygo.json
-              fi
-              git add mygo.json
-              git commit --no-edit
-            else
+            unresolved=""
+            for f in $conflicts; do
+              case "$f" in
+                mygo.json)
+                  git checkout --theirs mygo.json
+                  if [ -s "$RUNNER_TEMP/fork-updates.json" ]; then
+                    jq --slurpfile up "$RUNNER_TEMP/fork-updates.json" '.updates = $up[0]' mygo.json > "$RUNNER_TEMP/mygo.json"
+                    mv "$RUNNER_TEMP/mygo.json" mygo.json
+                  else
+                    jq 'del(.updates)' mygo.json > "$RUNNER_TEMP/mygo.json"
+                    mv "$RUNNER_TEMP/mygo.json" mygo.json
+                  fi
+                  git add mygo.json
+                  ;;
+                README.md)
+                  cp "$RUNNER_TEMP/fork-readme.md" README.md
+                  git add README.md
+                  ;;
+                *)
+                  unresolved="${unresolved}${f}\n"
+                  ;;
+              esac
+            done
+            if [ -n "$unresolved" ]; then
               git merge --abort || true
-              body="Automatic merge of upstream \`$target\` hit conflicts in:\n\n\`\`\`\n$conflicts\n\`\`\`\n\nPlease resolve locally with \`git fetch upstream --no-tags +refs/tags/v*:refs/upstream-tags/v* && git merge refs/upstream-tags/$target\`."
+              body="Automatic merge of upstream \`$target\` hit conflicts in:\n\n\`\`\`\n${unresolved}\`\`\`\n\nPlease resolve locally with \`git fetch upstream --no-tags +refs/tags/v*:refs/upstream-tags/v* && git merge refs/upstream-tags/$target\`."
               gh issue create --repo "$GITHUB_REPOSITORY" \
                 --title "Upstream sync conflict: $target" \
                 --body "$(printf '%b' "$body")" || true
               exit 1
             fi
+            git commit --no-edit
           fi
 
-          # Always re-assert fork's updates config after any clean merge too.
+          # Always re-assert fork's updates config and custom README after any clean merge too.
           if [ -s "$RUNNER_TEMP/fork-updates.json" ]; then
             jq --slurpfile up "$RUNNER_TEMP/fork-updates.json" '.updates = $up[0]' mygo.json > "$RUNNER_TEMP/mygo.json"
             mv "$RUNNER_TEMP/mygo.json" mygo.json
@@ -122,8 +135,9 @@ jobs:
             jq 'del(.updates)' mygo.json > "$RUNNER_TEMP/mygo.json"
             mv "$RUNNER_TEMP/mygo.json" mygo.json
           fi
-          if ! git diff --quiet mygo.json; then
-            git add mygo.json
+          cp "$RUNNER_TEMP/fork-readme.md" README.md
+          if ! git diff --quiet mygo.json README.md; then
+            git add mygo.json README.md
             git commit --amend --no-edit
           fi
 

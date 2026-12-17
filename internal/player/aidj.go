@@ -3,11 +3,16 @@ package player
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/audio"
 	gomp3 "github.com/hajimehoshi/go-mp3"
 
 	"netease-music-mygo/internal/netease"
@@ -15,10 +20,22 @@ import (
 
 const (
 	maxDJAudioBytes   = 12 << 20
+	maxDJDecodedBytes = 40 << 20 // ~200s stereo 48kHz int16 upper bound
 	minDJAudioMS      = 300
 	maxDJAudioMS      = 180_000
 	maxDJAudioRedirs  = 4
 	djAudioReqTimeout = 18 * time.Second
+	djIntroWaitMax    = 3 * time.Second
+
+	// Intro voiceover envelope parameters, matching NetEase's fadeInOut feel:
+	// the song's opening enters softly for a brief breath, Douhua speaks over
+	// the ducked intro, and the music smoothly swells back to full level.
+	djIntroLeadSec    = 0.35
+	djIntroRestoreSec = 1.20
+	djIntroCancelSec  = 0.25
+	djVoiceFadeInSec  = 0.025
+	djVoiceFadeOutSec = 0.040
+	djDuckGain        = 0.24
 )
 
 // djHTTPTransport is swapped by tests to keep DJ audio downloads off the network.
@@ -37,46 +54,53 @@ func djHTTPClient() *http.Client {
 	}
 }
 
-// openDJAudio downloads and validates an ephemeral 豆花 private DJ MP3 clip
-// into memory (never touching the song cache) and opens it as an mp3Stream
-// with exact decoded duration.
-func openDJAudio(ctx context.Context, t netease.Track) (*netease.Stream, stream, error) {
-	if t.DJVoice != netease.DouhuaTimbreKey || !netease.ValidAudioURL(t.AudioURL) {
-		return nil, nil, netease.ErrUnavailable
+func downloadDJAudioBytes(ctx context.Context, audioURL, voice string) ([]byte, error) {
+	if voice != netease.DouhuaTimbreKey || !netease.ValidAudioURL(audioURL) {
+		return nil, netease.ErrUnavailable
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.AudioURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, audioURL, nil)
 	if err != nil {
-		return nil, nil, netease.ErrUnavailable
+		return nil, netease.ErrUnavailable
 	}
 	req.Header.Set("User-Agent", netease.UserAgent)
 	resp, err := djHTTPClient().Do(req)
 	if err != nil {
 		if errors.Is(err, netease.ErrUnavailable) {
-			return nil, nil, netease.ErrUnavailable
+			return nil, netease.ErrUnavailable
 		}
-		return nil, nil, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		switch resp.StatusCode {
 		case http.StatusForbidden, http.StatusNotFound, http.StatusGone:
 			// An expired signed voice link skips cleanly to the next track.
-			return nil, nil, netease.ErrUnavailable
+			return nil, netease.ErrUnavailable
 		default:
-			return nil, nil, &streamHTTPError{code: resp.StatusCode, status: resp.Status}
+			return nil, &streamHTTPError{code: resp.StatusCode, status: resp.Status}
 		}
 	}
 	if resp.ContentLength > maxDJAudioBytes {
-		return nil, nil, netease.ErrUnavailable
+		return nil, netease.ErrUnavailable
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDJAudioBytes+1))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(data) == 0 || len(data) > maxDJAudioBytes {
-		return nil, nil, netease.ErrUnavailable
+		return nil, netease.ErrUnavailable
 	}
+	return data, nil
+}
 
+// openDJAudio downloads and validates an ephemeral standalone 豆花 private DJ
+// MP3 clip into memory (never touching the song cache) and opens it as an
+// mp3Stream with exact decoded duration.
+func openDJAudio(ctx context.Context, t netease.Track) (*netease.Stream, stream, error) {
+	data, err := downloadDJAudioBytes(ctx, t.AudioURL, t.DJVoice)
+	if err != nil {
+		return nil, nil, err
+	}
 	durMS, err := inspectDJMP3(data, t.Duration)
 	if err != nil {
 		return nil, nil, err
@@ -110,6 +134,362 @@ func inspectDJMP3(data []byte, declaredMS int64) (int64, error) {
 		return 0, netease.ErrUnavailable
 	}
 	return durMS, nil
+}
+
+// djVoicePCM holds a decoded stereo float32 Douhua intro commentary clip in memory.
+type djVoicePCM struct {
+	samples []float32
+	rate    int
+	gainDB  float64
+}
+
+// fetchDJIntro downloads and decodes a Douhua fadeInOut intro clip into stereo
+// float32 PCM so it can be mixed directly over the song's opening.
+func fetchDJIntro(ctx context.Context, intro *netease.DJIntro) (*djVoicePCM, error) {
+	if intro == nil {
+		return nil, netease.ErrUnavailable
+	}
+	data, err := downloadDJAudioBytes(ctx, intro.AudioURL, intro.Voice)
+	if err != nil {
+		return nil, err
+	}
+	dec, err := gomp3.NewDecoder(bytes.NewReader(data))
+	if err != nil {
+		return nil, netease.ErrUnavailable
+	}
+	rate := dec.SampleRate()
+	if rate < 8000 || rate > 48000 {
+		return nil, netease.ErrUnavailable
+	}
+	raw, err := io.ReadAll(io.LimitReader(dec, maxDJDecodedBytes+1))
+	if err != nil || len(raw) < 4 || len(raw) > maxDJDecodedBytes {
+		return nil, netease.ErrUnavailable
+	}
+	frames := len(raw) / 4
+	durMS := int64(frames) * 1000 / int64(rate)
+	if durMS < minDJAudioMS || durMS > maxDJAudioMS {
+		return nil, netease.ErrUnavailable
+	}
+	samples := make([]float32, frames*2)
+	for i := 0; i < frames*2; i++ {
+		s := int16(binary.LittleEndian.Uint16(raw[i*2:]))
+		samples[i] = float32(s) / 32768.0
+	}
+	return &djVoicePCM{
+		samples: samples,
+		rate:    rate,
+		gainDB:  intro.GainDB,
+	}, nil
+}
+
+// openWithDJIntro opens track t and, when wantIntro is true and t carries a
+// Douhua fadeInOut intro clip, downloads and decodes the voiceover in parallel.
+// A failed or slow voiceover download never fails or stalls song playback.
+func (p *Player) openWithDJIntro(ctx context.Context, t netease.Track, level string, wantIntro bool) (*netease.Stream, stream, *djVoicePCM, error) {
+	if !wantIntro || !t.HasDJIntro() {
+		info, s, err := p.openContext(ctx, t, level)
+		return info, s, nil, err
+	}
+	introCtx, introCancel := context.WithCancel(ctx)
+	introCh := make(chan *djVoicePCM, 1)
+	go func() {
+		pcm, err := fetchDJIntro(introCtx, t.DJIntro)
+		if err != nil {
+			introCh <- nil
+			return
+		}
+		introCh <- pcm
+	}()
+
+	info, s, err := p.openContext(ctx, t, level)
+	if err != nil {
+		introCancel()
+		return nil, nil, nil, err
+	}
+	var introPCM *djVoicePCM
+	timer := time.NewTimer(djIntroWaitMax)
+	defer timer.Stop()
+	select {
+	case introPCM = <-introCh:
+		introCancel()
+	case <-timer.C:
+		introCancel()
+	case <-ctx.Done():
+		introCancel()
+	}
+	return info, s, introPCM, nil
+}
+
+// djOverlay wraps a song's deck to mix a Douhua intro voiceover directly over
+// the song's opening while smoothly ducking the music bed and restoring it to
+// full level when commentary ends (or when the listener seeks away).
+type djOverlay struct {
+	audio.Decoder
+	rate          int
+	voiceGain     float32
+	leadFrames    int64
+	voiceFrames   int64
+	restoreFrames int64
+	fadeInVoice   int64
+	fadeOutVoice  int64
+	cancelRamp    int64
+	onVoiceDone   func()
+
+	speaking atomic.Bool
+
+	mu              sync.Mutex
+	voice           []float32
+	pos             int64
+	cancelFrame     int64
+	cancelStartGain float64
+	done            bool
+	notified        bool
+}
+
+func newDJOverlay(base audio.Decoder, intro *djVoicePCM, songGain float64, normalized bool, onVoiceDone func()) *djOverlay {
+	targetRate := base.SampleRate()
+	if targetRate <= 0 {
+		targetRate = intro.rate
+	}
+	voice := resampleStereo(intro.samples, intro.rate, targetRate)
+	voiceFrames := int64(len(voice) / 2)
+
+	gainDB := intro.gainDB
+	if gainDB == 0 {
+		gainDB = -4.0
+	}
+	voiceTarget := loudGain(loudness{Gain: gainDB})
+	var vg float64
+	if normalized && songGain > 0 {
+		// Compensate for the song's normalizing gain applied downstream by audio.Player
+		// so Douhua's heard voice level stays steady across loud and quiet tracks.
+		vg = min(max(voiceTarget/songGain, 0.65), 1.60)
+	} else {
+		vg = min(max(voiceTarget*0.95, 0.70), 1.15)
+	}
+
+	r := float64(targetRate)
+	ov := &djOverlay{
+		Decoder:       base,
+		rate:          targetRate,
+		voice:         voice,
+		voiceGain:     float32(vg),
+		leadFrames:    int64(math.Round(djIntroLeadSec * r)),
+		voiceFrames:   voiceFrames,
+		restoreFrames: max(int64(math.Round(djIntroRestoreSec*r)), 1),
+		fadeInVoice:   int64(math.Round(djVoiceFadeInSec * r)),
+		fadeOutVoice:  int64(math.Round(djVoiceFadeOutSec * r)),
+		cancelRamp:    max(int64(math.Round(djIntroCancelSec*r)), 1),
+		cancelFrame:   -1,
+		onVoiceDone:   onVoiceDone,
+	}
+	ov.speaking.Store(voiceFrames > 0)
+	return ov
+}
+
+func (o *djOverlay) active() bool {
+	return o != nil && o.speaking.Load()
+}
+
+func (o *djOverlay) Read(dst []float32) (int, error) {
+	n, err := o.Decoder.Read(dst)
+	frames := n / 2
+
+	o.mu.Lock()
+	if o.done {
+		o.pos += int64(frames)
+		o.mu.Unlock()
+		return n, err
+	}
+	voiceEnd := o.leadFrames + o.voiceFrames
+	totalEnd := voiceEnd + o.restoreFrames
+	shouldNotify := false
+
+	for i := 0; i < frames; i++ {
+		f := o.pos + int64(i)
+		if o.cancelFrame >= 0 {
+			dt := f - o.cancelFrame
+			if dt < 0 {
+				dt = 0
+			}
+			if dt >= o.cancelRamp {
+				o.done = true
+				o.voice = nil
+				break
+			}
+			u := float64(dt) / float64(o.cancelRamp)
+			g := float32(o.cancelStartGain + (1.0-o.cancelStartGain)*(0.5-0.5*math.Cos(math.Pi*u)))
+			dst[2*i] *= g
+			dst[2*i+1] *= g
+			continue
+		}
+		switch {
+		case f < o.leadFrames:
+			dst[2*i] *= djDuckGain
+			dst[2*i+1] *= djDuckGain
+		case f < voiceEnd && o.voice != nil:
+			vIdx := f - o.leadFrames
+			vEnv := float32(1.0)
+			if o.fadeInVoice > 0 && vIdx < o.fadeInVoice {
+				vEnv = float32(vIdx) / float32(o.fadeInVoice)
+			}
+			if rem := o.voiceFrames - vIdx; o.fadeOutVoice > 0 && rem < o.fadeOutVoice {
+				if e := float32(rem) / float32(o.fadeOutVoice); e < vEnv {
+					vEnv = e
+				}
+			}
+			vg := o.voiceGain * vEnv
+			mL := dst[2*i] * djDuckGain
+			mR := dst[2*i+1] * djDuckGain
+			vL := o.voice[2*vIdx] * vg
+			vR := o.voice[2*vIdx+1] * vg
+			dst[2*i] = softLimit(mL + vL)
+			dst[2*i+1] = softLimit(mR + vR)
+		case f < totalEnd:
+			if !o.notified {
+				o.notified = true
+				o.speaking.Store(false)
+				shouldNotify = true
+			}
+			u := float64(f-voiceEnd) / float64(o.restoreFrames)
+			g := float32(djDuckGain + (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u)))
+			dst[2*i] *= g
+			dst[2*i+1] *= g
+		default:
+			o.done = true
+			o.voice = nil
+			if !o.notified {
+				o.notified = true
+				o.speaking.Store(false)
+				shouldNotify = true
+			}
+		}
+		if o.done {
+			break
+		}
+	}
+	o.pos += int64(frames)
+	if err == io.EOF && !o.done {
+		o.done = true
+		o.voice = nil
+		if !o.notified {
+			o.notified = true
+			o.speaking.Store(false)
+			shouldNotify = true
+		}
+	}
+	cb := o.onVoiceDone
+	o.mu.Unlock()
+
+	if shouldNotify && cb != nil {
+		cb()
+	}
+	return n, err
+}
+
+func (o *djOverlay) SetPosition(frame int64) error {
+	var cb func()
+	o.mu.Lock()
+	if !o.done {
+		diff := frame - o.pos
+		if diff < 0 {
+			diff = -diff
+		}
+		voiceEnd := o.leadFrames + o.voiceFrames
+		// A deliberate seek (> 0.5s jump or past the voiceover) smoothly stops
+		// commentary and brings music back to full volume; tiny in-place flushes
+		// (e.g. toggling EQ) keep the commentary aligned seamlessly.
+		if diff > int64(o.rate/2) || frame >= voiceEnd {
+			curGain := djDuckGain
+			if o.cancelFrame >= 0 {
+				dt := max(o.pos-o.cancelFrame, 0)
+				u := min(float64(dt)/float64(o.cancelRamp), 1)
+				curGain = o.cancelStartGain + (1.0-o.cancelStartGain)*(0.5-0.5*math.Cos(math.Pi*u))
+			} else if o.pos > voiceEnd {
+				u := min(float64(o.pos-voiceEnd)/float64(o.restoreFrames), 1)
+				curGain = djDuckGain + (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u))
+			}
+			o.cancelFrame = frame
+			o.cancelStartGain = curGain
+			o.voice = nil
+			if !o.notified {
+				o.notified = true
+				o.speaking.Store(false)
+				cb = o.onVoiceDone
+			}
+		}
+	}
+	o.pos = frame
+	o.mu.Unlock()
+
+	if cb != nil {
+		cb()
+	}
+	return o.Decoder.SetPosition(frame)
+}
+
+func (o *djOverlay) Close() error {
+	o.mu.Lock()
+	o.done = true
+	o.voice = nil
+	o.speaking.Store(false)
+	o.mu.Unlock()
+	if c, ok := o.Decoder.(interface{ Close() error }); ok {
+		return c.Close()
+	}
+	return nil
+}
+
+// softLimit passes samples cleanly below 0.92 and softly saturates mixed peaks
+// above that threshold so voice + music never hard-clip.
+func softLimit(x float32) float32 {
+	const knee = 0.92
+	if x > knee {
+		return float32(knee + (1.0-knee)*math.Tanh(float64(x-knee)/(1.0-knee)))
+	}
+	if x < -knee {
+		return float32(-knee - (1.0-knee)*math.Tanh(float64(-x-knee)/(1.0-knee)))
+	}
+	return x
+}
+
+// resampleStereo converts interleaved stereo float32 PCM from srcRate to
+// dstRate using 4-point Catmull-Rom cubic interpolation.
+func resampleStereo(in []float32, srcRate, dstRate int) []float32 {
+	srcFrames := len(in) / 2
+	if srcFrames == 0 || srcRate <= 0 || dstRate <= 0 || srcRate == dstRate {
+		return in
+	}
+	dstFrames := max(int(math.Round(float64(srcFrames)*float64(dstRate)/float64(srcRate))), 1)
+	out := make([]float32, dstFrames*2)
+	ratio := float64(srcRate) / float64(dstRate)
+	last := srcFrames - 1
+	for i := 0; i < dstFrames; i++ {
+		pos := float64(i) * ratio
+		idx := int(pos)
+		t := pos - float64(idx)
+		i0 := max(idx-1, 0)
+		i1 := min(idx, last)
+		i2 := min(idx+1, last)
+		i3 := min(idx+2, last)
+		out[2*i] = catmullRom(in[2*i0], in[2*i1], in[2*i2], in[2*i3], t)
+		out[2*i+1] = catmullRom(in[2*i0+1], in[2*i1+1], in[2*i2+1], in[2*i3+1], t)
+	}
+	return out
+}
+
+func catmullRom(y0, y1, y2, y3 float32, t float64) float32 {
+	a0 := -0.5*float64(y0) + 1.5*float64(y1) - 1.5*float64(y2) + 0.5*float64(y3)
+	a1 := float64(y0) - 2.5*float64(y1) + 2.0*float64(y2) - 0.5*float64(y3)
+	a2 := -0.5*float64(y0) + 0.5*float64(y2)
+	a3 := float64(y1)
+	return float32(((a0*t+a1)*t+a2)*t + a3)
+}
+
+// DJOverlayActive reports whether a Douhua intro voiceover is currently
+// speaking over the playing song's intro.
+func (p *Player) DJOverlayActive() bool {
+	return p.djOverlay != nil && p.djOverlay.active()
 }
 
 // RestorePlaying picks up a saved Session at its exact position, either

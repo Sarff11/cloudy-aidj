@@ -173,3 +173,59 @@ func TestPrivateDJRejectsWrongVoiceClip(t *testing.T) {
 		t.Fatal("expected error for M791-C2 clip, got nil")
 	}
 }
+
+// PrivateDJ attaches fadeInOut commentary targeting the next song as Track.DJIntro
+// so it plays over the song's intro, keeps non-fadeInOut greetings standalone,
+// and never serializes DJIntro URLs into JSON.
+func TestPrivateDJFadeInOutAttachesDJIntro(t *testing.T) {
+	origSend, origDetails, origCookies := aidjSend, aidjDetails, aidjCookies
+	defer func() { aidjSend, aidjDetails, aidjCookies = origSend, origDetails, origCookies }()
+
+	aidjCookies = func() []*http.Cookie { return []*http.Cookie{{Name: "MUSIC_U", Value: "tok"}} }
+	aidjSend = func(ctx context.Context, as eapiAs, path string, data map[string]any, out any) error {
+		if path == "/api/aidj/audio/timbre/get" {
+			*out.(*json.RawMessage) = json.RawMessage(`{"code":200,"data":{"timbreOptionsInfos":[{"name":"豆花","timbreKey":"F793-C2"}]}}`)
+			return nil
+		}
+		*out.(*json.RawMessage) = json.RawMessage(`{"code":200,"data":{"aiDjResources":[
+			{"type":"audio","value":{"audioList":[{"audioUrl":"https://aidj.music.126.net/greet.mp3","detailCategory":"问候","timbreKey":"F793-C2","duration":4.2,"fadeInOut":false}]}},
+			{"type":"audio","value":{"audioList":[{"audioUrl":"http://aidj.music.126.net/intro1.mp3?sign=secret","detailCategory":"乐评","timbreKey":"F793-C2","duration":15.5,"fadeInOut":true,"gain":-3.62,"introductionRelatedSongIds":[454828893]}]}},
+			{"type":"song","value":{"songId":454828893,"songData":{"id":454828893,"name":"无底洞","dt":238000}}},
+			{"type":"song","value":{"songId":3420766948,"songData":{"id":3420766948,"name":"消炎药","dt":210000}}}
+		]}}`)
+		return nil
+	}
+	aidjDetails = func(ids []int64) ([]Track, error) {
+		return []Track{
+			{ID: 454828893, Name: "无底洞", Album: Album{PicURL: "https://p1.music.126.net/c1.jpg"}, Privilege: &Privilege{ID: 454828893, Pl: 320000}},
+			{ID: 3420766948, Name: "消炎药", Album: Album{PicURL: "https://p1.music.126.net/c2.jpg"}, Privilege: &Privilege{ID: 3420766948, Pl: 320000}},
+		}, nil
+	}
+
+	tracks, err := PrivateDJ(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("PrivateDJ failed: %v", err)
+	}
+	if len(tracks) != 3 {
+		t.Fatalf("got %d tracks (%+v), want 3 [greeting, song1-with-intro, song2]", len(tracks), tracks)
+	}
+	if !tracks[0].IsDJAudio() || tracks[0].HasDJIntro() {
+		t.Fatalf("tracks[0] should be standalone greeting: %+v", tracks[0])
+	}
+	if tracks[1].ID != 454828893 || tracks[1].IsDJAudio() || !tracks[1].HasDJIntro() {
+		t.Fatalf("tracks[1] should be real song with DJIntro: %+v", tracks[1])
+	}
+	if tracks[1].DJIntro.Voice != DouhuaTimbreKey || tracks[1].DJIntro.GainDB != -3.62 || tracks[1].DJIntro.AudioURL != "https://aidj.music.126.net/intro1.mp3?sign=secret" {
+		t.Fatalf("unexpected DJIntro: %+v", tracks[1].DJIntro)
+	}
+	if tracks[2].ID != 3420766948 || tracks[2].HasDJIntro() {
+		t.Fatalf("tracks[2] should be plain song: %+v", tracks[2])
+	}
+	b, err := json.Marshal(tracks[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "intro1.mp3") || strings.Contains(string(b), "sign=secret") {
+		t.Fatalf("DJIntro leaked into JSON: %s", b)
+	}
+}

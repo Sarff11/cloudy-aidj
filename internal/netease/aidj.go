@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -76,13 +77,16 @@ func nextDJAudioID() int64 {
 }
 
 type aidjItem struct {
-	Kind       string
-	Title      string
-	Artist     string
-	SongID     int64
-	AudioURL   string
-	TimbreKey  string
-	DurationMS int64
+	Kind           string
+	Title          string
+	Artist         string
+	SongID         int64
+	AudioURL       string
+	TimbreKey      string
+	DurationMS     int64
+	FadeInOut      bool
+	GainDB         float64
+	RelatedSongIDs []int64
 }
 
 var (
@@ -259,9 +263,12 @@ func verifyDouhuaItems(items []aidjItem) error {
 	return nil
 }
 
-// assembleAIDJTracks pairs commentary clips with their following song so each
-// clip inherits the song's cover art and is dropped together with a song that
-// is unplayable or already in the current queue.
+// assembleAIDJTracks pairs commentary clips with their following song. When a
+// clip has fadeInOut enabled for that song (matching NetEase's official mobile
+// client), it is attached as tr.DJIntro to play over the song's intro with
+// music ducking; standalone clips stay as ephemeral tracks before the song.
+// Commentary directly introducing an unplayable or already-queued song is
+// dropped together with that song.
 func assembleAIDJTracks(items []aidjItem, detailed map[int64]Track, skipSongIDs map[int64]bool) []Track {
 	out := make([]Track, 0, len(items))
 	var pending []aidjItem
@@ -291,6 +298,16 @@ func assembleAIDJTracks(items []aidjItem, detailed map[int64]Track, skipSongIDs 
 		if cover != "" {
 			lastCover = cover
 		}
+		if n := len(pending); n > 0 && canOverlayOnSong(pending[n-1], tr.ID) {
+			intro := pending[n-1]
+			pending = pending[:n-1]
+			tr.DJIntro = &DJIntro{
+				AudioURL:   intro.AudioURL,
+				Voice:      DouhuaTimbreKey,
+				DurationMS: intro.DurationMS,
+				GainDB:     intro.GainDB,
+			}
+		}
 		for _, a := range pending {
 			out = append(out, makeDJAudioTrack(a, cover))
 		}
@@ -305,6 +322,16 @@ func assembleAIDJTracks(items []aidjItem, detailed map[int64]Track, skipSongIDs 
 		out = append(out, makeDJAudioTrack(a, lastCover))
 	}
 	return out
+}
+
+func canOverlayOnSong(clip aidjItem, songID int64) bool {
+	if !clip.FadeInOut || songID <= 0 {
+		return false
+	}
+	if len(clip.RelatedSongIDs) > 0 && !slices.Contains(clip.RelatedSongIDs, songID) {
+		return false
+	}
+	return true
 }
 
 func fallbackAIDJSong(it aidjItem) Track {
@@ -526,15 +553,64 @@ func parseAIDJAudio(value map[string]json.RawMessage) ([]aidjItem, error) {
 		} else if err != nil {
 			return nil, &AIDJError{Message: msgAIDJBadAudioData}
 		}
+		fadeInOut := parseOptionalBool(segment["fadeInOut"])
+		gainDB := parseOptionalFloat(segment["gain"])
+		relatedIDs := parseOptionalIDList(segment["introductionRelatedSongIds"])
 		items = append(items, aidjItem{
-			Kind:       "audio",
-			Title:      title,
-			AudioURL:   audioURL,
-			TimbreKey:  timbreKey,
-			DurationMS: durationMS,
+			Kind:           "audio",
+			Title:          title,
+			AudioURL:       audioURL,
+			TimbreKey:      timbreKey,
+			DurationMS:     durationMS,
+			FadeInOut:      fadeInOut,
+			GainDB:         gainDB,
+			RelatedSongIDs: relatedIDs,
 		})
 	}
 	return items, nil
+}
+
+func parseOptionalBool(raw json.RawMessage) bool {
+	if isNullRaw(raw) {
+		return false
+	}
+	var v bool
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &v); err == nil {
+		return v
+	}
+	return false
+}
+
+func parseOptionalFloat(raw json.RawMessage) float64 {
+	if isNullRaw(raw) {
+		return 0
+	}
+	var v float64
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &v); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
+		return v
+	}
+	return 0
+}
+
+func parseOptionalIDList(raw json.RawMessage) []int64 {
+	if isNullRaw(raw) {
+		return nil
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil
+	}
+	var elems []json.RawMessage
+	if err := json.Unmarshal(trimmed, &elems); err != nil {
+		return nil
+	}
+	var ids []int64
+	for _, el := range elems {
+		if id, err := parsePositiveID(el); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 func parseAIDJSong(value map[string]json.RawMessage) (aidjItem, error) {

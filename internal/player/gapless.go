@@ -30,10 +30,11 @@ type preload struct {
 	level  string
 	cancel context.CancelFunc
 
-	audio chan struct{}
-	info  *netease.Stream
-	s     stream
-	err   error
+	audio   chan struct{}
+	info    *netease.Stream
+	s       stream
+	djIntro *djVoicePCM
+	err     error
 
 	words *lyricsLoad
 
@@ -89,7 +90,7 @@ func (p *Player) startPreload(at int) {
 		audio: make(chan struct{}), words: startLyrics(t), art: make(chan struct{}), started: make(chan struct{})}
 	n.starting, n.stopStarting = context.WithCancel(context.Background())
 	p.pre = n
-	if p.smart() && !t.IsDJAudio() {
+	if p.smart() && !t.IsDJAudio() && !t.HasDJIntro() {
 		go n.measureStart(p.Beats, p.Stems)
 	} else {
 		close(n.started)
@@ -97,7 +98,7 @@ func (p *Player) startPreload(at int) {
 	go func() {
 		defer close(n.audio)
 		defer cancel()
-		n.info, n.s, n.err = p.openContext(ctx, t, n.level)
+		n.info, n.s, n.djIntro, n.err = p.openWithDJIntro(ctx, t, n.level, true)
 	}()
 	go func() {
 		defer close(n.art)
@@ -384,7 +385,7 @@ func (p *Player) nearEnd(left time.Duration) {
 	}
 	d := p.crossfade()
 	if p.smart() {
-		if smart && next.ProgramID == 0 && !next.IsDJAudio() && next.Length() >= smartLeast && p.smartEnd(at) {
+		if smart && next.ProgramID == 0 && !next.IsDJAudio() && !next.HasDJIntro() && next.Length() >= smartLeast && p.smartEnd(at) {
 			return
 		}
 		// Not measured: a plain fade, but within an album.
@@ -396,7 +397,7 @@ func (p *Player) nearEnd(left time.Duration) {
 	// Episodes and private DJ commentary play on as they are. A fade takes at
 	// most a quarter of either song, so a short interlude is not half fading;
 	// one cut that short is no fade at all, and the songs change as they would.
-	if p.track.ProgramID != 0 || next.ProgramID != 0 || p.track.IsDJAudio() || next.IsDJAudio() {
+	if p.track.ProgramID != 0 || next.ProgramID != 0 || p.track.IsDJAudio() || next.IsDJAudio() || next.HasDJIntro() {
 		return
 	}
 	if d = fadeRoom(d, p.Duration(), next.Length()); d <= 0 {
