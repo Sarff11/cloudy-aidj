@@ -32,6 +32,11 @@
 .\scripts\sync-and-install.ps1 -SyncUpstream
 ```
 
+## 本分支贡献者
+
+- **维护者**：[@Sarff11](https://github.com/Sarff11)
+- **AI 协作开发**：[Google Antigravity](https://github.com/google-antigravity)
+
 ## 致谢与协议
 
 - 上游项目：[nya-owo/cloudy](https://github.com/nya-owo/cloudy)（基于 [egoist/mygo-cloudmusic](https://github.com/egoist/mygo-cloudmusic) 与 [MyGo](https://github.com/egoist/mygo)）
