@@ -609,6 +609,7 @@ func (a *app) npActions(c *ui.Context, tr *netease.Track, size float32) {
 		a.togetherAvatars(c.Key("together"), size, white, ui.RGB(40, 36, 46))
 	}
 	a.npAddButton(c, tr, size, white.Alpha(0.7))
+	a.djToggleButton(c, white.Alpha(0.7), a.pal.accent, size, size+16)
 }
 
 // npControls are the progress, the times by it, play and the volume, under
@@ -629,6 +630,8 @@ func (a *app) npControls(c *ui.Context, tr *netease.Track, accent ui.Color, calm
 			if tr.ProgramID != 0 {
 				// An episode's speed, where a song shows its quality.
 				a.speedButton(c)
+			} else if tr.IsDJAudio() {
+				a.djVoiceBadge(c)
 			} else {
 				a.qualityBadge(c)
 			}
@@ -770,6 +773,8 @@ func (a *app) radioChip(c *ui.Context, name string) {
 	switch {
 	case name == heartRadio:
 		icon, exit = iconHeartFill, "退出心动模式"
+	case name == aidjRadio:
+		icon, exit = iconAIDJ, "退出豆花伴听"
 	case isRoam(name):
 		exit = "退出风格漫游"
 	}
@@ -853,6 +858,7 @@ func (a *app) stageBar(c *ui.Context, tr *netease.Track, art *artwork, accent ui
 				a.likeCountButton(c.Key("like"), tr, 17, white.Alpha(0.6))
 				a.commentCountButton(c.Key("comment-count"), tr, 17, white.Alpha(0.6))
 				a.npAddButton(c, tr, 17, white.Alpha(0.6))
+				a.djToggleButton(c, white.Alpha(0.6), a.pal.accent, 17, 33)
 				a.songMenu(c.Key("more"), tr, 17, white.Alpha(0.6)).Margin(0, 0, 0, -10)
 			})
 			a.transport(c, white, white.Alpha(0.45), white, 22)
@@ -908,7 +914,11 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 				lyricsSkeleton(c, npShimmer(c))
 				return
 			}
-			ui.Text(c, "纯音乐，请欣赏").FontSize(24).FontWeight(700).TextColor(white.Alpha(0.4))
+			msg := "纯音乐，请欣赏"
+			if tr.IsDJAudio() {
+				msg = "豆花 · 私人 DJ 解读中"
+			}
+			ui.Text(c, msg).FontSize(24).FontWeight(700).TextColor(white.Alpha(0.4))
 		})
 		a.quietCard(c, dim, h*0.18)
 		// Nothing to size or time: the settings are at the top right.

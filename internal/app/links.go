@@ -12,10 +12,9 @@ var updateMirrors = []string{
 	"https://ghfast.top/",
 }
 
-// manualDownloadURL is the cloud drive share of the installers, offered
-// when an update cannot be fetched at all: the author's Quark folder, which
-// each release's installers are put in, the link and its code the same.
-var manualDownloadURL = "https://pan.quark.cn/s/58e05deef9f6?pwd=zBds"
+// manualDownloadURL is intentionally cleared in this fork so update failures
+// never redirect listeners to the upstream stock installer without AI DJ.
+var manualDownloadURL = ""
 
 // feedbackBilibiliUID is the author's Bilibili account, whose private
 // messages feedback goes to.

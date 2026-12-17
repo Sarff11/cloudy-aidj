@@ -35,6 +35,9 @@ func (a *app) saveSession() {
 	a.followResume()
 	a.saveResume()
 	s, ok := a.pl.Session()
+	if ok {
+		s, ok = stripEphemeralSession(s)
+	}
 	if !ok {
 		if len(a.pl.Queue()) == 0 && a.savedSession != "" {
 			path, err := sessionPath()

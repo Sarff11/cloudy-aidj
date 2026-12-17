@@ -91,7 +91,7 @@ func (a *app) loadHistory() {
 // remember adds a song the listener moved on from, or heard to its end, to
 // the songs played, if they heard enough of it.
 func (a *app) remember(t netease.Track, played time.Duration, ended bool) {
-	if !ended && played < historyAfter {
+	if t.IsDJAudio() || (!ended && played < historyAfter) {
 		return
 	}
 	a.loadHistory()
@@ -147,7 +147,7 @@ func (a *app) recentSongs() []netease.Track {
 	played := a.recent.played
 	out := make([]netease.Track, 0, len(played)+1)
 	cur := a.pl.Current()
-	if cur != nil {
+	if cur != nil && !cur.IsDJAudio() {
 		out = append(out, *cur)
 	}
 	for i := range played {

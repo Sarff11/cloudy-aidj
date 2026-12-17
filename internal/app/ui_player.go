@@ -651,13 +651,13 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 	// icons now, and a compact bar keeps them in the tooltips.
 	// The song side keeps its cover, a readable title (96), the heart and
 	// the comments. The queue always sits with the tools on the other side.
-	const toolIcon, toolGap = 18, 4
+	const toolIcon, toolGap = 18, 2
 	const toolButton = toolIcon + 16 // icon and the padding of roundButton
 	// What the tools draw in their room: 16 in a 2-point stroke (crisp),
 	// sharp on a screen at 150 %, as heavy as 18 in 1.75.
 	const toolGlyph = 16
 	gap := float32(20)
-	tools := float32(6*toolButton + 5*toolGap)
+	tools := float32(7*toolButton + 6*toolGap)
 	songMin := 48 + 12 + 96 + 2*(countSlot(16, true)+4)
 	if compact {
 		gap = 12
@@ -797,6 +797,9 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 			if a.inTogether() {
 				// In a room, the two, first: what opens it.
 				a.togetherAvatars(c.Key("together"), toolIcon+2, p.text, p.bg)
+			}
+			if !compact {
+				a.djToggleButton(c, muted, p.accent, toolGlyph, toolButton)
 			}
 			desk := muted
 			if a.settings.DeskLyrics {

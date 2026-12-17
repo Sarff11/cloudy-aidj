@@ -60,7 +60,7 @@ func (a *app) toggleProgramLike(id int64) {
 // file found on NetEase, is NetEase's song still, and can be liked, as in
 // NetEase's own apps (1.3.9 gave no heart to any file).
 func heartless(tr *netease.Track) bool {
-	return tr.LocalPath != "" && tr.ID <= 0
+	return tr == nil || tr.ID <= 0
 }
 
 func (a *app) isLiked(tr *netease.Track) bool {

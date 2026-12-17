@@ -412,7 +412,7 @@ func (a *app) miniControls(c *ui.Context, tr *netease.Track, scale float32, extr
 	if !extras {
 		return
 	}
-	if tr != nil && tr.LocalPath == "" {
+	if tr != nil && !heartless(tr) {
 		a.heartButton(c.Key("like"), tr, 14*scale, white, ui.Hex("#ff3b43"), iconHeart, iconHeartFill).Size(bw, bh)
 	}
 	desk, tip := white.Alpha(0.45), "打开桌面歌词"

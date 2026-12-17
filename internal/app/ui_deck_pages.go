@@ -303,7 +303,7 @@ func (a *app) fmSheet(c *ui.Context, back bool) {
 			if iconButton(c.Key("next"), iconNext, 20, white.Alpha(0.85), "下一首").Clicked() {
 				pl.Next()
 			}
-			if a.profile != nil && iconButton(c.Key("trash"), iconTrash, 19, white.Alpha(0.85), "不喜欢").Clicked() {
+			if a.profile != nil && tr.ID > 0 && iconButton(c.Key("trash"), iconTrash, 19, white.Alpha(0.85), "不喜欢").Clicked() {
 				a.trashFM()
 			}
 			a.likeButton(c.Key("like"), tr, 20, white.Alpha(0.85))

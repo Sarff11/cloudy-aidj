@@ -26,6 +26,7 @@ var fmModes = []struct{ mode, label string }{
 	{netease.FMDefault, "推荐"},
 	{netease.FMFamiliar, "熟悉"},
 	{netease.FMExplore, "探索"},
+	{netease.FMAIDJ, "AI DJ"},
 }
 
 func fmRadio(mode string) string { return "fm:" + mode }
@@ -40,6 +41,9 @@ func radioLabel(name string) string {
 	}
 	for _, m := range fmModes {
 		if name == fmRadio(m.mode) {
+			if m.mode == netease.FMAIDJ {
+				return "私人 FM · AI DJ（豆花）"
+			}
 			return "私人 FM · " + m.label
 		}
 	}
@@ -70,6 +74,9 @@ func (a *app) likedPlaylist() int64 {
 // on a goroutine, and gives them to got on the main thread, none if it
 // cannot.
 func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
+	if name == aidjRadio {
+		return a.aidjFeed()
+	}
 	return func(got func([]netease.Track)) {
 		var fetch func() ([]netease.Track, error)
 		switch {
@@ -119,6 +126,10 @@ func (a *app) playFM() {
 		if !a.pl.Playing() {
 			a.pl.TogglePlay()
 		}
+		return
+	}
+	if name == aidjRadio {
+		a.startAIDJ(a.snapshotBeforeAIDJ())
 		return
 	}
 	a.startRadio(name, "私人 FM 暂时无法播放，请稍后再试")
@@ -178,6 +189,10 @@ func (a *app) chooseFMMode(mode int) {
 
 // exitRadio stops the radio playing, but not the song it plays.
 func (a *app) exitRadio() {
+	if a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio {
+		a.stopAIDJ()
+		return
+	}
 	a.cancelRadioStart()
 	name := a.pl.Radio()
 	if name == "" {
@@ -202,7 +217,7 @@ func (a *app) trashFM() {
 	}
 	id, roaming := tr.ID, isRoam(a.pl.Radio())
 	a.pl.Next()
-	if !roaming {
+	if !roaming && id > 0 {
 		go netease.FMTrash(id)
 	}
 }
@@ -379,7 +394,7 @@ func (a *app) fmCard(c *ui.Context) {
 					a.artistLinks(c, tr, white.Alpha(0.7), white, true).FontSize(14).SingleLine()
 				}
 				ui.Row(c).Gap(14).AlignItems(ui.Center).Margin(20, 0, 0, -8).Children(func() {
-					if a.profile != nil {
+					if a.profile != nil && tr.ID > 0 {
 						if iconButton(c.Key("trash"), iconTrash, 20, white.Alpha(0.8), "不喜欢").Clicked() {
 							a.trashFM()
 						}

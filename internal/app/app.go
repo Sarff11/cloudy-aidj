@@ -277,6 +277,7 @@ type app struct {
 
 	fmMode        int // the FM mode chosen, in fmModes
 	fmCoversState fmCoverStack
+	aidj          aidjState
 	radioStarting string        // the radio asked for its first songs, or ""
 	playGen       int           // counts what was asked to play once loaded (play_request.go)
 	playlistPlay  *playlistPlay // the playlist to play once it has loaded, if one is

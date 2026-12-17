@@ -27,6 +27,13 @@ func (a *app) songActions(tr *netease.Track, pid int64) [][]menuAction {
 // songActionsNext is songActions with 下一首播放 or without it: the player
 // bar's menu has it under 音质 instead.
 func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]menuAction {
+	if tr.IsDJAudio() {
+		groups := [][]menuAction{{{label: "复制标题", icon: iconCopy, do: func() { copyText(tr.Name) }}}}
+		if next := a.nextActions(*tr); withNext && len(next) > 0 {
+			groups = append([][]menuAction{next}, groups...)
+		}
+		return groups
+	}
 	// A file put in the folder by hand is no NetEase song: only its file
 	// can be acted on. A downloaded song is still one, with its file too.
 	if tr.LocalPath != "" && tr.ID <= 0 {
@@ -225,6 +232,7 @@ func (a *app) compactPlayerActions(tr *netease.Track) []menuAction {
 		}})
 	}
 	actions := []menuAction{
+		{label: "豆花伴听", icon: iconAIDJ, checked: a.aidjActive(), do: a.toggleAIDJ},
 		{label: "播放模式", icon: modeIcon(a.pl.Mode()), note: a.pl.Mode().Name(), sub: [][]menuAction{modes}},
 		{label: "桌面歌词", icon: iconSubtitles, checked: a.settings.DeskLyrics, do: a.toggleDeskLyrics},
 		{label: "迷你窗口", icon: iconMiniWin, do: a.showMini},

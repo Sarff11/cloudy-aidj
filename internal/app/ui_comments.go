@@ -62,6 +62,12 @@ const commentPage = 30
 // pane's tab.
 func (a *app) commentsFor(tr *netease.Track) *commentState {
 	cs := &a.comments
+	if tr == nil || !commentable(tr) {
+		if cs.track != 0 || cs.thread != "" {
+			*cs = commentState{}
+		}
+		return cs
+	}
 	if cs.track != tr.ID {
 		*cs = commentState{track: tr.ID, thread: tr.Thread()}
 		a.loadComments(cs)

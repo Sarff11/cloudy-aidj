@@ -83,7 +83,14 @@ type Track struct {
 	Origin *struct {
 		ID int64 `json:"songId"`
 	} `json:"originSongSimpleData,omitempty"`
+	// AudioURL and DJVoice hold an ephemeral private DJ voice clip in memory
+	// only. They are omitted from JSON so signed URLs are never written to disk.
+	AudioURL string `json:"-"`
+	DJVoice  string `json:"-"`
 }
+
+// IsDJAudio reports whether t is a private DJ commentary voice clip.
+func (t *Track) IsDJAudio() bool { return t != nil && t.AudioURL != "" }
 
 // Privilege is what NetEase lets the listener signed in, or nobody, do
 // with a track.
@@ -125,6 +132,9 @@ func (t *Track) ArtistNames() string {
 // privilege says, or else as its fee does for anyone, VIP songs (1) and
 // paid albums (4) giving only a preview.
 func (t *Track) Playable() bool {
+	if t.IsDJAudio() {
+		return true
+	}
 	if t.ProgramID > 0 {
 		// An episode's audio has no privilege: whether it streams, as a
 		// paid one bought, is up to its stream.

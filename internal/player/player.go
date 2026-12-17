@@ -1232,6 +1232,11 @@ func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream
 	}
 	checked := &checkedStream{stream: s}
 	p.stream, p.info = checked, info
+	if t.IsDJAudio() && p.track != nil && s.Len() > 0 && s.SampleRate() > 0 {
+		if actualMS := s.Len() * 1000 / int64(s.SampleRate()); actualMS > 0 {
+			p.track.Duration = actualMS
+		}
+	}
 	p.loudKeys = [2]string{"", loudKey(t, "")}
 	if path := p.infoPath(); path != "" {
 		p.loudKeys[0] = loudKey(t, path)
@@ -1359,6 +1364,9 @@ func (p *Player) openContext(ctx context.Context, t netease.Track, level string)
 	}
 	if t.LocalPath != "" {
 		return openLocal(t.LocalPath, t.Duration)
+	}
+	if t.IsDJAudio() {
+		return openDJAudio(ctx, t)
 	}
 	if p.LocalFile != nil && t.ID > 0 && t.ProgramID == 0 {
 		// Downloaded: from its file, whatever page it was started from. A
@@ -1537,7 +1545,7 @@ func (p *Player) RefreshCover() {
 }
 
 func (p *Player) Requality() {
-	if p.track == nil || p.track.LocalPath != "" || p.at < 0 || p.at >= len(p.order) {
+	if p.track == nil || p.track.LocalPath != "" || p.track.IsDJAudio() || p.at < 0 || p.at >= len(p.order) {
 		return
 	}
 	lines, loaded := p.lyrics, p.lyricsLoaded
