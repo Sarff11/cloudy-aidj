@@ -35,7 +35,7 @@
 ## 本分支贡献者
 
 - **维护者**：[@Sarff11](https://github.com/Sarff11)
-- **AI 协作开发**：[Google Antigravity](https://github.com/google-antigravity)
+- **AI 协作开发**：[Google Antigravity](https://github.com/google-antigravity) / [@gemini-cli](https://github.com/gemini-cli)
 
 ## 致谢与协议
 
