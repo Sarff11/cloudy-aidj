@@ -75,7 +75,7 @@ jobs:
             echo "New upstream target found: $target ($merge_ref)"
           fi
 
-      - name: Merge upstream while preserving fork updates config and README
+      - name: Merge upstream while preserving fork config, README, and CHANGELOG
         if: steps.fetch.outputs.merged == 'true'
         id: merge
         env:
@@ -84,9 +84,10 @@ jobs:
           set -euo pipefail
           target="${{ steps.fetch.outputs.target }}"
           merge_ref="${{ steps.fetch.outputs.merge_ref }}"
-          # Save our fork's updates block and custom README before merging so upstream never overwrites them.
+          # Save our fork's updates block, README, and CHANGELOG before merging so upstream never overwrites them.
           jq '.updates // empty' mygo.json > "$RUNNER_TEMP/fork-updates.json"
           cp README.md "$RUNNER_TEMP/fork-readme.md"
+          cp CHANGELOG.md "$RUNNER_TEMP/fork-changelog.md"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -111,6 +112,10 @@ jobs:
                   cp "$RUNNER_TEMP/fork-readme.md" README.md
                   git add README.md
                   ;;
+                CHANGELOG.md)
+                  cp "$RUNNER_TEMP/fork-changelog.md" CHANGELOG.md
+                  git add CHANGELOG.md
+                  ;;
                 *)
                   unresolved="${unresolved}${f}\n"
                   ;;
@@ -127,7 +132,7 @@ jobs:
             git commit --no-edit
           fi
 
-          # Always re-assert fork's updates config and custom README after any clean merge too.
+          # Always re-assert fork's updates config, README, and fork-only CHANGELOG after any clean merge too.
           if [ -s "$RUNNER_TEMP/fork-updates.json" ]; then
             jq --slurpfile up "$RUNNER_TEMP/fork-updates.json" '.updates = $up[0]' mygo.json > "$RUNNER_TEMP/mygo.json"
             mv "$RUNNER_TEMP/mygo.json" mygo.json
@@ -136,8 +141,19 @@ jobs:
             mv "$RUNNER_TEMP/mygo.json" mygo.json
           fi
           cp "$RUNNER_TEMP/fork-readme.md" README.md
-          if ! git diff --quiet mygo.json README.md; then
-            git add mygo.json README.md
+          cp "$RUNNER_TEMP/fork-changelog.md" CHANGELOG.md
+
+          ver="$(jq -r .version mygo.json)"
+          if ! grep -qx "## ${ver}" CHANGELOG.md; then
+            {
+              printf '# 更新日志\n\n## %s\n\n- 同步上游 Cloudy %s 基础版本，保持内置豆花私人 DJ 前奏伴听功能兼容\n\n' "$ver" "$ver"
+              tail -n +2 CHANGELOG.md | sed '/./,$!d'
+            } > "$RUNNER_TEMP/new-changelog.md"
+            mv "$RUNNER_TEMP/new-changelog.md" CHANGELOG.md
+          fi
+
+          if ! git diff --quiet mygo.json README.md CHANGELOG.md; then
+            git add mygo.json README.md CHANGELOG.md
             git commit --amend --no-edit
           fi
 
@@ -188,9 +204,7 @@ jobs:
             inside
           ' CHANGELOG.md | sed '/./,$!d' > "$RUNNER_TEMP/notes.md" || true
           if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
-            printf 'Cloudy %s（内置豆花私人 DJ 原声伴听）\n' "$ver" > "$RUNNER_TEMP/notes.md"
-          else
-            printf '\n\n---\n内置豆花私人 DJ（网易云官方原声伴听，支持播放栏一键开关与原队列恢复）。\n' >> "$RUNNER_TEMP/notes.md"
+            printf 'Cloudy AI DJ %s（内置网易云官方豆花私人 DJ 前奏伴听）\n' "$ver" > "$RUNNER_TEMP/notes.md"
           fi
 
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -211,9 +225,9 @@ jobs:
               gh release delete-asset "$tag" "$to" --repo "$GITHUB_REPOSITORY" --yes || true
               gh api -X PATCH "$url" -f name="$to" > /dev/null
             fi
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" --draft=false --latest
           else
             go tool mygo build -platform "windows/amd64"
             gh release upload "$tag" build/cloudy-setup-*.exe build/cloudy-*.tar.gz --repo "$GITHUB_REPOSITORY" --clobber || true
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" --draft=false --latest
           fi

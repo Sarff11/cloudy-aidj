@@ -37,11 +37,12 @@ if ($SyncUpstream) {
   Write-Host "==> Merging refs/upstream-tags/$latest into current branch..."
   $savedUpdates = (Get-Content -LiteralPath 'mygo.json' -Raw -Encoding UTF8 | ConvertFrom-Json).updates
   $savedReadme = Get-Content -LiteralPath 'README.md' -Raw -Encoding UTF8
+  $savedChangelog = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
   & $git merge --no-edit "refs/upstream-tags/$latest"
   if ($LASTEXITCODE -ne 0) {
-    throw "Merge conflict while syncing $latest. Resolve conflicts, keep your fork's updates config in mygo.json and README.md, and re-run without -SyncUpstream."
+    throw "Merge conflict while syncing $latest. Resolve conflicts, keep your fork's updates config in mygo.json, README.md, and CHANGELOG.md, and re-run without -SyncUpstream."
   }
-  # Ensure upstream never overwrites updates config or custom fork README
+  # Ensure upstream never overwrites updates config, custom README, or fork-only CHANGELOG
   $cfg = Get-Content -LiteralPath 'mygo.json' -Raw -Encoding UTF8 | ConvertFrom-Json
   if ($null -eq $savedUpdates) {
     $cfg.PSObject.Properties.Remove('updates')
@@ -51,6 +52,7 @@ if ($SyncUpstream) {
   $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText((Join-Path $root 'mygo.json'), (($cfg | ConvertTo-Json -Depth 10) -replace "`r`n", "`n") + "`n", $utf8NoBom)
   [System.IO.File]::WriteAllText((Join-Path $root 'README.md'), ($savedReadme -replace "`r`n", "`n"), $utf8NoBom)
+  [System.IO.File]::WriteAllText((Join-Path $root 'CHANGELOG.md'), ($savedChangelog -replace "`r`n", "`n"), $utf8NoBom)
 }
 
 if (-not $SkipTests) {
