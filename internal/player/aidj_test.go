@@ -248,3 +248,36 @@ func TestDJOverlayDuckingMixAndSeekCancel(t *testing.T) {
 		t.Fatalf("post-seek sample = %.4f, want 0.5000", post[400*2])
 	}
 }
+
+// djIntroCache deduplicates prefetch and playback fetches so an upcoming
+// Douhua intro MP3 is downloaded once and reused immediately from memory.
+func TestDJIntroCacheDeduplicatesFetch(t *testing.T) {
+	orig := djHTTPTransport
+	defer func() { djHTTPTransport = orig }()
+
+	sampleMP3, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := 0
+	djHTTPTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		hits++
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(sampleMP3)), Request: r}, nil
+	})
+	var cache djIntroCache
+	intro := &netease.DJIntro{
+		AudioURL: "https://aidj.music.126.net/cached.mp3",
+		Voice:    netease.DouhuaTimbreKey,
+	}
+	pcm1, err := fetchDJIntroCached(context.Background(), &cache, intro)
+	if err != nil || pcm1 == nil {
+		t.Fatalf("first fetch failed: (%v, %v)", pcm1, err)
+	}
+	pcm2, err := fetchDJIntroCached(context.Background(), &cache, intro)
+	if err != nil || pcm2 == nil {
+		t.Fatalf("second fetch failed: (%v, %v)", pcm2, err)
+	}
+	if hits != 1 {
+		t.Fatalf("HTTP hits = %d, want 1", hits)
+	}
+}

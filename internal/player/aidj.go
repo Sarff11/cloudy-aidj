@@ -25,7 +25,8 @@ const (
 	maxDJAudioMS      = 180_000
 	maxDJAudioRedirs  = 4
 	djAudioReqTimeout = 18 * time.Second
-	djIntroWaitMax    = 3 * time.Second
+	djIntroWaitMax    = 8 * time.Second
+	djIntroCacheMax   = 8
 
 	// Intro voiceover envelope parameters, matching NetEase's fadeInOut feel:
 	// the song's opening enters softly for a brief breath, Douhua speaks over
@@ -40,6 +41,103 @@ const (
 
 // djHTTPTransport is swapped by tests to keep DJ audio downloads off the network.
 var djHTTPTransport http.RoundTripper
+
+// djIntroCache keeps a few recently prefetched Douhua MP3 byte slices in memory
+// (never on disk) so skipping tracks starts intro voiceover with zero wait.
+type djIntroEntry struct {
+	done chan struct{}
+	data []byte
+	err  error
+}
+
+type djIntroCache struct {
+	mu      sync.Mutex
+	entries map[string]*djIntroEntry
+	order   []string
+}
+
+func (c *djIntroCache) getOrFetch(ctx context.Context, audioURL, voice string) ([]byte, error) {
+	if voice != netease.DouhuaTimbreKey || !netease.ValidAudioURL(audioURL) {
+		return nil, netease.ErrUnavailable
+	}
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = map[string]*djIntroEntry{}
+	}
+	if ent, ok := c.entries[audioURL]; ok {
+		c.mu.Unlock()
+		select {
+		case <-ent.done:
+			return ent.data, ent.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	ent := &djIntroEntry{done: make(chan struct{})}
+	c.entries[audioURL] = ent
+	c.order = append(c.order, audioURL)
+	for len(c.order) > djIntroCacheMax {
+		evict := c.order[0]
+		c.order = c.order[1:]
+		if evict != audioURL {
+			delete(c.entries, evict)
+		}
+	}
+	c.mu.Unlock()
+
+	// Use an independent bounded context for the shared in-flight download so a
+	// cancelled prefetch or caller timeout never poisons another waiter.
+	go func() {
+		dlCtx, cancel := context.WithTimeout(context.Background(), djAudioReqTimeout)
+		data, err := downloadDJAudioBytes(dlCtx, audioURL, voice)
+		cancel()
+		ent.data, ent.err = data, err
+		close(ent.done)
+		if err != nil {
+			// Don't cache transient failures.
+			c.mu.Lock()
+			if c.entries[audioURL] == ent {
+				delete(c.entries, audioURL)
+			}
+			c.mu.Unlock()
+		}
+	}()
+
+	select {
+	case <-ent.done:
+		return ent.data, ent.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *djIntroCache) prefetch(intro *netease.DJIntro) {
+	if intro == nil || intro.Voice != netease.DouhuaTimbreKey || !netease.ValidAudioURL(intro.AudioURL) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), djAudioReqTimeout)
+		defer cancel()
+		_, _ = c.getOrFetch(ctx, intro.AudioURL, intro.Voice)
+	}()
+}
+
+// prefetchDJIntros warms the next two queued Douhua intro MP3 clips in memory
+// so manual Next skips and natural track transitions start commentary at once.
+func (p *Player) prefetchDJIntros() {
+	if len(p.order) == 0 {
+		return
+	}
+	start := max(p.at+1, 0)
+	warmed := 0
+	for i := start; i < len(p.order) && warmed < 2; i++ {
+		t := p.queue[p.order[i]]
+		if t.HasDJIntro() {
+			p.djCache.prefetch(t.DJIntro)
+			warmed++
+		}
+	}
+}
 
 func djHTTPClient() *http.Client {
 	return &http.Client{
@@ -143,13 +241,23 @@ type djVoicePCM struct {
 	gainDB  float64
 }
 
-// fetchDJIntro downloads and decodes a Douhua fadeInOut intro clip into stereo
-// float32 PCM so it can be mixed directly over the song's opening.
+// fetchDJIntro downloads (or reuses from cache) and decodes a Douhua fadeInOut
+// intro clip into stereo float32 PCM so it can be mixed over the song's opening.
 func fetchDJIntro(ctx context.Context, intro *netease.DJIntro) (*djVoicePCM, error) {
+	return fetchDJIntroCached(ctx, nil, intro)
+}
+
+func fetchDJIntroCached(ctx context.Context, cache *djIntroCache, intro *netease.DJIntro) (*djVoicePCM, error) {
 	if intro == nil {
 		return nil, netease.ErrUnavailable
 	}
-	data, err := downloadDJAudioBytes(ctx, intro.AudioURL, intro.Voice)
+	var data []byte
+	var err error
+	if cache != nil {
+		data, err = cache.getOrFetch(ctx, intro.AudioURL, intro.Voice)
+	} else {
+		data, err = downloadDJAudioBytes(ctx, intro.AudioURL, intro.Voice)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +301,7 @@ func (p *Player) openWithDJIntro(ctx context.Context, t netease.Track, level str
 	introCtx, introCancel := context.WithCancel(ctx)
 	introCh := make(chan *djVoicePCM, 1)
 	go func() {
-		pcm, err := fetchDJIntro(introCtx, t.DJIntro)
+		pcm, err := fetchDJIntroCached(introCtx, &p.djCache, t.DJIntro)
 		if err != nil {
 			introCh <- nil
 			return

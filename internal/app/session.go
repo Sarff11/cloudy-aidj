@@ -117,7 +117,7 @@ func (a *app) restoreSession() {
 		return
 	}
 	a.savedSession = string(b)
-	if !a.pl.Restore(s.Session) {
+	if !a.pl.Restore(trimRestoredAIDJSession(s.Session)) {
 		return
 	}
 	a.loadResume()

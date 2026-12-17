@@ -60,9 +60,6 @@ var (
 		},
 		ua: "NeteaseMusic/9.6.45(Android 14)",
 	}
-	aidjPCAs = eapiAs{
-		domain: aidjDomain,
-	}
 
 	// Test hooks so unit tests stay off the network.
 	aidjSend    = eapiSend
@@ -131,15 +128,16 @@ func PrivateDJ(ctx context.Context, skipSongIDs map[int64]bool) ([]Track, error)
 		return nil, err
 	}
 
+	// Use the Android client with listenedTs=true and a non-immediate
+	// lastRequestTimestamp so NetEase does not dampen commentary frequency as a
+	// rapid-fire repeat request (measured ~94% fadeInOut commentary rate).
 	ext, _ := json.Marshal(map[string]any{
 		"noAidjToAidj":         false,
-		"lastRequestTimestamp": time.Now().UnixMilli(),
-		"listenedTs":           false,
+		"lastRequestTimestamp": time.Now().Add(-10 * time.Minute).UnixMilli(),
+		"listenedTs":           true,
 	})
-	pcReq := aidjPCAs
-	pcReq.cookies = cookies
 	var contentRaw json.RawMessage
-	if err := aidjSend(ctx, pcReq, "/api/aidj/content/rcmd/info", map[string]any{
+	if err := aidjSend(ctx, androidReq, "/api/aidj/content/rcmd/info", map[string]any{
 		"extInfo":   string(ext),
 		"timbreKey": key,
 	}, &contentRaw); err != nil {

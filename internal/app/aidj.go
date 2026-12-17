@@ -294,3 +294,32 @@ func stripEphemeralSession(s player.Session) (player.Session, bool) {
 	out.Position = pos
 	return out, true
 }
+
+// trimRestoredAIDJSession drops stale upcoming songs after s.At when restoring
+// a Douhua radio session from disk (whose JSON never persists ephemeral DJIntro
+// URLs), so AttachRadio immediately refills fresh tracks with live commentary.
+func trimRestoredAIDJSession(s player.Session) player.Session {
+	if s.Radio != aidjRadio || s.At < 0 || s.At >= len(s.Order)-1 {
+		return s
+	}
+	keptOrder := s.Order[:s.At+1]
+	newQueue := make([]netease.Track, 0, len(keptOrder))
+	oldToNew := make(map[int]int, len(keptOrder))
+	newOrder := make([]int, 0, len(keptOrder))
+	for _, oldIdx := range keptOrder {
+		if oldIdx < 0 || oldIdx >= len(s.Queue) {
+			return s
+		}
+		ni, ok := oldToNew[oldIdx]
+		if !ok {
+			ni = len(newQueue)
+			oldToNew[oldIdx] = ni
+			newQueue = append(newQueue, s.Queue[oldIdx])
+		}
+		newOrder = append(newOrder, ni)
+	}
+	out := s
+	out.Queue = newQueue
+	out.Order = newOrder
+	return out
+}

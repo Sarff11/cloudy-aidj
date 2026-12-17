@@ -164,6 +164,7 @@ type Player struct {
 	crossing   *crossing     // the track loading comes in under the one before
 	deck       *deck         // the last of the sound of the track playing
 	djOverlay  *djOverlay    // Douhua intro voiceover mixed over the song's opening
+	djCache    djIntroCache  // in-memory prefetch cache for upcoming Douhua intros
 	armed      *armed        // the end of the track playing, set to fade out
 	tail       *tail         // the track before, fading out under this one
 
@@ -512,6 +513,7 @@ func (p *Player) appendTracks(tracks []netease.Track) {
 			p.queue = append(p.queue, t)
 		}
 	}
+	p.prefetchDJIntros()
 }
 
 // shuffleOrder shuffles the order, with first first.
@@ -1116,6 +1118,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 	p.pending = from
 	p.announce(&t, nil)
 	p.refill()
+	p.prefetchDJIntros()
 
 	// What the preload has in already shows at once.
 	if pre != nil {

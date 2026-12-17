@@ -219,4 +219,23 @@ func TestDJAudioSideEffectIsolation(t *testing.T) {
 	if !ok || len(cleaned.Queue) != 1 || cleaned.Queue[0].ID != 555 || cleaned.At != 0 || cleaned.Position != 0 || cleaned.Radio != aidjRadio {
 		t.Fatalf("stripEphemeralSession = (%+v, %v), want single song 555 at 0ms in fm:aidj", cleaned, ok)
 	}
+
+	// Restoring an fm:aidj session trims stale upcoming tracks after At so
+	// AttachRadio immediately fetches fresh tracks carrying live DJIntro clips.
+	stale := player.Session{
+		Queue:    []netease.Track{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}},
+		Order:    []int{0, 1, 2, 3},
+		At:       1,
+		Position: 45000,
+		Radio:    aidjRadio,
+	}
+	trimmed := trimRestoredAIDJSession(stale)
+	if len(trimmed.Queue) != 2 || len(trimmed.Order) != 2 || trimmed.At != 1 || trimmed.Queue[1].ID != 2 {
+		t.Fatalf("trimRestoredAIDJSession = %+v, want 2 tracks ending at ID=2", trimmed)
+	}
+	regular := stale
+	regular.Radio = ""
+	if kept := trimRestoredAIDJSession(regular); len(kept.Queue) != 4 {
+		t.Fatalf("non-AIDJ session should not be trimmed, got %d tracks", len(kept.Queue))
+	}
 }
