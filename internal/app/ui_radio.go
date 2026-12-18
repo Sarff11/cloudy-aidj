@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"math/rand/v2"
 	"strings"
 	"time"
@@ -18,15 +19,15 @@ const heartRadio = "heart"
 // Tests replace the personal feed and heart mode without signing in to a
 // real account.
 var (
-	personalFM = netease.PersonalFM
-	heartMode  = netease.HeartMode
+	personalFM     = netease.PersonalFM
+	personalFMMode = netease.PersonalFMMode
+	heartMode      = netease.HeartMode
 )
 
 var fmModes = []struct{ mode, label string }{
 	{netease.FMDefault, "推荐"},
 	{netease.FMFamiliar, "熟悉"},
 	{netease.FMExplore, "探索"},
-	{netease.FMAIDJ, "AI DJ"},
 }
 
 func fmRadio(mode string) string { return "fm:" + mode }
@@ -39,11 +40,11 @@ func radioLabel(name string) string {
 	if isRoam(name) {
 		return "风格漫游 · " + strings.ReplaceAll(strings.TrimPrefix(name, stylePrefix), "|", " · ")
 	}
+	if name == aidjRadio {
+		return "私人 FM · 豆花伴听"
+	}
 	for _, m := range fmModes {
 		if name == fmRadio(m.mode) {
-			if m.mode == netease.FMAIDJ {
-				return "私人 FM · AI DJ（豆花）"
-			}
 			return "私人 FM · " + m.label
 		}
 	}
@@ -89,7 +90,18 @@ func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 				a.roam = &roamer{}
 			}
 			roam := a.roam
-			fetch = func() ([]netease.Track, error) { return roam.next(label) }
+			subMode := styleSceneSubMode(label)
+			signedIn := a.profile != nil
+			fetch = func() ([]netease.Track, error) {
+				if signedIn && subMode != "" {
+					if tracks, err := personalFMMode(netease.FMScene, subMode); err == nil {
+						if ok := playable(tracks); len(ok) > 0 {
+							return ok, nil
+						}
+					}
+				}
+				return roam.next(label)
+			}
 		case name == heartRadio:
 			// More like the last song queued, from the song it began with.
 			q, pid := a.pl.Queue(), a.likedPlaylist()
@@ -103,6 +115,7 @@ func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 			got(nil)
 			return
 		}
+		wantAIDJ := a.aidjEnabled()
 		go func() {
 			// The FM gives a song or three at a time, some of them VIP
 			// songs the listener may not play: ask again for those.
@@ -114,6 +127,11 @@ func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 				}
 				tracks = playable(more)
 			}
+			if wantAIDJ && len(tracks) > 0 {
+				ctx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
+				tracks = a.enrichAIDJTracks(ctx, tracks)
+				cancel()
+			}
 			a.post(func() { got(tracks) })
 		}()
 	}
@@ -121,15 +139,14 @@ func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 
 // playFM plays the personal FM in the mode chosen, or goes on playing it.
 func (a *app) playFM() {
+	if a.fmMode < 0 || a.fmMode >= len(fmModes) {
+		a.fmMode = 0
+	}
 	name := fmRadio(fmModes[a.fmMode].mode)
 	if a.pl.Radio() == name {
 		if !a.pl.Playing() {
 			a.pl.TogglePlay()
 		}
-		return
-	}
-	if name == aidjRadio {
-		a.startAIDJ(a.snapshotBeforeAIDJ())
 		return
 	}
 	a.startRadio(name, "私人 FM 暂时无法播放，请稍后再试")
@@ -190,7 +207,7 @@ func (a *app) chooseFMMode(mode int) {
 // exitRadio stops the radio playing, but not the song it plays.
 func (a *app) exitRadio() {
 	if a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio {
-		a.stopAIDJ()
+		a.disableAIDJ()
 		return
 	}
 	a.cancelRadioStart()
@@ -215,9 +232,10 @@ func (a *app) trashFM() {
 	if tr == nil {
 		return
 	}
-	id, roaming := tr.ID, isRoam(a.pl.Radio())
+	id, radio := tr.ID, a.pl.Radio()
+	officialScene := isRoam(radio) && a.profile != nil && styleSceneSubMode(strings.TrimPrefix(radio, stylePrefix)) != ""
 	a.pl.Next()
-	if !roaming && id > 0 {
+	if (!isRoam(radio) || officialScene) && id > 0 {
 		go netease.FMTrash(id)
 	}
 }
@@ -313,8 +331,11 @@ func (a *app) fmPage(c *ui.Context) {
 				a.fmMode = i
 			}
 		}
-		ui.Row(c).AlignItems(ui.End).Children(func() {
+		ui.Row(c).AlignItems(ui.End).Gap(10).Children(func() {
 			ui.Box(c).Grow(1).Children(func() { a.heading(c, "私人 FM", "无尽推荐") })
+			ui.Box(c).Margin(0, 0, 22, 0).Children(func() {
+				a.fmAIDJPill(c)
+			})
 			mode := a.fmMode
 			ui.Box(c).Margin(0, 0, 22, 0).Children(func() {
 				labels := make([]string, len(fmModes))
@@ -366,9 +387,15 @@ func (a *app) fmCard(c *ui.Context) {
 				if onFM {
 					label = radioLabel(pl.Radio())
 				}
+				if a.aidjEnabled() && !strings.Contains(label, "豆花") {
+					label += " · 豆花伴听"
+				}
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, iconRadio).Size(14, 14).TextColor(white.Alpha(0.75))
 					ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(white.Alpha(0.75))
+					if onFM && (pl.DJOverlayActive() || (tr != nil && tr.IsDJAudio())) {
+						a.djVoiceBadge(c)
+					}
 				})
 				if tr == nil {
 					ui.Text(c, "听见更多好音乐").FontSize(30).FontWeight(800).LetterSpacing(-0.6)
@@ -415,6 +442,7 @@ func (a *app) fmCard(c *ui.Context) {
 					if iconButton(c.Key("next"), iconNext, 20, white.Alpha(0.8), "下一首").Clicked() {
 						pl.Next()
 					}
+					a.djToggleButton(c, white.Alpha(0.8), white, 20, 36)
 				})
 			})
 		})

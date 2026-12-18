@@ -799,7 +799,7 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 				a.togetherAvatars(c.Key("together"), toolIcon+2, p.text, p.bg)
 			}
 			if !compact {
-				a.djToggleButton(c, muted, p.accent, toolGlyph, toolButton)
+				a.djToggleButton(c, muted, p.text, toolGlyph, toolButton)
 			}
 			desk := muted
 			if a.settings.DeskLyrics {

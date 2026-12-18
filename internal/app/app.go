@@ -549,6 +549,7 @@ func Run() error {
 			a.art.disk = newArtDisk(dir, int64(a.settings.OtherCacheMB)<<20)
 		}
 		a.pl = player.New(a.post)
+		a.useAIDJ()
 		a.pl.PodcastSpeed = a.settings.PodcastSpeed
 		a.pl.SetEffects(a.currentEffects(), false)
 		a.pl.Quality = func() string { return a.settings.Quality }

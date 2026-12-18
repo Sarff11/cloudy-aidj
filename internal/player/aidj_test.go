@@ -281,3 +281,69 @@ func TestDJIntroCacheDeduplicatesFetch(t *testing.T) {
 		t.Fatalf("HTTP hits = %d, want 1", hits)
 	}
 }
+
+// Multi-segment DJIntro (such as personalized listening memory + commentary)
+// decodes and concatenates all clips in order with a short natural breath, and
+// CancelDJOverlay smoothly fades out active speech without stopping playback.
+func TestMultiClipDJIntroAndCancelOverlay(t *testing.T) {
+	orig := djHTTPTransport
+	defer func() { djHTTPTransport = orig }()
+
+	sampleMP3, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	djHTTPTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(sampleMP3)), Request: r}, nil
+	})
+	single, err := fetchDJIntro(context.Background(), &netease.DJIntro{
+		AudioURL: "https://aidj.music.126.net/one.mp3",
+		Voice:    netease.DouhuaTimbreKey,
+	})
+	if err != nil || single == nil {
+		t.Fatalf("single clip failed: %v", err)
+	}
+	multi, err := fetchDJIntro(context.Background(), &netease.DJIntro{
+		AudioURL: "https://aidj.music.126.net/seg1.mp3",
+		Voice:    netease.DouhuaTimbreKey,
+		Clips: []netease.DJIntroClip{
+			{AudioURL: "https://aidj.music.126.net/seg1.mp3", GainDB: -3.0},
+			{AudioURL: "https://aidj.music.126.net/seg2.mp3", GainDB: -2.0},
+		},
+	})
+	if err != nil || multi == nil {
+		t.Fatalf("multi clip failed: %v", err)
+	}
+	if len(multi.samples) <= len(single.samples)*2 {
+		t.Fatalf("multi samples = %d, want > 2 * single (%d) with breath gap", len(multi.samples), len(single.samples)*2)
+	}
+
+	// Explicit cancel() smoothly restores music to full gain.
+	const rate = 1000
+	music := &stubConstDecoder{rate: rate, total: 5 * rate, sample: 0.5}
+	voice := make([]float32, 2*rate*2)
+	for i := range voice {
+		voice[i] = 0.3
+	}
+	doneCalls := 0
+	ov := newDJOverlay(music, &djVoicePCM{samples: voice, rate: rate, gainDB: -4.0}, 1.0, false, func() {
+		doneCalls++
+	})
+	buf := make([]float32, 400*2) // 0.4s into voice
+	if _, err := ov.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	if !ov.active() {
+		t.Fatal("overlay should be active during voice")
+	}
+	if !ov.cancel() || ov.active() || doneCalls != 1 {
+		t.Fatalf("cancel failed: active=%v doneCalls=%d", ov.active(), doneCalls)
+	}
+	after := make([]float32, 400*2) // 0.4s past cancel -> > 0.25s cancel ramp
+	if _, err := ov.Read(after); err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(float64(after[350*2]-0.5)) > 0.005 {
+		t.Fatalf("after cancel sample = %.4f, want 0.5000", after[350*2])
+	}
+}

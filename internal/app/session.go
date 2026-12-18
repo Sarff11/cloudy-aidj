@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
 )
 
@@ -129,7 +130,19 @@ func (a *app) restoreSession() {
 	// Kept from the last run, the songs say what the listener could play
 	// then: a membership renewed since lets them play more.
 	a.recheckQueue(true)
+	if s.Radio == aidjRadio {
+		// Upgrade legacy standalone fm:aidj sessions into unified personal FM
+		// with Douhua companion enabled.
+		s.Radio = fmRadio(netease.FMDefault)
+		if a.profile != nil && !a.settings.AIDJ {
+			a.settings.AIDJ = true
+			a.settings.save()
+		}
+	}
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed(s.Radio))
+	}
+	if a.aidjEnabled() {
+		a.pl.PrefetchDJIntros()
 	}
 }

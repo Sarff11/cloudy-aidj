@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$Go = 'E:\codex工作区\toolchain\go\bin\go.exe',
   [string]$GoModCache = 'E:\codex工作区\work\cloudy-aidj\gomodcache',
   [string]$InstallDir = 'E:\Cloudy',
@@ -61,7 +61,7 @@ if (-not $SkipTests) {
   if ($LASTEXITCODE -ne 0) { throw "go vet failed" }
   & $Go test -count=1 ./internal/netease ./internal/player
   if ($LASTEXITCODE -ne 0) { throw "netease/player tests failed" }
-  & $Go test -count=1 ./internal/app -run 'TestAIDJ|TestPersonalFMAIDJ|TestDJAudio|TestPlayerBar|TestCornersKeepToFour|TestHoversTakeTheSet'
+  & $Go test -count=1 ./internal/app -run 'TestAIDJ|TestPersonalFM|TestDJAudio|TestPlayerBar|TestCornersKeepToFour|TestHoversTakeTheSet'
   if ($LASTEXITCODE -ne 0) { throw "app tests failed" }
 }
 

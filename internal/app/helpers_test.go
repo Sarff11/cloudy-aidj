@@ -25,6 +25,7 @@ func newTestApp() *app {
 	// No chorus is asked of NetEase.
 	songChoruses = func([]int64) (map[int64]netease.Chorus, error) { return nil, os.ErrNotExist }
 	a.pl = player.New(func(func()) {})
+	a.useAIDJ()
 	a.pl.SetVolume(0.5)
 	tagDownload = func(download.Item) bool { return true }
 	a.dl.fixed = true

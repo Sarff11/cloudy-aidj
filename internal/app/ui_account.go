@@ -70,6 +70,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.nextLogin()
 	a.privKnown = nil
 	a.resetPrivateMessages()
+	a.resetAIDJ()
 	for _, e := range a.likeEdits {
 		if e.timer != nil {
 			e.timer.Stop()

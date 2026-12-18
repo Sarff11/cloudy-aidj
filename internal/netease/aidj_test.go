@@ -229,3 +229,103 @@ func TestPrivateDJFadeInOutAttachesDJIntro(t *testing.T) {
 		t.Fatalf("DJIntro leaked into JSON: %s", b)
 	}
 }
+
+func TestPrivateDJIntrosParsesMultiClipAndRejectsWrongVoice(t *testing.T) {
+	origSend, origCookies := aidjSend, aidjCookies
+	resetDouhuaTimbreCache()
+	t.Cleanup(func() {
+		aidjSend, aidjCookies = origSend, origCookies
+		resetDouhuaTimbreCache()
+	})
+
+	aidjCookies = func() []*http.Cookie {
+		return []*http.Cookie{{Name: "MUSIC_U", Value: "test-session-intros"}}
+	}
+
+	var gotCSV string
+	var gotAppVer string
+	timbreCalls := 0
+	aidjSend = func(ctx context.Context, as eapiAs, path string, data map[string]any, out any) error {
+		switch path {
+		case "/api/aidj/audio/timbre/get":
+			timbreCalls++
+			return json.Unmarshal([]byte(`{"code":200,"data":{"timbreOptionsInfos":[{"name":"豆花","timbreKey":"F793-C2","defaultAudio":true}]}}`), out)
+		case "/api/aidj/audio/rcmd/info":
+			gotCSV, _ = data["songIds"].(string)
+			gotAppVer = as.client["appver"]
+			return json.Unmarshal([]byte(`{
+				"code": 200,
+				"data": {
+					"audioMapping": {
+						"108478": {
+							"type": "audio",
+							"value": {
+								"audioList": [
+									{"audioUrl":"http://aidj.music.126.net/p1.mp3?sign=a","timbreKey":"F793-C2","duration":3.76,"fadeInOut":true,"gain":-3.35},
+									{"audioUrl":"https://aidj.music.126.net/p2.mp3?sign=b","timbreKey":"F793-C2","duration":5.59,"fadeInOut":true,"gain":-2.32}
+								]
+							}
+						},
+						"185811": {
+							"type": "audio",
+							"value": {
+								"audioList": [
+									{"audioUrl":"https://aidj.music.126.net/wrong.mp3","timbreKey":"M791-C2","duration":12.0,"fadeInOut":true,"gain":-2.0}
+								]
+							}
+						},
+						"186016": {
+							"type": "audio",
+							"value": {
+								"audioList": [
+									{"audioUrl":"https://evil.example/a.mp3","timbreKey":"F793-C2","duration":10.0,"fadeInOut":true,"gain":-2.0}
+								]
+							}
+						}
+					}
+				}
+			}`), out)
+		default:
+			t.Fatalf("unexpected path: %s", path)
+			return nil
+		}
+	}
+
+	got, err := PrivateDJIntros(context.Background(), []int64{108478, 185811, 186016, 108478, -5})
+	if err != nil {
+		t.Fatalf("PrivateDJIntros failed: %v", err)
+	}
+	if gotCSV != "108478,185811,186016" {
+		t.Fatalf("songIds CSV = %q, want 108478,185811,186016", gotCSV)
+	}
+	if gotAppVer != "9.3.50" {
+		t.Fatalf("appver = %q, want 9.3.50", gotAppVer)
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %d entries (%+v), want only verified Douhua song 108478", len(got), got)
+	}
+	intro := got[108478]
+	if intro == nil || intro.Voice != DouhuaTimbreKey || len(intro.AllClips()) != 2 {
+		t.Fatalf("unexpected multi-clip intro: %+v", intro)
+	}
+	if intro.AllClips()[0].AudioURL != "https://aidj.music.126.net/p1.mp3?sign=a" || intro.AllClips()[1].AudioURL != "https://aidj.music.126.net/p2.mp3?sign=b" {
+		t.Fatalf("unexpected clip URLs: %+v", intro.AllClips())
+	}
+	if intro.DurationMS != 3760+5590 {
+		t.Fatalf("total DurationMS = %d, want %d", intro.DurationMS, 3760+5590)
+	}
+	// Second call reuses cached Douhua verification for the same MUSIC_U.
+	if _, err := PrivateDJIntros(context.Background(), []int64{108478}); err != nil {
+		t.Fatalf("second PrivateDJIntros failed: %v", err)
+	}
+	if timbreCalls != 1 {
+		t.Fatalf("timbreCalls = %d, want 1 (cached)", timbreCalls)
+	}
+	// VerifyDouhua forces a fresh check.
+	if err := VerifyDouhua(context.Background()); err != nil {
+		t.Fatalf("VerifyDouhua failed: %v", err)
+	}
+	if timbreCalls != 2 {
+		t.Fatalf("timbreCalls after VerifyDouhua = %d, want 2", timbreCalls)
+	}
+}

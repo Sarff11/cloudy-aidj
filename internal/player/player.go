@@ -149,6 +149,16 @@ type Player struct {
 	// build up to the drums' swap (performance mode, #396).
 	BuildUp func() bool
 
+	// DJCompanion, if set, reports whether 豆花 AI 伴听解读 is toggled on for
+	// regular playback and personal FM / scene roaming.
+	DJCompanion func() bool
+	// DJIntroFor, if set, resolves a verified Douhua intro commentary for
+	// songID on demand when DJCompanion is on and the track carries none yet.
+	DJIntroFor func(ctx context.Context, songID int64) *netease.DJIntro
+	// DJPrefetch, if set, warms Douhua intro commentary metadata for upcoming
+	// song IDs in a single batched lookup.
+	DJPrefetch func(songIDs []int64)
+
 	ending  *ending       // how the track playing ends, measured or on its way
 	endWait int           // the load whose end is looked at again in a moment (due)
 	startAt time.Duration // where in the next track loaded to start

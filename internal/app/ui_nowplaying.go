@@ -609,7 +609,7 @@ func (a *app) npActions(c *ui.Context, tr *netease.Track, size float32) {
 		a.togetherAvatars(c.Key("together"), size, white, ui.RGB(40, 36, 46))
 	}
 	a.npAddButton(c, tr, size, white.Alpha(0.7))
-	a.djToggleButton(c, white.Alpha(0.7), a.pal.accent, size, size+16)
+	a.djToggleButton(c, white.Alpha(0.7), white, size, size+16)
 }
 
 // npControls are the progress, the times by it, play and the volume, under
@@ -858,7 +858,7 @@ func (a *app) stageBar(c *ui.Context, tr *netease.Track, art *artwork, accent ui
 				a.likeCountButton(c.Key("like"), tr, 17, white.Alpha(0.6))
 				a.commentCountButton(c.Key("comment-count"), tr, 17, white.Alpha(0.6))
 				a.npAddButton(c, tr, 17, white.Alpha(0.6))
-				a.djToggleButton(c, white.Alpha(0.6), a.pal.accent, 17, 33)
+				a.djToggleButton(c, white.Alpha(0.6), white, 17, 33)
 				a.songMenu(c.Key("more"), tr, 17, white.Alpha(0.6)).Margin(0, 0, 0, -10)
 			})
 			a.transport(c, white, white.Alpha(0.45), white, 22)

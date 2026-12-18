@@ -3,6 +3,7 @@ package netease
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -61,13 +63,32 @@ var (
 		ua: "NeteaseMusic/9.6.45(Android 14)",
 	}
 
+	// aidjAudioAs targets /api/aidj/audio/rcmd/info, which returns per-song
+	// audioMapping clips for Android <= 9.3.50 (newer appver 9.4.0+ gates it).
+	aidjAudioAs = eapiAs{
+		domain: aidjDomain,
+		client: map[string]string{
+			"os":      "android",
+			"appver":  "9.3.50",
+			"osver":   "14",
+			"channel": "netease",
+		},
+		ua: "NeteaseMusic/9.3.50(Android 14)",
+	}
+
 	// Test hooks so unit tests stay off the network.
 	aidjSend    = eapiSend
 	aidjDetails = SongDetails
 	aidjCookies = func() []*http.Cookie { return httpClient.Jar.Cookies(siteURL) }
 
 	djAudioSeq atomic.Int64
+
+	douhuaTimbreMu    sync.Mutex
+	douhuaTimbreHash  [32]byte
+	douhuaTimbreUntil time.Time
 )
+
+const douhuaTimbreCacheTTL = 15 * time.Minute
 
 func nextDJAudioID() int64 {
 	return -djAudioSeq.Add(1)
@@ -172,6 +193,209 @@ func PrivateDJ(ctx context.Context, skipSongIDs map[int64]bool) ([]Track, error)
 	}
 
 	return assembleAIDJTracks(items, detailed, skipSongIDs), nil
+}
+
+// VerifyDouhua checks that the listener is signed in and NetEase currently
+// offers the authentic 豆花 (F793-C2) private DJ voice. Results are cached in
+// memory briefly per session token so toggling or prefetching does not hammer
+// the timbre endpoint.
+func VerifyDouhua(ctx context.Context) error {
+	cookies := cloneCookies(aidjCookies())
+	if !hasSessionCookie(cookies) {
+		return &AIDJError{Message: msgAIDJAuth, Cause: ErrNotSignedIn}
+	}
+	_, err := ensureDouhuaTimbre(ctx, cookies, true)
+	return err
+}
+
+// PrivateDJIntros fetches verified official 豆花 (F793-C2) intro commentary
+// clips for the given songIDs via /api/aidj/audio/rcmd/info. It works for
+// songs from any source (personal FM DEFAULT/FAMILIAR/EXPLORE, official
+// SCENE_RCMD modes, heart mode, or regular playlists). Songs without a
+// verified Douhua clip are omitted from the returned map rather than failing
+// playback or falling back to another voice.
+func PrivateDJIntros(ctx context.Context, songIDs []int64) (map[int64]*DJIntro, error) {
+	cookies := cloneCookies(aidjCookies())
+	if !hasSessionCookie(cookies) {
+		return nil, &AIDJError{Message: msgAIDJAuth, Cause: ErrNotSignedIn}
+	}
+	seen := make(map[int64]bool, len(songIDs))
+	parts := make([]string, 0, len(songIDs))
+	for _, id := range songIDs {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		parts = append(parts, strconv.FormatInt(id, 10))
+		if len(parts) >= 8 {
+			break
+		}
+	}
+	if len(parts) == 0 {
+		return map[int64]*DJIntro{}, nil
+	}
+
+	key, err := ensureDouhuaTimbre(ctx, cookies, false)
+	if err != nil {
+		return nil, err
+	}
+
+	req := aidjAudioAs
+	req.cookies = cookies
+	ext, _ := json.Marshal(map[string]any{
+		"noAidjToAidj":         false,
+		"lastRequestTimestamp": time.Now().Add(-10 * time.Minute).UnixMilli(),
+		"listenedTs":           true,
+		"fmMode":               FMDefault,
+	})
+	var raw json.RawMessage
+	if err := aidjSend(ctx, req, "/api/aidj/audio/rcmd/info", map[string]any{
+		"songIds":   strings.Join(parts, ","),
+		"timbreKey": key,
+		"extInfo":   string(ext),
+	}, &raw); err != nil {
+		return nil, &AIDJError{Message: msgAIDJUnavailable, Cause: err}
+	}
+	return parseAIDJAudioMapping(raw)
+}
+
+func sessionCookieHash(cookies []*http.Cookie) ([32]byte, bool) {
+	for _, c := range cookies {
+		if c.Name == "MUSIC_U" {
+			if v := strings.TrimSpace(c.Value); v != "" {
+				return sha256.Sum256([]byte(v)), true
+			}
+		}
+	}
+	return [32]byte{}, false
+}
+
+func resetDouhuaTimbreCache() {
+	douhuaTimbreMu.Lock()
+	douhuaTimbreHash = [32]byte{}
+	douhuaTimbreUntil = time.Time{}
+	douhuaTimbreMu.Unlock()
+}
+
+func ensureDouhuaTimbre(ctx context.Context, cookies []*http.Cookie, force bool) (string, error) {
+	h, ok := sessionCookieHash(cookies)
+	if !ok {
+		return "", &AIDJError{Message: msgAIDJAuth, Cause: ErrNotSignedIn}
+	}
+	now := time.Now()
+	if !force {
+		douhuaTimbreMu.Lock()
+		valid := douhuaTimbreHash == h && now.Before(douhuaTimbreUntil)
+		douhuaTimbreMu.Unlock()
+		if valid {
+			return DouhuaTimbreKey, nil
+		}
+	}
+	req := aidjAudioAs
+	req.cookies = cookies
+	var optionsRaw json.RawMessage
+	if err := aidjSend(ctx, req, "/api/aidj/audio/timbre/get", map[string]any{}, &optionsRaw); err != nil {
+		return "", &AIDJError{Message: msgAIDJUnavailable, Cause: err}
+	}
+	key, err := verifyDouhuaTimbre(optionsRaw)
+	if err != nil {
+		resetDouhuaTimbreCache()
+		return "", err
+	}
+	douhuaTimbreMu.Lock()
+	douhuaTimbreHash = h
+	douhuaTimbreUntil = now.Add(douhuaTimbreCacheTTL)
+	douhuaTimbreMu.Unlock()
+	return key, nil
+}
+
+func parseAIDJAudioMapping(raw []byte) (map[int64]*DJIntro, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, &AIDJError{Message: msgAIDJBadResponse}
+	}
+	var envelope struct {
+		Code json.RawMessage `json:"code"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(trimmed, &envelope); err != nil {
+		return nil, &AIDJError{Message: msgAIDJBadResponse}
+	}
+	code, ok := parseStatusCode(envelope.Code)
+	if !ok {
+		return nil, &AIDJError{Message: msgAIDJBadResponse}
+	}
+	switch code {
+	case 200:
+	case 301, 302, 401, 403:
+		return nil, &AIDJError{Message: msgAIDJAuth, Cause: ErrNotSignedIn}
+	default:
+		return nil, &AIDJError{Message: fmt.Sprintf("网易云服务暂时不可用（状态码 %d），请稍后重试", code)}
+	}
+	out := map[int64]*DJIntro{}
+	if isNullRaw(envelope.Data) {
+		return out, nil
+	}
+	data, ok := asObject(envelope.Data)
+	if !ok {
+		return nil, &AIDJError{Message: msgAIDJBadResponse}
+	}
+	mappingRaw := data["audioMapping"]
+	if isNullRaw(mappingRaw) {
+		return out, nil
+	}
+	mapping, ok := asObject(mappingRaw)
+	if !ok {
+		return nil, &AIDJError{Message: msgAIDJBadResponse}
+	}
+	for idStr, entryRaw := range mapping {
+		songID, err := strconv.ParseInt(strings.TrimSpace(idStr), 10, 64)
+		if err != nil || songID <= 0 {
+			continue
+		}
+		entry, ok := asObject(entryRaw)
+		if !ok {
+			continue
+		}
+		kind, err := optionalString(entry["type"])
+		if err != nil || kind != "audio" {
+			continue
+		}
+		value, ok := asObject(entry["value"])
+		if !ok {
+			continue
+		}
+		segs, err := parseAIDJAudio(value)
+		if err != nil || len(segs) == 0 {
+			continue
+		}
+		clips := make([]DJIntroClip, 0, len(segs))
+		var totalMS int64
+		validVoice := true
+		for _, seg := range segs {
+			if strings.TrimSpace(seg.TimbreKey) != DouhuaTimbreKey {
+				validVoice = false
+				break
+			}
+			clips = append(clips, DJIntroClip{
+				AudioURL:   seg.AudioURL,
+				DurationMS: seg.DurationMS,
+				GainDB:     seg.GainDB,
+			})
+			totalMS += seg.DurationMS
+		}
+		if !validVoice || len(clips) == 0 {
+			continue
+		}
+		out[songID] = &DJIntro{
+			AudioURL:   clips[0].AudioURL,
+			Voice:      DouhuaTimbreKey,
+			DurationMS: totalMS,
+			GainDB:     clips[0].GainDB,
+			Clips:      clips,
+		}
+	}
+	return out, nil
 }
 
 func cloneCookies(in []*http.Cookie) []*http.Cookie {

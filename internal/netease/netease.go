@@ -92,20 +92,45 @@ type Track struct {
 	DJIntro  *DJIntro `json:"-"`
 }
 
-// DJIntro holds an ephemeral official private DJ commentary clip paired with a
-// song to mix over its intro with music ducking.
+// DJIntroClip is one sequential official voiceover segment inside a DJIntro.
+type DJIntroClip struct {
+	AudioURL   string
+	DurationMS int64
+	GainDB     float64
+}
+
+// DJIntro holds an ephemeral official private DJ commentary clip (or ordered
+// sequence of clips) paired with a song to mix over its intro with ducking.
 type DJIntro struct {
 	AudioURL   string
 	Voice      string
 	DurationMS int64
 	GainDB     float64
+	Clips      []DJIntroClip
+}
+
+// AllClips returns the ordered voiceover segments of d. Single-clip callers
+// that populate only AudioURL/DurationMS/GainDB are returned as one segment.
+func (d *DJIntro) AllClips() []DJIntroClip {
+	if d == nil {
+		return nil
+	}
+	if len(d.Clips) > 0 {
+		return d.Clips
+	}
+	if d.AudioURL == "" {
+		return nil
+	}
+	return []DJIntroClip{{AudioURL: d.AudioURL, DurationMS: d.DurationMS, GainDB: d.GainDB}}
 }
 
 // IsDJAudio reports whether t is a standalone private DJ commentary voice clip.
 func (t *Track) IsDJAudio() bool { return t != nil && t.AudioURL != "" }
 
 // HasDJIntro reports whether t carries an ephemeral intro voiceover clip.
-func (t *Track) HasDJIntro() bool { return t != nil && t.DJIntro != nil && t.DJIntro.AudioURL != "" }
+func (t *Track) HasDJIntro() bool {
+	return t != nil && t.DJIntro != nil && len(t.DJIntro.AllClips()) > 0
+}
 
 // Privilege is what NetEase lets the listener signed in, or nobody, do
 // with a track.

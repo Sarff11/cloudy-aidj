@@ -198,6 +198,9 @@ type settings struct {
 	// LyricShift is how many milliseconds a song's lyrics run early, by its
 	// ID, where they don't keep time with it.
 	LyricShift map[int64]int `json:"lyricShift,omitempty"`
+	// AIDJ enables official NetEase 豆花 (F793-C2) intro commentary across
+	// personal FM, official scene roaming, heart mode, and regular playlists.
+	AIDJ bool `json:"aidj,omitempty"`
 	// SceneSong and SceneArtist are the group of sets 换景 sets a song in,
 	// as the listener chose it for the song or for its first artist, by
 	// their IDs: 0 安静, 1 复古纸感, 2 几何科技, 3 流行高能. A song's own

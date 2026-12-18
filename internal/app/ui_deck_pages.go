@@ -826,6 +826,7 @@ func (a *app) fmModeRow(c *ui.Context) {
 				}
 			}
 		})
+		a.djToggleButton(c, white.Alpha(0.7), white, 15, 24)
 		if roaming {
 			ui.Text(c, radioLabel(chosen)).FontSize(11.5).TextColor(white.Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
 		}

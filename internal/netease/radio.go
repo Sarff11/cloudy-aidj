@@ -8,14 +8,22 @@ import (
 
 // FM modes: what the personal FM picks songs by.
 const (
-	FMDefault  = "DEFAULT"  // the listener's taste
-	FMFamiliar = "FAMILIAR" // songs like those they know
-	FMExplore  = "EXPLORE"  // songs new to them
+	FMDefault  = "DEFAULT"    // the listener's taste
+	FMFamiliar = "FAMILIAR"   // songs like those they know
+	FMExplore  = "EXPLORE"    // songs new to them
+	FMScene    = "SCENE_RCMD" // official mood / scene / genre / language roaming
 )
 
 // PersonalFM returns the next few songs of the listener's personal FM, in
 // mode. It asks the desktop client's API, which carries the session.
 func PersonalFM(mode string) ([]Track, error) {
+	return PersonalFMMode(mode, "")
+}
+
+// PersonalFMMode returns the next few songs of the listener's personal FM in
+// mode and optional subMode (e.g. FMScene with "NIGHT_EMO", "EXERCISE",
+// "SLEEP_HELP", "GUOFENG", etc.).
+func PersonalFMMode(mode, subMode string) ([]Track, error) {
 	var res struct {
 		Code int `json:"code"`
 		Data []struct {
@@ -23,6 +31,9 @@ func PersonalFM(mode string) ([]Track, error) {
 		} `json:"data"`
 	}
 	data := map[string]any{"mode": mode, "limit": 3}
+	if subMode != "" {
+		data["subMode"] = subMode
+	}
 	if err := eapiPost("/api/v1/radio/get", data, &res); err != nil {
 		return nil, err
 	}

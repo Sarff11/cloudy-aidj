@@ -90,7 +90,7 @@ func (p *Player) startPreload(at int) {
 		audio: make(chan struct{}), words: startLyrics(t), art: make(chan struct{}), started: make(chan struct{})}
 	n.starting, n.stopStarting = context.WithCancel(context.Background())
 	p.pre = n
-	if p.smart() && !t.IsDJAudio() && !t.HasDJIntro() {
+	if p.smart() && !t.IsDJAudio() && !t.HasDJIntro() && !p.wantDJCompanion(t) {
 		go n.measureStart(p.Beats, p.Stems)
 	} else {
 		close(n.started)
@@ -385,7 +385,7 @@ func (p *Player) nearEnd(left time.Duration) {
 	}
 	d := p.crossfade()
 	if p.smart() {
-		if smart && next.ProgramID == 0 && !next.IsDJAudio() && !next.HasDJIntro() && next.Length() >= smartLeast && p.smartEnd(at) {
+		if smart && next.ProgramID == 0 && !next.IsDJAudio() && !next.HasDJIntro() && !p.wantDJCompanion(next) && next.Length() >= smartLeast && p.smartEnd(at) {
 			return
 		}
 		// Not measured: a plain fade, but within an album.
@@ -397,7 +397,7 @@ func (p *Player) nearEnd(left time.Duration) {
 	// Episodes and private DJ commentary play on as they are. A fade takes at
 	// most a quarter of either song, so a short interlude is not half fading;
 	// one cut that short is no fade at all, and the songs change as they would.
-	if p.track.ProgramID != 0 || next.ProgramID != 0 || p.track.IsDJAudio() || next.IsDJAudio() || next.HasDJIntro() {
+	if p.track.ProgramID != 0 || next.ProgramID != 0 || p.track.IsDJAudio() || next.IsDJAudio() || next.HasDJIntro() || p.wantDJCompanion(next) {
 		return
 	}
 	if d = fadeRoom(d, p.Duration(), next.Length()); d <= 0 {

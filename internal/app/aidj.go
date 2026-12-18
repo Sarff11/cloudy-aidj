@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"maps"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -13,75 +13,108 @@ import (
 
 const aidjRadio = "fm:" + netease.FMAIDJ
 
-// privateDJ fetches one verified 豆花 private DJ batch; tests replace it.
-var privateDJ = netease.PrivateDJ
+// Test hooks so unit tests stay off the network.
+var (
+	privateDJ       = netease.PrivateDJ
+	privateDJIntros = netease.PrivateDJIntros
+	verifyDouhua    = netease.VerifyDouhua
+)
 
-// iconAIDJ is a broadcast microphone with sound waves for the Douhua toggle.
-var iconAIDJ = strokeIcon(`<rect x="9" y="3" width="6" height="10" rx="3"/><path d="M12 16v4"/><path d="M9 20h6"/><path d="M6.5 10.5a5.5 5.5 0 0 0 11 0"/><path d="M3.5 8a8.5 8.5 0 0 0 0 5"/><path d="M20.5 8a8.5 8.5 0 0 1 0 5"/>`)
+// NetEase mobile-style private DJ icons: five gently left-curving soundwave
+// arcs, with "DJ" in the bottom-right when off and a vivid green indicator dot
+// (#54D236) in the bottom-right when active.
+const aidjWavePaths = `<path d="M2.8 9.0Q2.2 11.8 2.8 14.6"/><path d="M7.2 6.0Q6.1 11.6 7.2 17.2"/><path d="M11.8 3.5Q10.1 11.8 11.8 20.1"/><path d="M16.2 5.9Q15.4 9.3 15.7 12.6"/><path d="M20.4 8.8Q20.1 10.7 20.3 12.6"/>`
 
-// aidjSnapshot holds what was playing before the listener switched into Douhua
-// companion mode, so toggling it off restores their queue and position.
-type aidjSnapshot struct {
-	session  player.Session
-	playing  bool
-	playlist *resumeSource
+const aidjDJLetters = `<g stroke-width="1.45"><path d="M14.7 15.3L14.0 20.1H15.3C16.9 20.1 17.8 19.0 17.9 17.6C18.0 16.2 17.2 15.3 15.8 15.3Z"/><path d="M22.2 15.3L21.6 18.7C21.4 19.6 20.8 20.1 20.0 20.1C19.6 20.1 19.3 19.9 19.1 19.6"/></g>`
+
+var (
+	// iconAIDJOff is the inactive state (five curved waveform bars + "DJ").
+	iconAIDJOff = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">` + aidjWavePaths + aidjDJLetters + `</svg>`))
+	// iconAIDJOn is the active state (five curved waveform bars + vivid green
+	// dot), drawn with ui.Image so currentColor follows TextColor while the
+	// dot keeps its #54D236 green in light, dark, and Now Playing surfaces.
+	iconAIDJOn = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">` + aidjWavePaths + `<circle cx="18.3" cy="17.7" r="2.95" fill="#54D236" stroke="none"/></svg>`))
+	// iconAIDJ is the monochrome fallback used inside menus and chips.
+	iconAIDJ = iconAIDJOff
+)
+
+const (
+	aidjHitTTL       = 15 * time.Minute
+	aidjMissTTL      = 5 * time.Minute
+	aidjCacheMax     = 64
+	aidjFetchTimeout = 10 * time.Second
+)
+
+type djIntroSlot struct {
+	done  chan struct{}
+	intro *netease.DJIntro
+	at    time.Time
 }
 
+type aidjIntroCache struct {
+	mu      sync.Mutex
+	entries map[int64]*djIntroSlot
+	order   []int64
+}
+
+// aidjState keeps the in-memory Douhua companion cache pointer and verification
+// state. Using a pointer keeps struct app copyable in tests (go vet copylocks).
+// Signed commentary URLs stay strictly in memory and are cleared on sign-out.
 type aidjState struct {
-	saved *aidjSnapshot
-	gen   int // pl.RadioGeneration() when Douhua took over
+	verifying bool
+	verifyGen int
+	cache     *aidjIntroCache
 }
 
+// useAIDJ connects the player's Douhua companion callbacks to this app.
+func (a *app) useAIDJ() {
+	if a.aidj.cache == nil {
+		a.aidj.cache = &aidjIntroCache{}
+	}
+	if a.pl == nil {
+		return
+	}
+	a.pl.DJCompanion = a.aidjEnabled
+	a.pl.DJIntroFor = a.aidjIntroFor
+	a.pl.DJPrefetch = a.aidjPrefetch
+}
+
+// aidjEnabled reports whether Douhua AI companion is currently active for the
+// signed-in listener.
+func (a *app) aidjEnabled() bool {
+	return a.settings.AIDJ && a.profile != nil && !a.inTogether()
+}
+
+// aidjActive reports whether Douhua companion is active or verifying.
 func (a *app) aidjActive() bool {
-	return a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio
+	return a.aidjEnabled() || a.aidj.verifying || a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio
 }
 
-func (a *app) hasAIDJSnapshot() bool {
-	return a.aidj.saved != nil && a.aidj.gen == a.pl.RadioGeneration()
+// resetAIDJ clears cached ephemeral Douhua URLs and cancels pending checks on
+// sign-out or account change.
+func (a *app) resetAIDJ() {
+	a.aidj.verifyGen++
+	a.aidj.verifying = false
+	if c := a.aidj.cache; c != nil {
+		c.mu.Lock()
+		c.entries = nil
+		c.order = nil
+		c.mu.Unlock()
+	}
 }
 
-func (a *app) takeAIDJSnapshot() *aidjSnapshot {
-	if !a.hasAIDJSnapshot() {
-		a.aidj = aidjState{}
-		return nil
-	}
-	snap := a.aidj.saved
-	a.aidj = aidjState{}
-	return snap
-}
-
-func (a *app) snapshotBeforeAIDJ() *aidjSnapshot {
-	if a.pl.Radio() == aidjRadio {
-		return nil
-	}
-	s, ok := a.pl.Session()
-	if !ok {
-		return nil
-	}
-	s, ok = stripEphemeralSession(s)
-	if !ok {
-		return nil
-	}
-	snap := &aidjSnapshot{
-		session: s,
-		playing: a.pl.Playing(),
-	}
-	if r := &a.resume; s.Radio == "" && r.from > 0 && r.gen == a.pl.RadioGeneration() {
-		snap.playlist = &resumeSource{ID: r.from, Songs: maps.Clone(r.songs)}
-	}
-	return snap
-}
-
-// toggleAIDJ turns Douhua private DJ on from any regular playback view, saving
-// the current queue, or exits Douhua and restores what was playing before.
+// toggleAIDJ switches Douhua AI companion on or off across all playback modes
+// (personal FM, official scene roaming, heart mode, and regular playlists)
+// without disrupting the listener's current queue.
 func (a *app) toggleAIDJ() {
-	if a.radioStarting == aidjRadio {
-		a.cancelRadioStart()
+	if a.aidj.verifying {
+		a.aidj.verifyGen++
+		a.aidj.verifying = false
 		a.say("aidj", "已取消开启豆花伴听")
 		return
 	}
-	if a.pl.Radio() == aidjRadio {
-		a.stopAIDJ()
+	if a.aidjEnabled() || a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio {
+		a.disableAIDJ()
 		return
 	}
 	if a.profile == nil {
@@ -94,86 +127,213 @@ func (a *app) toggleAIDJ() {
 		a.say("aidj", "一起听进行中，请先退出一起听再开启豆花伴听")
 		return
 	}
-	a.startAIDJ(a.snapshotBeforeAIDJ())
-}
-
-// startAIDJ fetches the first verified Douhua batch and starts playing it as a
-// native radio, keeping snap to restore when the listener exits Douhua.
-func (a *app) startAIDJ(snap *aidjSnapshot) {
-	if a.profile == nil {
-		a.showMain()
-		a.openLogin()
-		a.say("aidj", "请先登录网易云账号，再开启豆花伴听")
-		return
-	}
-	if a.inTogether() {
-		a.say("aidj", "一起听进行中，请先退出一起听再开启豆花伴听")
-		return
-	}
-	req := a.requestRadio(aidjRadio)
+	a.aidj.verifyGen++
+	gen := a.aidj.verifyGen
+	a.aidj.verifying = true
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		var tracks []netease.Track
-		var err error
-		for tries := 0; tries < 3 && len(tracks) == 0; tries++ {
-			tracks, err = privateDJ(ctx, nil)
-			if err != nil {
-				break
-			}
-		}
+		err := verifyDouhua(ctx)
 		a.post(func() {
-			a.finishAIDJStart(req, snap, tracks, err)
+			a.finishAIDJVerify(gen, err)
 		})
 	}()
 }
 
-func (a *app) finishAIDJStart(req playRequest, snap *aidjSnapshot, tracks []netease.Track, err error) {
-	if !a.acceptRadio(req) {
+func (a *app) finishAIDJVerify(gen int, err error) {
+	if gen != a.aidj.verifyGen {
 		return
 	}
+	a.aidj.verifying = false
 	if err != nil {
 		a.say("aidj", err.Error())
 		return
 	}
-	if len(tracks) == 0 {
-		a.say("aidj", "暂时没有可播放的豆花推荐，请稍后再试")
+	if a.profile == nil || a.inTogether() {
 		return
 	}
-	a.pl.PlayRadio(aidjRadio, tracks, a.aidjFeed())
-	if snap != nil {
-		a.aidj = aidjState{saved: snap, gen: a.pl.RadioGeneration()}
-		a.say("aidj", "已开启豆花伴听，再次点击可恢复原列表")
-	} else {
-		a.aidj = aidjState{}
-		a.say("aidj", "已开启豆花伴听")
+	a.settings.AIDJ = true
+	a.settings.save()
+	a.pl.DropPreload()
+	if a.pl.Current() == nil {
+		a.say("aidj", "已开启豆花伴听 · 正在为你调频")
+		a.playFM()
+		return
 	}
+	a.pl.PrefetchDJIntros()
+	a.say("aidj", "已开启豆花伴听 · 下一首起生效（切歌可立即体验）")
 }
 
-// stopAIDJ leaves Douhua private DJ and restores the previous playlist and
-// position when Douhua was toggled on from regular playback.
-func (a *app) stopAIDJ() {
-	a.cancelRadioStart()
-	if a.pl.Radio() != aidjRadio {
-		return
+func (a *app) disableAIDJ() {
+	a.aidj.verifyGen++
+	a.aidj.verifying = false
+	a.settings.AIDJ = false
+	a.settings.save()
+	if a.radioStarting == aidjRadio {
+		a.cancelRadioStart()
 	}
-	snap := a.takeAIDJSnapshot()
-	if snap != nil && a.pl.RestorePlaying(snap.session, snap.playing) {
-		a.resume.from, a.resume.songs, a.resume.gen = 0, nil, a.pl.RadioGeneration()
-		if snap.session.Radio != "" {
-			a.pl.AttachRadio(snap.session.Radio, a.radioFeed(snap.session.Radio))
-		} else if snap.playlist != nil && snap.playlist.ID > 0 && len(snap.playlist.Songs) > 0 {
-			a.resume.from, a.resume.songs = snap.playlist.ID, snap.playlist.Songs
+	if a.pl.Radio() == aidjRadio {
+		a.pl.EndRadio()
+	}
+	a.pl.CancelDJOverlay()
+	a.pl.DropPreload()
+	a.say("aidj", "已关闭豆花伴听")
+}
+
+func (a *app) aidjSlotFresh(slot *djIntroSlot, now time.Time) bool {
+	if slot == nil {
+		return false
+	}
+	select {
+	case <-slot.done:
+		ttl := aidjMissTTL
+		if slot.intro != nil {
+			ttl = aidjHitTTL
 		}
-		a.say("aidj", "已退出豆花伴听，已恢复原播放列表")
-		return
+		return now.Sub(slot.at) < ttl
+	default:
+		// In-flight request.
+		return true
 	}
-	a.pl.EndRadio()
-	a.say("aidj", "已退出豆花伴听")
 }
 
-// aidjFeed refills the native radio queue with fresh verified Douhua batches,
-// avoiding songs already present in the current queue.
+// aidjFetchBatch resolves Douhua intro commentary for any uncached song IDs in
+// one batched /api/aidj/audio/rcmd/info call and warms their MP3 bytes in RAM.
+func (a *app) aidjFetchBatch(ctx context.Context, songIDs []int64) map[int64]*djIntroSlot {
+	c := a.aidj.cache
+	if c == nil {
+		c = &aidjIntroCache{}
+		a.aidj.cache = c
+	}
+	now := time.Now()
+	slots := make(map[int64]*djIntroSlot, len(songIDs))
+	var missing []int64
+	newSlots := map[int64]*djIntroSlot{}
+
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = map[int64]*djIntroSlot{}
+	}
+	for _, id := range songIDs {
+		if id <= 0 {
+			continue
+		}
+		if _, dup := slots[id]; dup {
+			continue
+		}
+		if existing, ok := c.entries[id]; ok && a.aidjSlotFresh(existing, now) {
+			slots[id] = existing
+			continue
+		}
+		slot := &djIntroSlot{done: make(chan struct{})}
+		c.entries[id] = slot
+		c.order = append(c.order, id)
+		slots[id] = slot
+		newSlots[id] = slot
+		missing = append(missing, id)
+	}
+	for len(c.order) > aidjCacheMax {
+		evict := c.order[0]
+		c.order = c.order[1:]
+		if _, keep := newSlots[evict]; !keep {
+			delete(c.entries, evict)
+		}
+	}
+	c.mu.Unlock()
+
+	if len(missing) > 0 {
+		go func() {
+			reqCtx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
+			defer cancel()
+			intros, err := privateDJIntros(reqCtx, missing)
+			doneAt := time.Now()
+			for id, slot := range newSlots {
+				if err == nil {
+					slot.intro = intros[id]
+				}
+				slot.at = doneAt
+				close(slot.done)
+				if err != nil {
+					// Don't pin transient network errors in the miss cache.
+					c.mu.Lock()
+					if c.entries[id] == slot {
+						delete(c.entries, id)
+					}
+					c.mu.Unlock()
+				} else if slot.intro != nil && a.pl != nil {
+					a.pl.WarmDJIntro(slot.intro)
+				}
+			}
+		}()
+	}
+	return slots
+}
+
+// aidjPrefetch warms Douhua commentary metadata + MP3 audio for upcoming tracks.
+func (a *app) aidjPrefetch(songIDs []int64) {
+	if !a.aidjEnabled() || len(songIDs) == 0 {
+		return
+	}
+	a.aidjFetchBatch(context.Background(), songIDs)
+}
+
+// aidjIntroFor returns a verified Douhua intro for songID, reusing any cached
+// or in-flight batch lookup.
+func (a *app) aidjIntroFor(ctx context.Context, songID int64) *netease.DJIntro {
+	if songID <= 0 || !a.aidjEnabled() {
+		return nil
+	}
+	slots := a.aidjFetchBatch(ctx, []int64{songID})
+	slot := slots[songID]
+	if slot == nil {
+		return nil
+	}
+	select {
+	case <-slot.done:
+		return slot.intro
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+// enrichAIDJTracks attaches verified Douhua intro commentary to a batch of
+// radio tracks (personal FM, official scene roaming, or heart mode) in one
+// fast batched API request when Douhua companion is enabled.
+func (a *app) enrichAIDJTracks(ctx context.Context, tracks []netease.Track) []netease.Track {
+	if len(tracks) == 0 {
+		return tracks
+	}
+	ids := make([]int64, 0, len(tracks))
+	for _, t := range tracks {
+		if t.ID > 0 && t.ProgramID == 0 && t.LocalPath == "" && !t.IsDJAudio() && !t.HasDJIntro() {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return tracks
+	}
+	slots := a.aidjFetchBatch(ctx, ids)
+	for i := range tracks {
+		if tracks[i].HasDJIntro() {
+			continue
+		}
+		slot := slots[tracks[i].ID]
+		if slot == nil {
+			continue
+		}
+		select {
+		case <-slot.done:
+			if slot.intro != nil {
+				tracks[i].DJIntro = slot.intro
+			}
+		case <-ctx.Done():
+			return tracks
+		}
+	}
+	return tracks
+}
+
+// aidjFeed keeps legacy restored "fm:aidj" sessions working smoothly.
 func (a *app) aidjFeed() func(got func([]netease.Track)) {
 	return func(got func([]netease.Track)) {
 		skip := map[int64]bool{}
@@ -198,36 +358,87 @@ func (a *app) aidjFeed() func(got func([]netease.Track)) {
 	}
 }
 
-// djToggleButton is the quick Douhua companion toggle shown in the player bar
-// and Now Playing so listeners can switch in and back out during regular play.
+// djIcon draws the NetEase mobile-style private DJ glyph: five curved soundwave
+// bars with a vivid green dot when on, or "DJ" when off.
+func djIcon(c *ui.Context, on bool, size float32, ink ui.Color) ui.Element {
+	if on {
+		return ui.Image(c, iconAIDJOn).Size(size, size).TextColor(ink)
+	}
+	return ui.Icon(c, iconAIDJOff).Size(size, size).TextColor(ink)
+}
+
+func (a *app) aidjTooltip() string {
+	switch {
+	case a.aidj.verifying:
+		return "正在核验豆花音色…（点击取消）"
+	case a.pl.DJOverlayActive():
+		return "豆花前奏解读中 · 拖动进度条可跳过，点击关闭"
+	case a.aidjEnabled():
+		return "豆花伴听已开启（覆盖私人 FM、全部场景漫游与歌单）· 点击关闭"
+	default:
+		return "开启豆花伴听（网易云私人 DJ 原声，全模式可用）"
+	}
+}
+
+// djToggleButton is the quick Douhua companion toggle shown in the player bar,
+// Now Playing, FM card, and Home FM deck.
 func (a *app) djToggleButton(c *ui.Context, muted, active ui.Color, glyph, size float32) ui.Element {
 	on := a.aidjActive()
 	ink := muted
 	if on {
 		ink = active
 	}
-	tip := "豆花伴听（网易云私人 DJ 原声）"
-	switch {
-	case a.radioStarting == aidjRadio:
-		tip = "正在开启豆花伴听…（点击取消）"
-	case a.pl.DJOverlayActive():
-		tip = "豆花前奏解读中 · 拖动进度条可跳过，点击退出"
-	case a.pl.Radio() == aidjRadio && a.hasAIDJSnapshot():
-		tip = "豆花伴听中 · 点击关闭并恢复原列表"
-	case a.pl.Radio() == aidjRadio:
-		tip = "豆花伴听中 · 点击退出"
-	}
-	btn := iconButton(c.Key("aidj-toggle"), crisp(iconAIDJ), glyph, ink, "豆花伴听").Size(size, size).Tooltip(tip)
+	btn := roundButton(c.Key("aidj-toggle"), glyph, ink, "豆花伴听").Size(size, size).Tooltip(a.aidjTooltip())
+	btn.Children(func() {
+		djIcon(c, on, glyph, ink)
+	})
 	if btn.Clicked() {
 		a.toggleAIDJ()
 	}
 	return btn
 }
 
+// fmAIDJPill is the labeled Douhua companion switch shown beside the personal
+// FM mode picker so listeners can toggle AI commentary across every FM mode.
+func (a *app) fmAIDJPill(c *ui.Context) ui.Element {
+	p := a.pal
+	on := a.aidjActive()
+	pill := ui.ButtonBase(c.Key("fm-aidj-pill")).Row().Height(34).Padding(0, 14, 0, 12).Gap(7).Radius(999).
+		AlignItems(ui.Center).FocusRing(false).Label("豆花伴听").Tooltip(a.aidjTooltip())
+	bg, edge, ink := p.hover, p.hairline, p.muted
+	switch {
+	case on:
+		bg, edge, ink = p.accent.Alpha(0.14), p.accent.Alpha(0.65), p.text
+	case pill.Hovered():
+		bg, ink = p.press, p.text
+	}
+	pill.Background(pill.AnimateColor("bg", bg, motionHover))
+	pill.Border(1, pill.AnimateColor("edge", edge, motionHover))
+	if pill.Pressed() {
+		pill.AnimatePose(ui.Pose{Scale: 0.96}, ui.Snappy)
+	} else {
+		pill.AnimatePose(ui.Pose{}, ui.Snappy)
+	}
+	label := "豆花伴听"
+	if a.aidj.verifying {
+		label = "正在开启…"
+	} else if a.pl.DJOverlayActive() {
+		label = "豆花解读中"
+	}
+	pill.Children(func() {
+		djIcon(c, on, 17, ink)
+		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(ink).SingleLine()
+	})
+	if pill.Clicked() {
+		a.toggleAIDJ()
+	}
+	return pill
+}
+
 // djVoiceBadge labels a playing Douhua commentary clip (or active intro
-// voiceover) in Now Playing where a song shows its quality badge.
+// voiceover) in Now Playing and the FM card.
 func (a *app) djVoiceBadge(c *ui.Context) {
-	ink := a.pal.accent
+	ink := ui.Hex("#54D236")
 	label := "豆花 · 私人 DJ"
 	if a.pl.DJOverlayActive() {
 		label = "豆花前奏解读中"
@@ -296,8 +507,8 @@ func stripEphemeralSession(s player.Session) (player.Session, bool) {
 }
 
 // trimRestoredAIDJSession drops stale upcoming songs after s.At when restoring
-// a Douhua radio session from disk (whose JSON never persists ephemeral DJIntro
-// URLs), so AttachRadio immediately refills fresh tracks with live commentary.
+// a legacy fm:aidj session from disk (whose JSON never persists ephemeral
+// DJIntro URLs), so AttachRadio immediately refills fresh tracks.
 func trimRestoredAIDJSession(s player.Session) player.Session {
 	if s.Radio != aidjRadio || s.At < 0 || s.At >= len(s.Order)-1 {
 		return s

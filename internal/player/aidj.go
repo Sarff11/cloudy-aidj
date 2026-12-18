@@ -112,30 +112,67 @@ func (c *djIntroCache) getOrFetch(ctx context.Context, audioURL, voice string) (
 }
 
 func (c *djIntroCache) prefetch(intro *netease.DJIntro) {
-	if intro == nil || intro.Voice != netease.DouhuaTimbreKey || !netease.ValidAudioURL(intro.AudioURL) {
+	if intro == nil || intro.Voice != netease.DouhuaTimbreKey {
+		return
+	}
+	clips := intro.AllClips()
+	if len(clips) == 0 {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), djAudioReqTimeout)
-		defer cancel()
-		_, _ = c.getOrFetch(ctx, intro.AudioURL, intro.Voice)
+		for _, clip := range clips {
+			if !netease.ValidAudioURL(clip.AudioURL) {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), djAudioReqTimeout)
+			_, _ = c.getOrFetch(ctx, clip.AudioURL, intro.Voice)
+			cancel()
+		}
 	}()
 }
 
-// prefetchDJIntros warms the next two queued Douhua intro MP3 clips in memory
-// so manual Next skips and natural track transitions start commentary at once.
+// WarmDJIntro pre-downloads the MP3 segments of intro into the in-memory cache
+// so the upcoming song starts Douhua commentary without waiting on HTTP.
+func (p *Player) WarmDJIntro(intro *netease.DJIntro) {
+	p.djCache.prefetch(intro)
+}
+
+func (p *Player) wantDJCompanion(t netease.Track) bool {
+	return p.DJCompanion != nil && p.DJCompanion() &&
+		t.ID > 0 && t.ProgramID == 0 && t.LocalPath == "" && !t.IsDJAudio()
+}
+
+// PrefetchDJIntros warms commentary metadata and MP3 bytes for the next few
+// upcoming tracks in the queue.
+func (p *Player) PrefetchDJIntros() {
+	p.prefetchDJIntros()
+}
+
+// prefetchDJIntros warms the next few queued Douhua intro clips in memory so
+// manual Next skips and natural track transitions start commentary at once.
 func (p *Player) prefetchDJIntros() {
 	if len(p.order) == 0 {
 		return
 	}
+	companion := p.DJCompanion != nil && p.DJCompanion()
 	start := max(p.at+1, 0)
 	warmed := 0
-	for i := start; i < len(p.order) && warmed < 2; i++ {
+	var needIDs []int64
+	for i := start; i < len(p.order) && (warmed < 2 || len(needIDs) < 3); i++ {
 		t := p.queue[p.order[i]]
 		if t.HasDJIntro() {
-			p.djCache.prefetch(t.DJIntro)
-			warmed++
+			if warmed < 2 {
+				p.djCache.prefetch(t.DJIntro)
+				warmed++
+			}
+			continue
 		}
+		if companion && p.DJPrefetch != nil && len(needIDs) < 3 && p.wantDJCompanion(t) {
+			needIDs = append(needIDs, t.ID)
+		}
+	}
+	if len(needIDs) > 0 && p.DJPrefetch != nil {
+		p.DJPrefetch(needIDs)
 	}
 }
 
@@ -248,60 +285,125 @@ func fetchDJIntro(ctx context.Context, intro *netease.DJIntro) (*djVoicePCM, err
 }
 
 func fetchDJIntroCached(ctx context.Context, cache *djIntroCache, intro *netease.DJIntro) (*djVoicePCM, error) {
-	if intro == nil {
+	if intro == nil || intro.Voice != netease.DouhuaTimbreKey {
 		return nil, netease.ErrUnavailable
 	}
-	var data []byte
-	var err error
-	if cache != nil {
-		data, err = cache.getOrFetch(ctx, intro.AudioURL, intro.Voice)
-	} else {
-		data, err = downloadDJAudioBytes(ctx, intro.AudioURL, intro.Voice)
-	}
-	if err != nil {
-		return nil, err
-	}
-	dec, err := gomp3.NewDecoder(bytes.NewReader(data))
-	if err != nil {
+	clips := intro.AllClips()
+	if len(clips) == 0 {
 		return nil, netease.ErrUnavailable
 	}
-	rate := dec.SampleRate()
-	if rate < 8000 || rate > 48000 {
+	baseGainDB := clips[0].GainDB
+	if baseGainDB == 0 {
+		baseGainDB = intro.GainDB
+	}
+	baseLoud := loudGain(loudness{Gain: baseGainDB})
+	if baseLoud <= 0 {
+		baseLoud = 1
+	}
+
+	var combined []float32
+	baseRate := 0
+	totalDecodedBytes := 0
+	for idx, clip := range clips {
+		var data []byte
+		var err error
+		if cache != nil {
+			data, err = cache.getOrFetch(ctx, clip.AudioURL, intro.Voice)
+		} else {
+			data, err = downloadDJAudioBytes(ctx, clip.AudioURL, intro.Voice)
+		}
+		if err != nil {
+			if idx == 0 {
+				return nil, err
+			}
+			break
+		}
+		dec, err := gomp3.NewDecoder(bytes.NewReader(data))
+		if err != nil {
+			if idx == 0 {
+				return nil, netease.ErrUnavailable
+			}
+			break
+		}
+		rate := dec.SampleRate()
+		if rate < 8000 || rate > 48000 {
+			if idx == 0 {
+				return nil, netease.ErrUnavailable
+			}
+			break
+		}
+		remain := maxDJDecodedBytes - totalDecodedBytes
+		if remain < 4 {
+			break
+		}
+		raw, err := io.ReadAll(io.LimitReader(dec, int64(remain)+1))
+		if err != nil || len(raw) < 4 || len(raw) > remain {
+			if idx == 0 {
+				return nil, netease.ErrUnavailable
+			}
+			break
+		}
+		totalDecodedBytes += len(raw)
+		frames := len(raw) / 4
+		seg := make([]float32, frames*2)
+		scale := float32(1.0)
+		if idx > 0 && clip.GainDB != 0 && baseGainDB != 0 {
+			if segLoud := loudGain(loudness{Gain: clip.GainDB}); segLoud > 0 {
+				scale = float32(min(max(segLoud/baseLoud, 0.5), 2.0))
+			}
+		}
+		for i := 0; i < frames*2; i++ {
+			s := int16(binary.LittleEndian.Uint16(raw[i*2:]))
+			seg[i] = (float32(s) / 32768.0) * scale
+		}
+		if baseRate == 0 {
+			baseRate = rate
+		} else if rate != baseRate {
+			seg = resampleStereo(seg, rate, baseRate)
+		}
+		if idx > 0 {
+			// Insert a short 120ms breath between sequential voice segments.
+			gap := int(math.Round(0.12*float64(baseRate))) * 2
+			combined = append(combined, make([]float32, gap)...)
+		}
+		combined = append(combined, seg...)
+	}
+	if baseRate == 0 || len(combined) < 2 {
 		return nil, netease.ErrUnavailable
 	}
-	raw, err := io.ReadAll(io.LimitReader(dec, maxDJDecodedBytes+1))
-	if err != nil || len(raw) < 4 || len(raw) > maxDJDecodedBytes {
-		return nil, netease.ErrUnavailable
-	}
-	frames := len(raw) / 4
-	durMS := int64(frames) * 1000 / int64(rate)
+	durMS := int64(len(combined)/2) * 1000 / int64(baseRate)
 	if durMS < minDJAudioMS || durMS > maxDJAudioMS {
 		return nil, netease.ErrUnavailable
 	}
-	samples := make([]float32, frames*2)
-	for i := 0; i < frames*2; i++ {
-		s := int16(binary.LittleEndian.Uint16(raw[i*2:]))
-		samples[i] = float32(s) / 32768.0
-	}
 	return &djVoicePCM{
-		samples: samples,
-		rate:    rate,
-		gainDB:  intro.GainDB,
+		samples: combined,
+		rate:    baseRate,
+		gainDB:  baseGainDB,
 	}, nil
 }
 
 // openWithDJIntro opens track t and, when wantIntro is true and t carries a
-// Douhua fadeInOut intro clip, downloads and decodes the voiceover in parallel.
-// A failed or slow voiceover download never fails or stalls song playback.
+// Douhua fadeInOut intro clip (or DJCompanion is enabled), downloads and
+// decodes the voiceover in parallel. A failed or slow voiceover download never
+// fails or stalls song playback.
 func (p *Player) openWithDJIntro(ctx context.Context, t netease.Track, level string, wantIntro bool) (*netease.Stream, stream, *djVoicePCM, error) {
-	if !wantIntro || !t.HasDJIntro() {
+	needIntro := wantIntro && (t.HasDJIntro() || p.wantDJCompanion(t))
+	if !needIntro {
 		info, s, err := p.openContext(ctx, t, level)
 		return info, s, nil, err
 	}
 	introCtx, introCancel := context.WithCancel(ctx)
 	introCh := make(chan *djVoicePCM, 1)
 	go func() {
-		pcm, err := fetchDJIntroCached(introCtx, &p.djCache, t.DJIntro)
+		intro := t.DJIntro
+		if intro == nil && p.DJIntroFor != nil {
+			intro = p.DJIntroFor(introCtx, t.ID)
+		}
+		if intro == nil {
+			introCh <- nil
+			return
+		}
+		pcm, err := fetchDJIntroCached(introCtx, &p.djCache, intro)
 		if err != nil {
 			introCh <- nil
 			return
@@ -536,6 +638,36 @@ func (o *djOverlay) SetPosition(frame int64) error {
 	return o.Decoder.SetPosition(frame)
 }
 
+func (o *djOverlay) cancel() bool {
+	if o == nil {
+		return false
+	}
+	var cb func()
+	wasSpeaking := false
+	o.mu.Lock()
+	if !o.done && o.cancelFrame < 0 {
+		voiceEnd := o.leadFrames + o.voiceFrames
+		curGain := djDuckGain
+		if o.pos > voiceEnd {
+			u := min(float64(o.pos-voiceEnd)/float64(o.restoreFrames), 1)
+			curGain = djDuckGain + (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u))
+		}
+		o.cancelFrame = o.pos
+		o.cancelStartGain = curGain
+		o.voice = nil
+		if !o.notified {
+			o.notified = true
+			wasSpeaking = o.speaking.Swap(false)
+			cb = o.onVoiceDone
+		}
+	}
+	o.mu.Unlock()
+	if cb != nil {
+		cb()
+	}
+	return wasSpeaking
+}
+
 func (o *djOverlay) Close() error {
 	o.mu.Lock()
 	o.done = true
@@ -598,6 +730,23 @@ func catmullRom(y0, y1, y2, y3 float32, t float64) float32 {
 // speaking over the playing song's intro.
 func (p *Player) DJOverlayActive() bool {
 	return p.djOverlay != nil && p.djOverlay.active()
+}
+
+// CancelDJOverlay smoothly fades out any active Douhua intro voiceover and
+// restores the song to full volume without interrupting playback.
+func (p *Player) CancelDJOverlay() {
+	if p.djOverlay != nil && p.djOverlay.cancel() && p.Changed != nil {
+		p.Changed()
+	}
+}
+
+// DropPreload discards any preloaded next track so a toggle of Douhua
+// companion takes effect on the very next song transition.
+func (p *Player) DropPreload() {
+	if p.pre != nil {
+		p.pre.discard()
+		p.pre = nil
+	}
 }
 
 // RestorePlaying picks up a saved Session at its exact position, either
