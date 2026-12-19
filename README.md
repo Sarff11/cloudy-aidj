@@ -1,8 +1,13 @@
 <div align="center">
 
-<img src="docs/aidj/promo-hero.jpg" alt="Cloudy · 私人DJ" width="100%" />
+<a href="https://github.com/Sarff11/cloudy-aidj/releases/download/v1.5.2/cloudy-aidj-promo.mp4">
+  <img src="docs/aidj/promo-hero.jpg" alt="Cloudy · 私人DJ（点击观看 1080p 功能宣传片）" width="100%" />
+</a>
 
-<br />
+<p>
+  <a href="https://github.com/Sarff11/cloudy-aidj/releases/download/v1.5.2/cloudy-aidj-promo.mp4"><b>▶ 观看 / 下载 1080p 功能宣传片（47s · 液态玻璃版）</b></a>
+</p>
+
 <br />
 
 <p>
@@ -30,6 +35,7 @@
 </p>
 
 <p>
+  <a href="https://github.com/Sarff11/cloudy-aidj/releases/download/v1.5.2/cloudy-aidj-promo.mp4">功能宣传片</a> ·
   <a href="#icons">私人DJ 图标</a> ·
   <a href="#modes">全模式与场景漫游</a> ·
   <a href="#mixing">前奏混音原理</a> ·
