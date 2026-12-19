@@ -1,31 +1,120 @@
-# Cloudy AI DJ
+<div align="center">
 
-基于 [nya-owo/cloudy](https://github.com/nya-owo/cloudy) 的个人自用分支，在保持原版原生体验与上游同步能力的前提下，直接内置了网易云音乐官方 **私人 DJ（豆花原声）全模式伴听** 与 **官方私人漫游场景 API**。
+<img src="docs/aidj/promo-hero.jpg" alt="Cloudy AI DJ · 豆花伴听" width="100%" />
 
-> 本项目为个人自用魔改分支，与网易云音乐官方无关，音乐与语音版权归各权利人所有。原版 Cloudy 的完整功能介绍与设计说明请查阅上游仓库 [nya-owo/cloudy](https://github.com/nya-owo/cloudy)。
+<br />
+<br />
 
-## 相对上游新增的功能
+<p>
+  <img src="docs/aidj/icon-on.svg" alt="豆花伴听开启图标" width="52" height="52" />
+</p>
 
-- **内置网易云官方私人 DJ（严格锁定「豆花 / `F793-C2`」原声）**
-  - 直接调用网易云音乐官方私人 DJ 音色核验与单曲/批量伴听接口，仅播放官方豆花原声，绝不使用其他播音员、本地改写或第三方 TTS 替代。
-  - 支持多段个性化豆花解读（如历史听歌记忆 + 乐评点评）无缝顺序连播，并在后台批量预拉取与预缓存，切歌零等待。
-- **全模式可用，无需替换当前歌单**
-  - 覆盖 **私人 FM（推荐 / 熟悉 / 探索）**、**全部场景与风格漫游**、**心动模式**，以及 **普通歌单 / 我喜欢的音乐 / 每日推荐 / 专辑** 的常规播放。
-  - 播放栏、正在播放页（含舞台视图）、私人 FM 页与首页台历均提供统一快捷开关（采用网易云移动端同款弧形声波图标：关闭显示 `DJ`，开启点亮绿色状态点），开启后不打断当前播放列表，关闭时平滑恢复原音乐音量。
-- **网易云官方场景漫游（`SCENE_RCMD`）**
-  - 登录账号后，「私人 FM」页内的 36 个官方语种 / 心情 / 场景 / 曲风（伤感、运动、助眠、放松、欢快、抒情、治愈、专注、情歌、R&B、下雨天、打游戏、说唱、K-Pop、国风、咖啡馆、粤语等）直连网易云官方个性化场景漫游接口，并支持全部叠加豆花伴听解读；未登录或组合筛选自动平滑回退歌单漫游。
-- **音乐前奏实时叠加混音 + 伴奏平滑自动避让**
-  - 遵循网易云官方 `fadeInOut` 行为：歌曲前奏立即响起并柔和压低至伴奏层，豆花原声叠加在前奏之上同步解读，解读结束后音乐平滑淡回原音量。
-  - 支持任意采样率歌曲（含高解析度 FLAC）实时重采样混音；暂停/继续严格同步；拖动进度条或关闭开关可随时平滑跳过当前解读。
-- **纯净隔离，不污染听歌数据**
-  - 临时解读语音地址仅驻留内存并在切换账号/登出时自动清空，绝不写入 `session.json`、听歌历史或歌曲缓存，也不触发红心、评论或打卡。
-- **独立更新源与上游自动同步**
-  - 更新通道指向本仓库 Releases，不会被上游原版覆盖。
-  - 内置 [.github/workflows/sync-upstream.yml](.github/workflows/sync-upstream.yml) 每日自动检测上游新稳定版并合并发布签名更新；本地亦可通过 [scripts/sync-and-install.ps1](scripts/sync-and-install.ps1) 一键同步编译安装。
+<h1>Cloudy AI DJ · 豆花伴听</h1>
 
-## 本地构建与同步
+<p>
+  基于 <a href="https://github.com/nya-owo/cloudy">nya-owo/cloudy</a> 的个人自用分支，内置网易云音乐官方 <b>私人 DJ（豆花 / <code>F793-C2</code> 原声）全模式前奏伴听</b> 与 <b>36 个官方场景漫游 API</b>。
+</p>
 
-环境要求：Go（版本见 `go.mod`）。
+<p>
+  <a href="https://github.com/Sarff11/cloudy-aidj/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Sarff11/cloudy-aidj?style=flat-square&color=54D236&label=Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/Sarff11/cloudy-aidj/actions/workflows/sync-upstream.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/Sarff11/cloudy-aidj/sync-upstream.yml?style=flat-square&label=Upstream%20Sync" alt="Upstream Sync" />
+  </a>
+  <img src="https://img.shields.io/badge/%E9%9F%B3%E8%89%B2%E9%94%81%E5%AE%9A-%E8%B1%86%E8%8A%B1%20F793--C2-54D236?style=flat-square" alt="Douhua F793-C2" />
+  <img src="https://img.shields.io/badge/%E5%AE%98%E6%96%B9%E5%9C%BA%E6%99%AF%E6%BC%AB%E6%B8%B8-36%20%E7%A7%8D%E6%A8%A1%E5%BC%8F-F04E63?style=flat-square" alt="36 Official Scene Modes" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square" alt="AGPL-3.0" />
+  </a>
+</p>
+
+<p>
+  <a href="#icons">伴听图标</a> ·
+  <a href="#modes">全模式与场景漫游</a> ·
+  <a href="#mixing">前奏混音原理</a> ·
+  <a href="#download">下载与构建</a>
+</p>
+
+</div>
+
+> 本项目为个人自用魔改分支，与网易云音乐官方无关，音乐与语音版权归各权利人所有。原版 Cloudy 的完整基础功能与界面设计请查阅上游仓库 [nya-owo/cloudy](https://github.com/nya-owo/cloudy)。
+
+---
+
+<a id="icons"></a>
+
+## 伴听图标与开关交互
+
+采用与网易云移动端私人 DJ 一致的**五道弧形声波**矢量设计，覆盖播放底栏、正在播放页（含舞台视图）、私人 FM 页与首页台历；开启后**不替换当前歌单**，下一首起立即生效：
+
+<div align="center">
+
+| 开启状态（伴听激活） | 关闭状态（待机） |
+| :---: | :---: |
+| <img src="docs/aidj/icon-on.svg" alt="豆花伴听开启" width="84" height="84" /> | <img src="docs/aidj/icon-off.svg" alt="豆花伴听关闭" width="84" height="84" /> |
+| 亮绿状态点（`#54D236`）常亮<br />前奏播放时显示可点击的 **「豆花前奏解读中」** 徽章 | 右下角显示 **`DJ`** 字样<br />点击一键核验豆花音色并启用，再次点击平滑退出 |
+
+</div>
+
+- **严格锁定「豆花 / `F793-C2`」原声**：开启前自动调用网易云音色核验接口，仅播放官方豆花原声，绝不用其他音色或第三方 TTS 替代。
+- **单首跳过不关总开关**：正在播放豆花前奏解读时，点击绿色 **「豆花前奏解读中」** 徽章（或拖动进度条），即可在 `0.25s` 内平滑淡出本首解读并恢复原曲全音量，同时保持豆花伴听开启。
+
+---
+
+<a id="modes"></a>
+
+## 全模式覆盖与 36 官方场景漫游
+
+<div align="center">
+  <img src="docs/aidj/promo-modes.jpg" alt="全模式实时伴听 · 覆盖每一种听歌场景" width="100%" />
+</div>
+
+<br />
+
+- **全模式实时伴听**：不再局限于独立电台，全面覆盖 **私人 FM（推荐 / 熟悉 / 探索）**、**全部场景与风格漫游**、**心动模式** 以及 **普通歌单 / 我喜欢的音乐 / 每日推荐 / 专辑**。
+- **智能批量预热，切歌零等待**：支持超过 8 首自动分片批量拉取，并对下一首、心动模式首播、切换随机播放、插播与队列重排自动预热音频到内存；冷起播同步等待上限控制在 `3s`，弱网不卡歌。
+- **直连网易云官方场景漫游（`SCENE_RCMD`）**：登录账号后，「私人 FM」页内 36 个语种 / 心情 / 场景 / 曲风直连网易云官方个性化接口，并全部支持叠加豆花解读；未登录或组合筛选自动平滑回退歌单漫游。
+
+<details>
+<summary><b>展开查看全部 36 个已验证的网易云官方 <code>SCENE_RCMD</code> 场景漫游模式</b></summary>
+
+<br />
+
+| 分组 | 支持的官方场景 / 心情 / 曲风 / 语种 |
+| :--- | :--- |
+| **语种（6）** | 华语（`CHINESE`）、欧美（`ENGLISH`）、粤语（`YUEYU`）、日语（`JAPANESE`）、K-Pop（`K_POP`）、全球（`GLOBAL`） |
+| **心情（8）** | 伤感（`NIGHT_EMO`）、放松（`RELAX`）、欢快（`CHEERFUL`）、抒情（`LYRICAL`）、治愈（`CURE`）、情歌（`ROMANTIC`）、励志（`INSPIRATIONAL`）、经典（`JINGDIAN`） |
+| **场景（9）** | 运动（`EXERCISE`）、助眠（`SLEEP_HELP`）、专注（`FOCUS`）、下雨天（`RAINY`）、打游戏（`GAMES`）、出行（`COMMUTE`）、咖啡馆（`COFFEE_SHOP`）、舞蹈（`DANCE`）、影视（`YINGSHI`） |
+| **曲风（13）** | R&B（`RHYTHM_BLUES`）、说唱（`RAP`）、电音（`ELECTRONIC`）、摇滚（`ROCK`）、民谣（`FOLK`）、国风（`GUOFENG`）、轻音乐（`LIGHT`）、爵士（`JAZZ`）、蓝调（`BLUE`）、二次元（`ACG`）、拉丁（`LATIN`）、乡村乐（`COUNTRY`）、音乐剧（`MUSICAL`） |
+
+</details>
+
+---
+
+<a id="mixing"></a>
+
+## 前奏实时叠加混音与纯净隔离
+
+<div align="center">
+  <img src="docs/aidj/promo-intro-mix.svg" alt="音乐前奏实时叠加混音 · 声学包络架构" width="100%" />
+</div>
+
+<br />
+
+- **多段原声连播 + 丝滑侧链感**：支持多段豆花语音（如历史听歌记忆 + 乐评点评）以 `120ms` 自然换气无缝拼接；原曲前 `0.12s` 自然起声后经 `0.23s` 余弦平滑压低至伴奏层，解读结束后 `1.20s` 平滑回升，并自动匹配「音量均衡」增益与软限幅防削波。
+- **智能混音 / 淡入淡出全路径避让**：自然播完切歌与手动点击切歌均自动避让豆花解读；歌曲临近结尾才开启伴听时也会自动撤防已挂起的过渡效果，彻底消除串音与开口吃音。
+- **严格隐私与数据隔离**：签名语音链接与解码缓存仅驻留内存，绝不写入 `session.json`、听歌历史或本地缓存，不触发红心、评论与打卡；退出登录、切换账号或进入「一起听」时自动中断语音并清空内存缓存。
+
+---
+
+<a id="download"></a>
+
+## 下载与本地构建
+
+- **直接安装**：前往 [Releases](https://github.com/Sarff11/cloudy-aidj/releases/latest) 下载最新 Windows 安装包；软件内更新源与更新日志均已独立指向本仓库，不会被上游官方更新覆写。
+- **云端自动同步**：[.github/workflows/sync-upstream.yml](.github/workflows/sync-upstream.yml) 每日自动检测上游新稳定版、合并代码、运行全量 `go vet` 与 `-race` 并发检测，并自动发布签名更新。
+- **本地构建（环境要求：Go，版本见 `go.mod`）**：
 
 ```powershell
 # 编译 Windows 生产版并安装到 E:\Cloudy\Cloudy.exe（自动备份原版）
@@ -35,12 +124,11 @@
 .\scripts\sync-and-install.ps1 -SyncUpstream
 ```
 
-## 本分支贡献者
+---
+
+## 本分支贡献者与致谢
 
 - **维护者**：[@Sarff11](https://github.com/Sarff11)
 - **AI 协作开发**：[Google Antigravity](https://github.com/google-antigravity) / [@gemini-cli](https://github.com/gemini-cli)
-
-## 致谢与协议
-
-- 上游项目：[nya-owo/cloudy](https://github.com/nya-owo/cloudy)（基于 [egoist/mygo-cloudmusic](https://github.com/egoist/mygo-cloudmusic) 与 [MyGo](https://github.com/nya-owo/mygo)）
-- 本分支沿用上游的 **GNU Affero General Public License v3.0 (AGPL-3.0)** 协议，详见 [LICENSE](LICENSE)。
+- **上游项目**：[nya-owo/cloudy](https://github.com/nya-owo/cloudy)（基于 [egoist/mygo-cloudmusic](https://github.com/egoist/mygo-cloudmusic) 与 [MyGo](https://github.com/egoist/mygo)）
+- **开源协议**：沿用上游 **GNU Affero General Public License v3.0 (AGPL-3.0)**，详见 [LICENSE](LICENSE)。
