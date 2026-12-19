@@ -551,6 +551,7 @@ func (p *Player) ToggleShuffle() {
 		}
 		p.at = cur
 	}
+	p.prefetchDJIntros()
 }
 
 func (p *Player) CycleRepeat() { p.repeat = (p.repeat + 1) % 3 }
@@ -1176,7 +1177,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 		p.opened(gen, t, pre.info, pre.s, pre.djIntro, pre.err, skipped, direction, crossIn)
 		return
 	}
-	wantIntro := from == 0 && retries == 0
+	wantIntro := from == 0 && retries == 0 && (t.HasDJIntro() || p.wantDJCompanion(t))
 	go func() {
 		var info *netease.Stream
 		var s stream

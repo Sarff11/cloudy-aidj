@@ -90,7 +90,8 @@ func (p *Player) startPreload(at int) {
 		audio: make(chan struct{}), words: startLyrics(t), art: make(chan struct{}), started: make(chan struct{})}
 	n.starting, n.stopStarting = context.WithCancel(context.Background())
 	p.pre = n
-	if p.smart() && !t.IsDJAudio() && !t.HasDJIntro() && !p.wantDJCompanion(t) {
+	wantIntro := t.HasDJIntro() || p.wantDJCompanion(t)
+	if p.smart() && !t.IsDJAudio() && !wantIntro {
 		go n.measureStart(p.Beats, p.Stems)
 	} else {
 		close(n.started)
@@ -98,7 +99,7 @@ func (p *Player) startPreload(at int) {
 	go func() {
 		defer close(n.audio)
 		defer cancel()
-		n.info, n.s, n.djIntro, n.err = p.openWithDJIntro(ctx, t, n.level, true)
+		n.info, n.s, n.djIntro, n.err = p.openWithDJIntro(ctx, t, n.level, wantIntro)
 	}()
 	go func() {
 		defer close(n.art)
@@ -596,6 +597,9 @@ func (p *Player) skipFades(at int) bool {
 	if p.out == nil || !p.playing || !p.out.Playing() || p.track == nil || p.track.ProgramID != 0 {
 		return false
 	}
+	if p.track.IsDJAudio() || p.DJOverlayActive() {
+		return false
+	}
 	if p.crossfade() <= 0 && !p.smart() {
 		return false
 	}
@@ -603,6 +607,9 @@ func (p *Player) skipFades(at int) bool {
 		return false
 	}
 	next := p.queue[p.order[at]]
+	if next.IsDJAudio() || next.HasDJIntro() || p.wantDJCompanion(next) {
+		return false
+	}
 	return next.ProgramID == 0 && next.ID != p.track.ID
 }
 
@@ -610,6 +617,10 @@ func (p *Player) skipFades(at int) bool {
 // it is, for stop to leave alone.
 func (p *Player) leave() *tail {
 	p.cutTail()
+	if p.djOverlay != nil {
+		p.djOverlay.cancel()
+		p.djOverlay = nil
+	}
 	level, gain := p.fade.detach()
 	t := &tail{out: p.out, s: p.stream}
 	t.fade.gain = gain

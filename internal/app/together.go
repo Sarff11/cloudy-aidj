@@ -112,6 +112,7 @@ func (a *app) togetherSignedIn(prof *netease.Profile) {
 	a.togetherStop()
 	t.gen++
 	*t = togetherState{gen: t.gen}
+	a.syncAIDJEnabled()
 	if prof == nil || isolatedProfile {
 		return
 	}
@@ -450,6 +451,9 @@ func (a *app) togetherLeft(end togetherEnd) {
 	t.toldTrack, t.opening, t.localOnly = nil, false, false
 	t.invited = nil
 	t.gen++
+	if a.syncAIDJEnabled() && a.pl != nil {
+		a.pl.PrefetchDJIntros()
+	}
 	if end.songs > 0 || end.length >= time.Minute {
 		t.end, t.endOpen = end, true
 	} else if end.left {
@@ -466,6 +470,11 @@ func (a *app) togetherEnter(room together.Room, quiet bool) {
 	t := &a.together
 	a.togetherStop()
 	t.in, t.room, t.fresh, t.natural = true, room, true, false
+	a.syncAIDJEnabled()
+	if a.pl != nil {
+		a.pl.CancelDJOverlay()
+		a.pl.DropPreload()
+	}
 	if t.invited == nil {
 		t.invited = map[int64]bool{}
 	}

@@ -329,3 +329,68 @@ func TestPrivateDJIntrosParsesMultiClipAndRejectsWrongVoice(t *testing.T) {
 		t.Fatalf("timbreCalls after VerifyDouhua = %d, want 2", timbreCalls)
 	}
 }
+
+func TestPrivateDJIntrosChunksLargeBatches(t *testing.T) {
+	origSend, origCookies := aidjSend, aidjCookies
+	resetDouhuaTimbreCache()
+	t.Cleanup(func() {
+		aidjSend, aidjCookies = origSend, origCookies
+		resetDouhuaTimbreCache()
+	})
+
+	aidjCookies = func() []*http.Cookie {
+		return []*http.Cookie{{Name: "MUSIC_U", Value: "test-session-chunks"}}
+	}
+
+	var chunkSizes []int
+	aidjSend = func(ctx context.Context, as eapiAs, path string, data map[string]any, out any) error {
+		switch path {
+		case "/api/aidj/audio/timbre/get":
+			return json.Unmarshal([]byte(`{"code":200,"data":{"timbreOptionsInfos":[{"name":"豆花","timbreKey":"F793-C2"}]}}`), out)
+		case "/api/aidj/audio/rcmd/info":
+			csv, _ := data["songIds"].(string)
+			ids := strings.Split(csv, ",")
+			chunkSizes = append(chunkSizes, len(ids))
+			mapping := map[string]any{}
+			for _, id := range ids {
+				mapping[id] = map[string]any{
+					"type": "audio",
+					"value": map[string]any{
+						"audioList": []map[string]any{{
+							"audioUrl":  "https://aidj.music.126.net/" + id + ".mp3",
+							"timbreKey": DouhuaTimbreKey,
+							"duration":  8.0,
+							"fadeInOut": true,
+							"gain":      -3.0,
+						}},
+					},
+				}
+			}
+			b, _ := json.Marshal(map[string]any{
+				"code": 200,
+				"data": map[string]any{"audioMapping": mapping},
+			})
+			return json.Unmarshal(b, out)
+		default:
+			t.Fatalf("unexpected path: %s", path)
+			return nil
+		}
+	}
+
+	ids := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+	got, err := PrivateDJIntros(context.Background(), ids)
+	if err != nil {
+		t.Fatalf("PrivateDJIntros failed: %v", err)
+	}
+	if len(chunkSizes) != 2 || chunkSizes[0] != 8 || chunkSizes[1] != 4 {
+		t.Fatalf("chunkSizes = %v, want [8 4]", chunkSizes)
+	}
+	if len(got) != 12 {
+		t.Fatalf("got %d intros, want 12", len(got))
+	}
+	for _, id := range ids {
+		if got[id] == nil {
+			t.Errorf("missing intro for song %d", id)
+		}
+	}
+}

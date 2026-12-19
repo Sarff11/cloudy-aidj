@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -42,6 +43,7 @@ const (
 	aidjHitTTL       = 15 * time.Minute
 	aidjMissTTL      = 5 * time.Minute
 	aidjCacheMax     = 64
+	aidjBatchMax     = 8
 	aidjFetchTimeout = 10 * time.Second
 )
 
@@ -51,10 +53,17 @@ type djIntroSlot struct {
 	at    time.Time
 }
 
+type djIntroOrderItem struct {
+	id   int64
+	slot *djIntroSlot
+}
+
 type aidjIntroCache struct {
+	enabled atomic.Bool
 	mu      sync.Mutex
+	gen     uint64
 	entries map[int64]*djIntroSlot
-	order   []int64
+	order   []djIntroOrderItem
 }
 
 // aidjState keeps the in-memory Douhua companion cache pointer and verification
@@ -71,6 +80,7 @@ func (a *app) useAIDJ() {
 	if a.aidj.cache == nil {
 		a.aidj.cache = &aidjIntroCache{}
 	}
+	a.syncAIDJEnabled()
 	if a.pl == nil {
 		return
 	}
@@ -79,10 +89,26 @@ func (a *app) useAIDJ() {
 	a.pl.DJPrefetch = a.aidjPrefetch
 }
 
+// syncAIDJEnabled mirrors the main-thread companion state into an atomic flag
+// so background player/fetch goroutines never race on UI fields.
+func (a *app) syncAIDJEnabled() bool {
+	on := a.settings.AIDJ && a.profile != nil && !a.inTogether()
+	if a.aidj.cache == nil {
+		a.aidj.cache = &aidjIntroCache{}
+	}
+	a.aidj.cache.enabled.Store(on)
+	return on
+}
+
 // aidjEnabled reports whether Douhua AI companion is currently active for the
-// signed-in listener.
+// signed-in listener. Must only be called on the UI main goroutine.
 func (a *app) aidjEnabled() bool {
-	return a.settings.AIDJ && a.profile != nil && !a.inTogether()
+	return a.syncAIDJEnabled()
+}
+
+// aidjEnabledAtomic reports the last synced companion state safely from any goroutine.
+func (a *app) aidjEnabledAtomic() bool {
+	return a.aidj.cache != nil && a.aidj.cache.enabled.Load()
 }
 
 // aidjActive reports whether Douhua companion is active or verifying.
@@ -90,16 +116,23 @@ func (a *app) aidjActive() bool {
 	return a.aidjEnabled() || a.aidj.verifying || a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio
 }
 
-// resetAIDJ clears cached ephemeral Douhua URLs and cancels pending checks on
-// sign-out or account change.
+// resetAIDJ clears cached ephemeral Douhua URLs/MP3s, stops any active voiceover,
+// and cancels pending checks on sign-out or account change.
 func (a *app) resetAIDJ() {
 	a.aidj.verifyGen++
 	a.aidj.verifying = false
 	if c := a.aidj.cache; c != nil {
+		c.enabled.Store(false)
 		c.mu.Lock()
+		c.gen++
 		c.entries = nil
 		c.order = nil
 		c.mu.Unlock()
+	}
+	if a.pl != nil {
+		a.pl.CancelDJOverlay()
+		a.pl.DropPreload()
+		a.pl.ClearDJCache()
 	}
 }
 
@@ -153,6 +186,7 @@ func (a *app) finishAIDJVerify(gen int, err error) {
 		return
 	}
 	a.settings.AIDJ = true
+	a.syncAIDJEnabled()
 	a.settings.save()
 	a.pl.DropPreload()
 	if a.pl.Current() == nil {
@@ -168,6 +202,7 @@ func (a *app) disableAIDJ() {
 	a.aidj.verifyGen++
 	a.aidj.verifying = false
 	a.settings.AIDJ = false
+	a.syncAIDJEnabled()
 	a.settings.save()
 	if a.radioStarting == aidjRadio {
 		a.cancelRadioStart()
@@ -198,12 +233,12 @@ func (a *app) aidjSlotFresh(slot *djIntroSlot, now time.Time) bool {
 }
 
 // aidjFetchBatch resolves Douhua intro commentary for any uncached song IDs in
-// one batched /api/aidj/audio/rcmd/info call and warms their MP3 bytes in RAM.
+// chunks of at most aidjBatchMax (matching NetEase's /api/aidj/audio/rcmd/info
+// batch size) and warms their MP3 bytes in RAM.
 func (a *app) aidjFetchBatch(ctx context.Context, songIDs []int64) map[int64]*djIntroSlot {
 	c := a.aidj.cache
 	if c == nil {
-		c = &aidjIntroCache{}
-		a.aidj.cache = c
+		return nil
 	}
 	now := time.Now()
 	slots := make(map[int64]*djIntroSlot, len(songIDs))
@@ -211,6 +246,7 @@ func (a *app) aidjFetchBatch(ctx context.Context, songIDs []int64) map[int64]*dj
 	newSlots := map[int64]*djIntroSlot{}
 
 	c.mu.Lock()
+	batchGen := c.gen
 	if c.entries == nil {
 		c.entries = map[int64]*djIntroSlot{}
 	}
@@ -227,7 +263,7 @@ func (a *app) aidjFetchBatch(ctx context.Context, songIDs []int64) map[int64]*dj
 		}
 		slot := &djIntroSlot{done: make(chan struct{})}
 		c.entries[id] = slot
-		c.order = append(c.order, id)
+		c.order = append(c.order, djIntroOrderItem{id: id, slot: slot})
 		slots[id] = slot
 		newSlots[id] = slot
 		missing = append(missing, id)
@@ -235,33 +271,58 @@ func (a *app) aidjFetchBatch(ctx context.Context, songIDs []int64) map[int64]*dj
 	for len(c.order) > aidjCacheMax {
 		evict := c.order[0]
 		c.order = c.order[1:]
-		if _, keep := newSlots[evict]; !keep {
-			delete(c.entries, evict)
+		if newSlots[evict.id] != evict.slot && c.entries[evict.id] == evict.slot {
+			delete(c.entries, evict.id)
 		}
 	}
 	c.mu.Unlock()
 
 	if len(missing) > 0 {
+		pl := a.pl
 		go func() {
-			reqCtx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
-			defer cancel()
-			intros, err := privateDJIntros(reqCtx, missing)
-			doneAt := time.Now()
-			for id, slot := range newSlots {
-				if err == nil {
-					slot.intro = intros[id]
-				}
-				slot.at = doneAt
-				close(slot.done)
-				if err != nil {
-					// Don't pin transient network errors in the miss cache.
-					c.mu.Lock()
-					if c.entries[id] == slot {
-						delete(c.entries, id)
+			for start := 0; start < len(missing); start += aidjBatchMax {
+				end := min(start+aidjBatchMax, len(missing))
+				chunk := missing[start:end]
+
+				c.mu.Lock()
+				stale := c.gen != batchGen
+				c.mu.Unlock()
+				if stale {
+					doneAt := time.Now()
+					for _, id := range chunk {
+						slot := newSlots[id]
+						slot.at = doneAt
+						close(slot.done)
 					}
-					c.mu.Unlock()
-				} else if slot.intro != nil && a.pl != nil {
-					a.pl.WarmDJIntro(slot.intro)
+					continue
+				}
+
+				reqCtx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
+				intros, err := privateDJIntros(reqCtx, chunk)
+				cancel()
+				doneAt := time.Now()
+
+				c.mu.Lock()
+				stale = c.gen != batchGen
+				c.mu.Unlock()
+
+				for _, id := range chunk {
+					slot := newSlots[id]
+					if err == nil && !stale {
+						slot.intro = intros[id]
+					}
+					slot.at = doneAt
+					close(slot.done)
+					if err != nil {
+						// Don't pin transient network errors in the miss cache.
+						c.mu.Lock()
+						if c.gen == batchGen && c.entries[id] == slot {
+							delete(c.entries, id)
+						}
+						c.mu.Unlock()
+					} else if !stale && slot.intro != nil && pl != nil {
+						pl.WarmDJIntro(slot.intro)
+					}
 				}
 			}
 		}()
@@ -278,9 +339,9 @@ func (a *app) aidjPrefetch(songIDs []int64) {
 }
 
 // aidjIntroFor returns a verified Douhua intro for songID, reusing any cached
-// or in-flight batch lookup.
+// or in-flight batch lookup. Safe to call from background player goroutines.
 func (a *app) aidjIntroFor(ctx context.Context, songID int64) *netease.DJIntro {
-	if songID <= 0 || !a.aidjEnabled() {
+	if songID <= 0 || !a.aidjEnabledAtomic() {
 		return nil
 	}
 	slots := a.aidjFetchBatch(ctx, []int64{songID})
@@ -436,13 +497,28 @@ func (a *app) fmAIDJPill(c *ui.Context) ui.Element {
 }
 
 // djVoiceBadge labels a playing Douhua commentary clip (or active intro
-// voiceover) in Now Playing and the FM card.
+// voiceover) in Now Playing and the FM card. Clicking the active intro badge
+// smoothly skips only the current song's commentary without turning AI DJ off.
 func (a *app) djVoiceBadge(c *ui.Context) {
 	ink := ui.Hex("#54D236")
-	label := "豆花 · 私人 DJ"
 	if a.pl.DJOverlayActive() {
-		label = "豆花前奏解读中"
+		const label = "豆花前奏解读中"
+		btn := ui.ButtonBase(c.Key("dj-voice-badge")).Height(16).Padding(0, 6).Radius(4).Center().FocusRing(false).
+			Label("跳过本首豆花解读").Tooltip("点击跳过本首豆花解读（不关闭豆花伴听）")
+		bg := ui.Transparent
+		if btn.Hovered() {
+			bg = ink.Alpha(0.16)
+		}
+		btn.Background(btn.AnimateColor("bg", bg, motionHover)).Border(1, ink.Alpha(0.65))
+		btn.Children(func() {
+			ui.Text(c, label).FontSize(9.5).FontWeight(800).LetterSpacing(0.4).TextColor(ink).SingleLine()
+		})
+		if btn.Clicked() {
+			a.pl.CancelDJOverlay()
+		}
+		return
 	}
+	const label = "豆花 · 私人 DJ"
 	ui.Box(c.Key("dj-voice-badge")).Height(16).Padding(0, 6).Radius(4).Center().Border(1, ink.Alpha(0.65)).
 		Label(label).Children(func() {
 		ui.Text(c, label).FontSize(9.5).FontWeight(800).LetterSpacing(0.4).TextColor(ink).SingleLine()

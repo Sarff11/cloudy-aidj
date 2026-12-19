@@ -19,8 +19,9 @@ import (
 // Where the app's source is, as the AGPL asks of a modified version, and what
 // it was made from.
 const (
-	appSource = "https://github.com/nya-owo/cloudy"
-	appOrigin = "https://github.com/egoist/mygo-cloudmusic"
+	forkSource = "https://github.com/Sarff11/cloudy-aidj"
+	appSource  = "https://github.com/nya-owo/cloudy"
+	appOrigin  = "https://github.com/egoist/mygo-cloudmusic"
 )
 
 func embeddedBitmap(b []byte) func() *ui.Bitmap {
@@ -70,7 +71,10 @@ func (a *app) aboutCard(k *settingsKit) {
 	ui.Row(c).Padding(6, 12, 8, 12).Gap(6).AlignItems(ui.Center).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X + 18, Y: r.Y, W: r.W - 36, H: 1}, line, 0)
 	}).Children(func() {
-		if aboutLink(c.Key("source"), ink, a.pal.accent, "源码").Clicked() {
+		if aboutLink(c.Key("fork-source"), ink, a.pal.accent, "本项目源码").Clicked() {
+			openLink(forkSource)
+		}
+		if aboutLink(c.Key("source"), ink, a.pal.accent, "上游 Cloudy").Clicked() {
 			openLink(appSource)
 		}
 		if aboutLink(c.Key("origin"), ink, a.pal.accent, "原项目 egoist/mygo-cloudmusic").Clicked() {

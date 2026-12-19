@@ -88,7 +88,10 @@ var (
 	douhuaTimbreUntil time.Time
 )
 
-const douhuaTimbreCacheTTL = 15 * time.Minute
+const (
+	douhuaTimbreCacheTTL = 15 * time.Minute
+	aidjIntroBatchSize   = 8
+)
 
 func nextDJAudioID() int64 {
 	return -djAudioSeq.Add(1)
@@ -227,9 +230,6 @@ func PrivateDJIntros(ctx context.Context, songIDs []int64) (map[int64]*DJIntro, 
 		}
 		seen[id] = true
 		parts = append(parts, strconv.FormatInt(id, 10))
-		if len(parts) >= 8 {
-			break
-		}
 	}
 	if len(parts) == 0 {
 		return map[int64]*DJIntro{}, nil
@@ -242,21 +242,32 @@ func PrivateDJIntros(ctx context.Context, songIDs []int64) (map[int64]*DJIntro, 
 
 	req := aidjAudioAs
 	req.cookies = cookies
-	ext, _ := json.Marshal(map[string]any{
-		"noAidjToAidj":         false,
-		"lastRequestTimestamp": time.Now().Add(-10 * time.Minute).UnixMilli(),
-		"listenedTs":           true,
-		"fmMode":               FMDefault,
-	})
-	var raw json.RawMessage
-	if err := aidjSend(ctx, req, "/api/aidj/audio/rcmd/info", map[string]any{
-		"songIds":   strings.Join(parts, ","),
-		"timbreKey": key,
-		"extInfo":   string(ext),
-	}, &raw); err != nil {
-		return nil, &AIDJError{Message: msgAIDJUnavailable, Cause: err}
+	merged := map[int64]*DJIntro{}
+	for start := 0; start < len(parts); start += aidjIntroBatchSize {
+		end := min(start+aidjIntroBatchSize, len(parts))
+		ext, _ := json.Marshal(map[string]any{
+			"noAidjToAidj":         false,
+			"lastRequestTimestamp": time.Now().Add(-10 * time.Minute).UnixMilli(),
+			"listenedTs":           true,
+			"fmMode":               FMDefault,
+		})
+		var raw json.RawMessage
+		if err := aidjSend(ctx, req, "/api/aidj/audio/rcmd/info", map[string]any{
+			"songIds":   strings.Join(parts[start:end], ","),
+			"timbreKey": key,
+			"extInfo":   string(ext),
+		}, &raw); err != nil {
+			return nil, &AIDJError{Message: msgAIDJUnavailable, Cause: err}
+		}
+		chunk, err := parseAIDJAudioMapping(raw)
+		if err != nil {
+			return nil, err
+		}
+		for id, intro := range chunk {
+			merged[id] = intro
+		}
 	}
-	return parseAIDJAudioMapping(raw)
+	return merged, nil
 }
 
 func sessionCookieHash(cookies []*http.Cookie) ([32]byte, bool) {

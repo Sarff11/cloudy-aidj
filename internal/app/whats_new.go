@@ -38,13 +38,17 @@ type whatsNewState struct {
 	try bool
 }
 
-// releaseRepo is where the releases, and their notes, are.
-const releaseRepo = "nya-owo/cloudy"
+// releaseRepo is the upstream Cloudy repository used by support/feedback stats.
+// forkReleaseRepo is this fork's repository where its own releases and notes live.
+const (
+	releaseRepo     = "nya-owo/cloudy"
+	forkReleaseRepo = "Sarff11/cloudy-aidj"
+)
 
 // fetchReleaseNotes asks GitHub for the notes of version's release, for an
 // update the app did not install itself; tests swap it.
 var fetchReleaseNotes = func(ctx context.Context, version string) (string, error) {
-	url := "https://api.github.com/repos/" + releaseRepo + "/releases/tags/" + releaseTag(version)
+	url := "https://api.github.com/repos/" + forkReleaseRepo + "/releases/tags/" + releaseTag(version)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
@@ -177,7 +181,7 @@ func (a *app) whatsNewDialog(c *ui.Context) {
 				a.nowPlaying, a.npPane = true, paneAnalysis
 			}
 			if !w.loading && w.notes == "" && settingButton(c.Key("github"), ink, "在 GitHub 查看", nil, false, false).Clicked() {
-				mygo.Shell.OpenExternal("https://github.com/" + releaseRepo + "/releases/tag/" + releaseTag(w.version))
+				mygo.Shell.OpenExternal("https://github.com/" + forkReleaseRepo + "/releases/tag/" + releaseTag(w.version))
 			}
 			if primaryButton(c.Key("ok"), "知道了", nil, p, false).Clicked() {
 				w.open = false

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"netease-music-mygo/internal/netease"
 )
@@ -207,11 +208,16 @@ func TestDJOverlayDuckingMixAndSeekCancel(t *testing.T) {
 			break
 		}
 	}
-	// Frame 100 (0.10s, inside 0.35s lead-in): pure ducked music = 0.5 * djDuckGain.
-	gotLead := all[100*2]
+	// Frame 50 (0.05s, inside 0.12s natural opening breath): full music = 0.5.
+	gotOpen := all[50*2]
+	if math.Abs(float64(gotOpen-0.5)) > 0.005 {
+		t.Fatalf("opening breath sample = %.4f, want 0.5000", gotOpen)
+	}
+	// Frame 235 (0.235s, midpoint of 0.12s..0.35s smooth ducking ramp): halfway between 0.5 and 0.5*djDuckGain.
+	gotRamp := all[235*2]
 	wantLead := float32(0.5 * djDuckGain)
-	if math.Abs(float64(gotLead-wantLead)) > 0.005 {
-		t.Fatalf("lead-in sample = %.4f, want %.4f", gotLead, wantLead)
+	if gotRamp <= wantLead+0.05 || gotRamp >= 0.5-0.05 {
+		t.Fatalf("ducking ramp midpoint sample = %.4f, want strictly between %.4f and 0.5000", gotRamp, wantLead)
 	}
 	// Frame 800 (0.80s, middle of 1.0s voiceover): ducked music + voice > ducked music alone.
 	gotMix := all[800*2]
@@ -345,5 +351,107 @@ func TestMultiClipDJIntroAndCancelOverlay(t *testing.T) {
 	}
 	if math.Abs(float64(after[350*2]-0.5)) > 0.005 {
 		t.Fatalf("after cancel sample = %.4f, want 0.5000", after[350*2])
+	}
+}
+
+// djIntroCache preserves freshly re-inserted URLs across FIFO eviction and
+// ClearDJCache wipes cached MP3 bytes so sign-out never leaks audio.
+func TestDJIntroCacheEvictionAndClear(t *testing.T) {
+	orig := djHTTPTransport
+	defer func() { djHTTPTransport = orig }()
+
+	sampleMP3, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failFirst := true
+	hits := map[string]int{}
+	djHTTPTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		u := r.URL.String()
+		hits[u]++
+		if u == "https://aidj.music.126.net/u0.mp3" && failFirst {
+			failFirst = false
+			return &http.Response{StatusCode: http.StatusInternalServerError, Status: "500", Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(sampleMP3)), Request: r}, nil
+	})
+
+	p := New(func(func()) {})
+	u0 := "https://aidj.music.126.net/u0.mp3"
+	// First attempt fails (entry deleted from map, stale order item remains).
+	if _, err := p.djCache.getOrFetch(context.Background(), u0, netease.DouhuaTimbreKey); err == nil {
+		t.Fatal("expected first u0 attempt to fail")
+	}
+	// Re-insert u0 successfully, then fill up to djIntroCacheMax-1 other URLs so
+	// the stale u0 order item is popped while the fresh u0 must stay cached.
+	if _, err := p.djCache.getOrFetch(context.Background(), u0, netease.DouhuaTimbreKey); err != nil {
+		t.Fatalf("second u0 attempt failed: %v", err)
+	}
+	for i := 1; i < djIntroCacheMax; i++ {
+		u := "https://aidj.music.126.net/u" + string(rune('0'+i)) + ".mp3"
+		if _, err := p.djCache.getOrFetch(context.Background(), u, netease.DouhuaTimbreKey); err != nil {
+			t.Fatalf("fetch %s failed: %v", u, err)
+		}
+	}
+	// u0 should still be a cache hit (hits[u0] stays 2: 1 fail + 1 ok).
+	if _, err := p.djCache.getOrFetch(context.Background(), u0, netease.DouhuaTimbreKey); err != nil {
+		t.Fatalf("cached u0 failed: %v", err)
+	}
+	if hits[u0] != 2 {
+		t.Fatalf("u0 HTTP hits = %d, want 2 (stale FIFO item evicted fresh entry)", hits[u0])
+	}
+
+	// ClearDJCache forces a fresh fetch and bumps cache generation.
+	p.ClearDJCache()
+	if _, err := p.djCache.getOrFetch(context.Background(), u0, netease.DouhuaTimbreKey); err != nil {
+		t.Fatalf("post-clear u0 failed: %v", err)
+	}
+	if hits[u0] != 3 {
+		t.Fatalf("u0 HTTP hits after clear = %d, want 3", hits[u0])
+	}
+}
+
+// skipFades yields whenever Douhua companion/intro is active, and DropPreload
+// disarms any already-armed transition so enabling Douhua late never leaves an
+// orphaned fade-out on the playing song.
+func TestSkipFadesYieldsToDouhuaAndDropPreloadDisarms(t *testing.T) {
+	p := New(func(func()) {})
+	p.Smart = func() bool { return true }
+	p.queue = []netease.Track{
+		{ID: 1, Name: "甲", Duration: 180_000},
+		{ID: 2, Name: "乙", Duration: 180_000},
+	}
+	p.order = []int{0, 1}
+	p.at = 0
+	p.track = &p.queue[0]
+	p.playing = true
+	p.gen = 3
+
+	// Arm a transition and verify DropPreload disarms it completely.
+	p.deck = newDeck(&stubConstDecoder{rate: 44100, total: 44100 * 10, sample: 0.5})
+	p.arm(5*time.Second, 2*time.Second, nil)
+	p.endFade = p.gen
+	if !p.isArmed() {
+		t.Fatal("expected player to be armed")
+	}
+	p.DropPreload()
+	if p.isArmed() || p.endFade != 0 {
+		t.Fatalf("after DropPreload: armed=%v endFade=%d, want (false, 0)", p.isArmed(), p.endFade)
+	}
+
+	// Even with companion on, skipFades must not crossfade into a Douhua track.
+	p.DJCompanion = func() bool { return true }
+	if !p.wantDJCompanion(p.queue[1]) {
+		t.Fatal("expected wantDJCompanion true for track 2")
+	}
+	// With p.out == nil skipFades is false; verify active overlay check directly too.
+	music := &stubConstDecoder{rate: 1000, total: 5000, sample: 0.5}
+	p.djOverlay = newDJOverlay(music, &djVoicePCM{samples: make([]float32, 2000), rate: 1000, gainDB: -4}, 1, false, nil)
+	if !p.DJOverlayActive() {
+		t.Fatal("expected DJOverlayActive true")
+	}
+	p.CancelDJOverlay()
+	if p.DJOverlayActive() {
+		t.Fatal("expected DJOverlayActive false after CancelDJOverlay")
 	}
 }

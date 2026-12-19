@@ -264,6 +264,7 @@ func (a *app) startHeartMode() {
 		seed, fromPlaying = &s, true
 	}
 	liked := a.playlists[pid]
+	wantAIDJ := a.aidjEnabled()
 	req := a.requestRadio(heartRadio)
 	go func() {
 		if seed == nil {
@@ -280,6 +281,25 @@ func (a *app) startHeartMode() {
 		var err error
 		if seed != nil {
 			more, err = heartMode(seed.ID, seed.ID, pid)
+			if err == nil {
+				more = playable(more)
+				if wantAIDJ {
+					ctx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
+					if !fromPlaying {
+						batch := make([]netease.Track, 0, min(len(more)+1, aidjBatchMax))
+						batch = append(batch, *seed)
+						batch = append(batch, more[:min(len(more), aidjBatchMax-1)]...)
+						enriched := a.enrichAIDJTracks(ctx, batch)
+						*seed = enriched[0]
+						copy(more, enriched[1:])
+					} else if len(more) > 0 {
+						n := min(len(more), aidjBatchMax)
+						enriched := a.enrichAIDJTracks(ctx, more[:n])
+						copy(more[:n], enriched)
+					}
+					cancel()
+				}
+			}
 		}
 		a.post(func() {
 			if !a.acceptRadio(req) {
@@ -289,7 +309,6 @@ func (a *app) startHeartMode() {
 				a.toast = "心动模式暂时无法开启，请稍后再试"
 				return
 			}
-			more = playable(more)
 			if fromPlaying && a.pl.Current() != nil && a.pl.Current().ID == seed.ID {
 				a.pl.RadioFrom(heartRadio, more, a.radioFeed(heartRadio))
 				return
@@ -383,7 +402,11 @@ func (a *app) fmCard(c *ui.Context) {
 		ui.Row(c.Key("fm-content")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(36, 40).Gap(40).AlignItems(ui.Center).Children(func() {
 			a.fmCovers(c, tr)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-				label := "私人 FM · " + fmModes[a.fmMode].label
+				fmIdx := a.fmMode
+				if fmIdx < 0 || fmIdx >= len(fmModes) {
+					fmIdx = 0
+				}
+				label := "私人 FM · " + fmModes[fmIdx].label
 				if onFM {
 					label = radioLabel(pl.Radio())
 				}

@@ -81,6 +81,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.cancelRadioStart()
 	a.profile = prof
 	a.togetherSignedIn(prof)
+	a.syncAIDJEnabled()
 	a.mineSidebar = mineSidebar{}
 	a.loadMemberships(prof)
 	// Playback picks up where it was left, once the session that lets

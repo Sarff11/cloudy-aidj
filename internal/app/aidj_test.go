@@ -317,3 +317,87 @@ func TestDJAudioSideEffectIsolation(t *testing.T) {
 		t.Fatalf("non-AIDJ session should not be trimmed, got %d tracks", len(kept.Queue))
 	}
 }
+
+// Batches larger than 8 tracks (e.g. heart mode) are chunked into <=8 ID
+// requests so songs beyond index 8 are never falsely pinned as misses.
+func TestAIDJLargeBatchChunksWithoutNegativeCachePoisoning(t *testing.T) {
+	origIntros := privateDJIntros
+	defer func() { privateDJIntros = origIntros }()
+
+	var chunks [][]int64
+	privateDJIntros = func(ctx context.Context, ids []int64) (map[int64]*netease.DJIntro, error) {
+		chunks = append(chunks, append([]int64(nil), ids...))
+		out := map[int64]*netease.DJIntro{}
+		for _, id := range ids {
+			out[id] = &netease.DJIntro{
+				AudioURL: "https://aidj.music.126.net/ok.mp3",
+				Voice:    netease.DouhuaTimbreKey,
+			}
+		}
+		return out, nil
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &netease.Profile{UserID: 42}
+	a.syncAIDJEnabled()
+
+	tracks := make([]netease.Track, 11)
+	for i := range tracks {
+		tracks[i] = netease.Track{ID: int64(2000 + i), Name: "歌", Duration: 180000}
+	}
+	enriched := a.enrichAIDJTracks(context.Background(), tracks)
+	if len(chunks) != 2 || len(chunks[0]) != 8 || len(chunks[1]) != 3 {
+		t.Fatalf("chunks = %v, want sizes [8 3]", chunks)
+	}
+	for i, tr := range enriched {
+		if !tr.HasDJIntro() {
+			t.Errorf("track %d (ID=%d) missing DJIntro after chunked batch", i, tr.ID)
+		}
+	}
+}
+
+// resetAIDJ clears cached intros/generation and disables atomic companion state;
+// entering Together disables companion safely and leaving re-enables it.
+func TestAIDJResetAndTogetherLifecycle(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &netease.Profile{UserID: 42}
+	if !a.aidjEnabled() || !a.aidjEnabledAtomic() {
+		t.Fatal("expected companion enabled before together/reset")
+	}
+
+	// Entering Together turns companion off atomically.
+	a.together.in = true
+	a.syncAIDJEnabled()
+	if a.aidjEnabled() || a.aidjEnabledAtomic() {
+		t.Fatal("expected companion disabled while in Together")
+	}
+	a.together.in = false
+	a.syncAIDJEnabled()
+	if !a.aidjEnabled() || !a.aidjEnabledAtomic() {
+		t.Fatal("expected companion restored after leaving Together")
+	}
+
+	// Resetting on sign-out bumps generation and clears cached entries.
+	prevGen := a.aidj.cache.gen
+	a.aidj.cache.entries = map[int64]*djIntroSlot{
+		101: {done: make(chan struct{})},
+	}
+	a.resetAIDJ()
+	if a.aidj.cache.gen <= prevGen || len(a.aidj.cache.entries) != 0 || a.aidjEnabledAtomic() {
+		t.Fatalf("resetAIDJ did not fully clear cache: gen=%d len=%d atomic=%v",
+			a.aidj.cache.gen, len(a.aidj.cache.entries), a.aidjEnabledAtomic())
+	}
+
+	// Fork release notes and source links point to this fork while keeping
+	// upstream releaseRepo intact for supporter/feedback stats.
+	if forkReleaseRepo != "Sarff11/cloudy-aidj" || releaseRepo != "nya-owo/cloudy" {
+		t.Fatalf("repos = (fork=%q, upstream=%q)", forkReleaseRepo, releaseRepo)
+	}
+	if forkSource != "https://github.com/Sarff11/cloudy-aidj" {
+		t.Fatalf("forkSource = %q", forkSource)
+	}
+}

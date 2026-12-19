@@ -25,12 +25,14 @@ const (
 	maxDJAudioMS      = 180_000
 	maxDJAudioRedirs  = 4
 	djAudioReqTimeout = 18 * time.Second
-	djIntroWaitMax    = 8 * time.Second
+	djIntroWaitMax    = 3 * time.Second
 	djIntroCacheMax   = 8
 
 	// Intro voiceover envelope parameters, matching NetEase's fadeInOut feel:
-	// the song's opening enters softly for a brief breath, Douhua speaks over
-	// the ducked intro, and the music smoothly swells back to full level.
+	// the song's opening enters naturally at full level for a short breath,
+	// smoothly ducks down to the bed level before Douhua speaks, and swells
+	// back to full level when commentary ends.
+	djIntroOpenSec    = 0.12
 	djIntroLeadSec    = 0.35
 	djIntroRestoreSec = 1.20
 	djIntroCancelSec  = 0.25
@@ -50,10 +52,24 @@ type djIntroEntry struct {
 	err  error
 }
 
+type djIntroCacheItem struct {
+	url string
+	ent *djIntroEntry
+}
+
 type djIntroCache struct {
 	mu      sync.Mutex
+	gen     uint64
 	entries map[string]*djIntroEntry
-	order   []string
+	order   []djIntroCacheItem
+}
+
+func (c *djIntroCache) clear() {
+	c.mu.Lock()
+	c.gen++
+	c.entries = nil
+	c.order = nil
+	c.mu.Unlock()
 }
 
 func (c *djIntroCache) getOrFetch(ctx context.Context, audioURL, voice string) ([]byte, error) {
@@ -73,14 +89,15 @@ func (c *djIntroCache) getOrFetch(ctx context.Context, audioURL, voice string) (
 			return nil, ctx.Err()
 		}
 	}
+	gen := c.gen
 	ent := &djIntroEntry{done: make(chan struct{})}
 	c.entries[audioURL] = ent
-	c.order = append(c.order, audioURL)
+	c.order = append(c.order, djIntroCacheItem{url: audioURL, ent: ent})
 	for len(c.order) > djIntroCacheMax {
 		evict := c.order[0]
 		c.order = c.order[1:]
-		if evict != audioURL {
-			delete(c.entries, evict)
+		if c.entries[evict.url] == evict.ent && evict.ent != ent {
+			delete(c.entries, evict.url)
 		}
 	}
 	c.mu.Unlock()
@@ -96,7 +113,7 @@ func (c *djIntroCache) getOrFetch(ctx context.Context, audioURL, voice string) (
 		if err != nil {
 			// Don't cache transient failures.
 			c.mu.Lock()
-			if c.entries[audioURL] == ent {
+			if c.gen == gen && c.entries[audioURL] == ent {
 				delete(c.entries, audioURL)
 			}
 			c.mu.Unlock()
@@ -119,8 +136,17 @@ func (c *djIntroCache) prefetch(intro *netease.DJIntro) {
 	if len(clips) == 0 {
 		return
 	}
+	c.mu.Lock()
+	gen := c.gen
+	c.mu.Unlock()
 	go func() {
 		for _, clip := range clips {
+			c.mu.Lock()
+			stale := c.gen != gen
+			c.mu.Unlock()
+			if stale {
+				return
+			}
 			if !netease.ValidAudioURL(clip.AudioURL) {
 				continue
 			}
@@ -129,6 +155,12 @@ func (c *djIntroCache) prefetch(intro *netease.DJIntro) {
 			cancel()
 		}
 	}()
+}
+
+// ClearDJCache drops all in-memory Douhua intro MP3 bytes and invalidates any
+// in-flight prefetches (e.g. on sign-out or account change).
+func (p *Player) ClearDJCache() {
+	p.djCache.clear()
 }
 
 // WarmDJIntro pre-downloads the MP3 segments of intro into the in-memory cache
@@ -382,13 +414,12 @@ func fetchDJIntroCached(ctx context.Context, cache *djIntroCache, intro *netease
 	}, nil
 }
 
-// openWithDJIntro opens track t and, when wantIntro is true and t carries a
-// Douhua fadeInOut intro clip (or DJCompanion is enabled), downloads and
-// decodes the voiceover in parallel. A failed or slow voiceover download never
-// fails or stalls song playback.
+// openWithDJIntro opens track t and, when wantIntro is true, downloads and
+// decodes the Douhua voiceover in parallel (wantIntro is decided on the main
+// thread so this worker never races on UI/companion state). A failed or slow
+// voiceover download never fails or stalls song playback beyond djIntroWaitMax.
 func (p *Player) openWithDJIntro(ctx context.Context, t netease.Track, level string, wantIntro bool) (*netease.Stream, stream, *djVoicePCM, error) {
-	needIntro := wantIntro && (t.HasDJIntro() || p.wantDJCompanion(t))
-	if !needIntro {
+	if !wantIntro {
 		info, s, err := p.openContext(ctx, t, level)
 		return info, s, nil, err
 	}
@@ -437,6 +468,7 @@ type djOverlay struct {
 	audio.Decoder
 	rate          int
 	voiceGain     float32
+	openFrames    int64
 	leadFrames    int64
 	voiceFrames   int64
 	restoreFrames int64
@@ -479,12 +511,15 @@ func newDJOverlay(base audio.Decoder, intro *djVoicePCM, songGain float64, norma
 	}
 
 	r := float64(targetRate)
+	leadFrames := max(int64(math.Round(djIntroLeadSec*r)), 1)
+	openFrames := min(int64(math.Round(djIntroOpenSec*r)), leadFrames-1)
 	ov := &djOverlay{
 		Decoder:       base,
 		rate:          targetRate,
 		voice:         voice,
 		voiceGain:     float32(vg),
-		leadFrames:    int64(math.Round(djIntroLeadSec * r)),
+		openFrames:    max(openFrames, 0),
+		leadFrames:    leadFrames,
 		voiceFrames:   voiceFrames,
 		restoreFrames: max(int64(math.Round(djIntroRestoreSec*r)), 1),
 		fadeInVoice:   int64(math.Round(djVoiceFadeInSec * r)),
@@ -495,6 +530,34 @@ func newDJOverlay(base audio.Decoder, intro *djVoicePCM, songGain float64, norma
 	}
 	ov.speaking.Store(voiceFrames > 0)
 	return ov
+}
+
+func (o *djOverlay) musicGainAtLocked(f int64) float64 {
+	if o.done {
+		return 1.0
+	}
+	if o.cancelFrame >= 0 {
+		dt := max(f-o.cancelFrame, 0)
+		u := min(float64(dt)/float64(o.cancelRamp), 1.0)
+		return o.cancelStartGain + (1.0-o.cancelStartGain)*(0.5-0.5*math.Cos(math.Pi*u))
+	}
+	voiceEnd := o.leadFrames + o.voiceFrames
+	totalEnd := voiceEnd + o.restoreFrames
+	switch {
+	case f < o.openFrames:
+		return 1.0
+	case f < o.leadFrames:
+		span := max(o.leadFrames-o.openFrames, 1)
+		u := float64(f-o.openFrames) / float64(span)
+		return 1.0 - (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u))
+	case f < voiceEnd:
+		return djDuckGain
+	case f < totalEnd:
+		u := float64(f-voiceEnd) / float64(o.restoreFrames)
+		return djDuckGain + (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u))
+	default:
+		return 1.0
+	}
 }
 
 func (o *djOverlay) active() bool {
@@ -535,8 +598,9 @@ func (o *djOverlay) Read(dst []float32) (int, error) {
 		}
 		switch {
 		case f < o.leadFrames:
-			dst[2*i] *= djDuckGain
-			dst[2*i+1] *= djDuckGain
+			g := float32(o.musicGainAtLocked(f))
+			dst[2*i] *= g
+			dst[2*i+1] *= g
 		case f < voiceEnd && o.voice != nil:
 			vIdx := f - o.leadFrames
 			vEnv := float32(1.0)
@@ -610,17 +674,8 @@ func (o *djOverlay) SetPosition(frame int64) error {
 		// commentary and brings music back to full volume; tiny in-place flushes
 		// (e.g. toggling EQ) keep the commentary aligned seamlessly.
 		if diff > int64(o.rate/2) || frame >= voiceEnd {
-			curGain := djDuckGain
-			if o.cancelFrame >= 0 {
-				dt := max(o.pos-o.cancelFrame, 0)
-				u := min(float64(dt)/float64(o.cancelRamp), 1)
-				curGain = o.cancelStartGain + (1.0-o.cancelStartGain)*(0.5-0.5*math.Cos(math.Pi*u))
-			} else if o.pos > voiceEnd {
-				u := min(float64(o.pos-voiceEnd)/float64(o.restoreFrames), 1)
-				curGain = djDuckGain + (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u))
-			}
+			o.cancelStartGain = o.musicGainAtLocked(o.pos)
 			o.cancelFrame = frame
-			o.cancelStartGain = curGain
 			o.voice = nil
 			if !o.notified {
 				o.notified = true
@@ -646,14 +701,8 @@ func (o *djOverlay) cancel() bool {
 	wasSpeaking := false
 	o.mu.Lock()
 	if !o.done && o.cancelFrame < 0 {
-		voiceEnd := o.leadFrames + o.voiceFrames
-		curGain := djDuckGain
-		if o.pos > voiceEnd {
-			u := min(float64(o.pos-voiceEnd)/float64(o.restoreFrames), 1)
-			curGain = djDuckGain + (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u))
-		}
+		o.cancelStartGain = o.musicGainAtLocked(o.pos)
 		o.cancelFrame = o.pos
-		o.cancelStartGain = curGain
 		o.voice = nil
 		if !o.notified {
 			o.notified = true
@@ -740,12 +789,21 @@ func (p *Player) CancelDJOverlay() {
 	}
 }
 
-// DropPreload discards any preloaded next track so a toggle of Douhua
-// companion takes effect on the very next song transition.
+// DropPreload discards any preloaded next track and disarms any pending
+// crossfade/automix transition so a toggle of Douhua companion takes effect
+// cleanly on the very next song transition without leaving an orphaned fade.
 func (p *Player) DropPreload() {
 	if p.pre != nil {
 		p.pre.discard()
 		p.pre = nil
+	}
+	if p.isArmed() {
+		p.disarm()
+	}
+	if p.endFade == p.gen {
+		p.endFade = 0
+		p.fadeInNext = 0
+		p.crossNext = nil
 	}
 }
 
