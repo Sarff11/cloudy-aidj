@@ -143,7 +143,7 @@ func (a *app) toggleAIDJ() {
 	if a.aidj.verifying {
 		a.aidj.verifyGen++
 		a.aidj.verifying = false
-		a.say("aidj", "已取消开启豆花伴听")
+		a.say("aidj", "已取消开启私人DJ")
 		return
 	}
 	if a.aidjEnabled() || a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio {
@@ -153,11 +153,11 @@ func (a *app) toggleAIDJ() {
 	if a.profile == nil {
 		a.showMain()
 		a.openLogin()
-		a.say("aidj", "请先登录网易云账号，再开启豆花伴听")
+		a.say("aidj", "请先登录网易云账号，再开启私人DJ")
 		return
 	}
 	if a.inTogether() {
-		a.say("aidj", "一起听进行中，请先退出一起听再开启豆花伴听")
+		a.say("aidj", "一起听进行中，请先退出一起听再开启私人DJ")
 		return
 	}
 	a.aidj.verifyGen++
@@ -190,12 +190,12 @@ func (a *app) finishAIDJVerify(gen int, err error) {
 	a.settings.save()
 	a.pl.DropPreload()
 	if a.pl.Current() == nil {
-		a.say("aidj", "已开启豆花伴听 · 正在为你调频")
+		a.say("aidj", "已开启私人DJ · 正在为你调频")
 		a.playFM()
 		return
 	}
 	a.pl.PrefetchDJIntros()
-	a.say("aidj", "已开启豆花伴听 · 下一首起生效（切歌可立即体验）")
+	a.say("aidj", "已开启私人DJ · 下一首起生效（切歌可立即体验）")
 }
 
 func (a *app) disableAIDJ() {
@@ -212,7 +212,7 @@ func (a *app) disableAIDJ() {
 	}
 	a.pl.CancelDJOverlay()
 	a.pl.DropPreload()
-	a.say("aidj", "已关闭豆花伴听")
+	a.say("aidj", "已关闭私人DJ")
 }
 
 func (a *app) aidjSlotFresh(slot *djIntroSlot, now time.Time) bool {
@@ -433,11 +433,11 @@ func (a *app) aidjTooltip() string {
 	case a.aidj.verifying:
 		return "正在核验豆花音色…（点击取消）"
 	case a.pl.DJOverlayActive():
-		return "豆花前奏解读中 · 拖动进度条可跳过，点击关闭"
+		return "私人DJ 前奏解读中 · 拖动进度条可跳过，点击关闭"
 	case a.aidjEnabled():
-		return "豆花伴听已开启（覆盖私人 FM、全部场景漫游与歌单）· 点击关闭"
+		return "私人DJ已开启（覆盖私人 FM、全部场景漫游与歌单）· 点击关闭"
 	default:
-		return "开启豆花伴听（网易云私人 DJ 原声，全模式可用）"
+		return "开启私人DJ（网易云官方豆花原声，全模式可用）"
 	}
 }
 
@@ -449,7 +449,7 @@ func (a *app) djToggleButton(c *ui.Context, muted, active ui.Color, glyph, size 
 	if on {
 		ink = active
 	}
-	btn := roundButton(c.Key("aidj-toggle"), glyph, ink, "豆花伴听").Size(size, size).Tooltip(a.aidjTooltip())
+	btn := roundButton(c.Key("aidj-toggle"), glyph, ink, "私人DJ").Size(size, size).Tooltip(a.aidjTooltip())
 	btn.Children(func() {
 		djIcon(c, on, glyph, ink)
 	})
@@ -465,7 +465,7 @@ func (a *app) fmAIDJPill(c *ui.Context) ui.Element {
 	p := a.pal
 	on := a.aidjActive()
 	pill := ui.ButtonBase(c.Key("fm-aidj-pill")).Row().Height(34).Padding(0, 14, 0, 12).Gap(7).Radius(999).
-		AlignItems(ui.Center).FocusRing(false).Label("豆花伴听").Tooltip(a.aidjTooltip())
+		AlignItems(ui.Center).FocusRing(false).Label("私人DJ").Tooltip(a.aidjTooltip())
 	bg, edge, ink := p.hover, p.hairline, p.muted
 	switch {
 	case on:
@@ -480,11 +480,11 @@ func (a *app) fmAIDJPill(c *ui.Context) ui.Element {
 	} else {
 		pill.AnimatePose(ui.Pose{}, ui.Snappy)
 	}
-	label := "豆花伴听"
+	label := "私人DJ"
 	if a.aidj.verifying {
 		label = "正在开启…"
 	} else if a.pl.DJOverlayActive() {
-		label = "豆花解读中"
+		label = "私人DJ 解读中"
 	}
 	pill.Children(func() {
 		djIcon(c, on, 17, ink)
@@ -502,9 +502,9 @@ func (a *app) fmAIDJPill(c *ui.Context) ui.Element {
 func (a *app) djVoiceBadge(c *ui.Context) {
 	ink := ui.Hex("#54D236")
 	if a.pl.DJOverlayActive() {
-		const label = "豆花前奏解读中"
+		const label = "私人DJ 前奏解读中"
 		btn := ui.ButtonBase(c.Key("dj-voice-badge")).Height(16).Padding(0, 6).Radius(4).Center().FocusRing(false).
-			Label("跳过本首豆花解读").Tooltip("点击跳过本首豆花解读（不关闭豆花伴听）")
+			Label("跳过本首私人DJ解读").Tooltip("点击跳过本首解读（不关闭私人DJ）")
 		bg := ui.Transparent
 		if btn.Hovered() {
 			bg = ink.Alpha(0.16)
@@ -518,7 +518,7 @@ func (a *app) djVoiceBadge(c *ui.Context) {
 		}
 		return
 	}
-	const label = "豆花 · 私人 DJ"
+	const label = "私人DJ · 豆花"
 	ui.Box(c.Key("dj-voice-badge")).Height(16).Padding(0, 6).Radius(4).Center().Border(1, ink.Alpha(0.65)).
 		Label(label).Children(func() {
 		ui.Text(c, label).FontSize(9.5).FontWeight(800).LetterSpacing(0.4).TextColor(ink).SingleLine()

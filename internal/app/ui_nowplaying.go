@@ -774,7 +774,7 @@ func (a *app) radioChip(c *ui.Context, name string) {
 	case name == heartRadio:
 		icon, exit = iconHeartFill, "退出心动模式"
 	case name == aidjRadio:
-		icon, exit = iconAIDJ, "退出豆花伴听"
+		icon, exit = iconAIDJ, "退出私人DJ"
 	case isRoam(name):
 		exit = "退出风格漫游"
 	}

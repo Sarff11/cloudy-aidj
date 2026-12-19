@@ -52,7 +52,7 @@
       <circle cx="18.3" cy="17.7" r="2.95" fill="#54D236" stroke="none"/>
     </g>
     <text x="62" y="21" fill="#F8F1F2" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="22" font-weight="700" letter-spacing="0.4">音乐前奏实时叠加混音 · 声学包络架构</text>
-    <text x="62" y="42" fill="#A9999E" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="13.5">遵循网易云 fadeInOut 伴听体验：歌曲立即响起、伴奏平滑压低、豆花多段原声实时叠播并平滑复原</text>
+    <text x="62" y="42" fill="#A9999E" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="13.5">遵循网易云私人DJ fadeInOut 体验：歌曲立即响起、伴奏平滑压低、豆花多段原声实时叠播并平滑复原</text>
   </g>
 
   <!-- Right Header Badges -->

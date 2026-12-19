@@ -274,7 +274,7 @@ func (a *app) roamSection(c *ui.Context) {
 		ui.Box(c).Grow(1).Children(func() { a.sectionLarge(c, "风格漫游") })
 		hint := "选一个风格开始，无需登录"
 		if a.profile != nil {
-			hint = "网易云官方场景漫游 · 开启豆花伴听即可实时解读"
+			hint = "网易云官方场景漫游 · 开启私人DJ即可实时解读"
 		}
 		if picked := strings.Trim(strings.Join([]string{language, style}, " · "), " · "); picked != "" {
 			hint = "当前：" + picked

@@ -232,7 +232,7 @@ func (a *app) compactPlayerActions(tr *netease.Track) []menuAction {
 		}})
 	}
 	actions := []menuAction{
-		{label: "豆花伴听", icon: iconAIDJ, checked: a.aidjActive(), do: a.toggleAIDJ},
+		{label: "私人DJ", icon: iconAIDJ, checked: a.aidjActive(), do: a.toggleAIDJ},
 		{label: "播放模式", icon: modeIcon(a.pl.Mode()), note: a.pl.Mode().Name(), sub: [][]menuAction{modes}},
 		{label: "桌面歌词", icon: iconSubtitles, checked: a.settings.DeskLyrics, do: a.toggleDeskLyrics},
 		{label: "迷你窗口", icon: iconMiniWin, do: a.showMini},

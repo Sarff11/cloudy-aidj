@@ -61,13 +61,13 @@ func TestAIDJToggleEnablesCompanionAcrossRegularPlayback(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 1180, 780)
 	tt.Frame()
-	if err := tt.Click("豆花伴听"); err != nil {
-		t.Fatalf("click 豆花伴听: %v", err)
+	if err := tt.Click("私人DJ"); err != nil {
+		t.Fatalf("click 私人DJ: %v", err)
 	}
 	select {
 	case <-verified:
 	case <-time.After(2 * time.Second):
-		t.Fatal("verifyDouhua was not called after clicking 豆花伴听")
+		t.Fatal("verifyDouhua was not called after clicking 私人DJ")
 	}
 	if !a.aidj.verifying {
 		t.Fatal("expected verifying state while Douhua check is in flight")
@@ -97,10 +97,10 @@ func TestAIDJToggleEnablesCompanionAcrossRegularPlayback(t *testing.T) {
 		t.Fatalf("aidjIntroFor(1002) = %+v, want verified Douhua intro", intro)
 	}
 
-	// Clicking 豆花伴听 again disables companion cleanly without losing the queue.
+	// Clicking 私人DJ again disables companion cleanly without losing the queue.
 	tt.Frame()
-	if err := tt.Click("豆花伴听"); err != nil {
-		t.Fatalf("second click 豆花伴听: %v", err)
+	if err := tt.Click("私人DJ"); err != nil {
+		t.Fatalf("second click 私人DJ: %v", err)
 	}
 	if a.aidjEnabled() || a.aidjActive() {
 		t.Fatal("expected Douhua companion to be off after second click")
@@ -181,7 +181,7 @@ func TestPersonalFMSceneModesUseOfficialAPIAndDouhua(t *testing.T) {
 	close(done)
 }
 
-// On the personal FM page, the dedicated 豆花伴听 pill beside 推荐/熟悉/探索
+// On the personal FM page, the dedicated 私人DJ pill beside 推荐/熟悉/探索
 // starts Douhua verification across all FM modes.
 func TestPersonalFMPageAIDJPillVerifiesDouhua(t *testing.T) {
 	origVerify := verifyDouhua
@@ -203,13 +203,13 @@ func TestPersonalFMPageAIDJPillVerifiesDouhua(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
-	if err := tt.Click("豆花伴听"); err != nil {
-		t.Fatalf("click 豆花伴听 on FM page: %v", err)
+	if err := tt.Click("私人DJ"); err != nil {
+		t.Fatalf("click 私人DJ on FM page: %v", err)
 	}
 	select {
 	case <-called:
 	case <-time.After(2 * time.Second):
-		t.Fatal("verifyDouhua was not called after clicking 豆花伴听 on FM page")
+		t.Fatal("verifyDouhua was not called after clicking 私人DJ on FM page")
 	}
 }
 

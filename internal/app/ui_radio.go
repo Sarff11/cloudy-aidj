@@ -41,7 +41,7 @@ func radioLabel(name string) string {
 		return "风格漫游 · " + strings.ReplaceAll(strings.TrimPrefix(name, stylePrefix), "|", " · ")
 	}
 	if name == aidjRadio {
-		return "私人 FM · 豆花伴听"
+		return "私人 FM · 私人DJ"
 	}
 	for _, m := range fmModes {
 		if name == fmRadio(m.mode) {
@@ -410,8 +410,8 @@ func (a *app) fmCard(c *ui.Context) {
 				if onFM {
 					label = radioLabel(pl.Radio())
 				}
-				if a.aidjEnabled() && !strings.Contains(label, "豆花") {
-					label += " · 豆花伴听"
+				if a.aidjEnabled() && !strings.Contains(label, "私人DJ") {
+					label += " · 私人DJ"
 				}
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, iconRadio).Size(14, 14).TextColor(white.Alpha(0.75))
