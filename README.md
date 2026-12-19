@@ -121,13 +121,30 @@
 
 - **直接安装**：前往 [Releases](https://github.com/Sarff11/cloudy-aidj/releases/latest) 下载最新 Windows 安装包；软件内更新源与更新日志均已独立指向本仓库，不会被上游官方更新覆写。
 - **云端自动同步**：[.github/workflows/sync-upstream.yml](.github/workflows/sync-upstream.yml) 每日自动检测上游新稳定版、合并代码、运行全量 `go vet` 与 `-race` 并发检测，并自动发布签名更新。
-- **本地构建（环境要求：Go，版本见 `go.mod`）**：
+
+### Windows 本地构建
+
+安装 [go.mod](go.mod) 指定版本的 Go，在仓库根目录打开 PowerShell。脚本优先使用 PATH 中的 Go，也会检查 `GOROOT\bin` 和默认安装位置。模块缓存沿用 Go 的设置，可用 `-GoModCache` 指定其他目录。
 
 ```powershell
-# 编译 Windows 生产版并安装到 E:\Cloudy\Cloudy.exe（自动备份原版）
+# 先核对 Go 和安装目录。此命令不会构建、同步或覆盖文件
+.\scripts\sync-and-install.ps1 -CheckOnly
+
+# 确认目标后，运行测试、构建、安装并启动
 .\scripts\sync-and-install.ps1
 
-# 拉取上游 nya-owo/cloudy 最新稳定版并重新编译安装
+# 也可以指定工具和独立目录，安装后暂不启动
+.\scripts\sync-and-install.ps1 -Go 'D:\Tools\Go\bin\go.exe' -InstallDir "$env:LOCALAPPDATA\Cloudy-Test" -NoLaunch
+```
+
+脚本读取当前用户的 Cloudy 安装记录。没有记录时，默认使用 `%LOCALAPPDATA%\Programs\Cloudy`。便携版或同时安装多个版本时，请用 `-InstallDir` 指定目标文件夹。相对路径从运行命令时所在的目录计算。
+
+安装会关闭目标目录中正在运行的 Cloudy 并替换 `Cloudy.exe`。首次替换时，原程序保存在仓库的 `backup\Cloudy-original.exe`。同一份源码只保留这份初始备份，切换安装目录前请另行备份。
+
+仅在需要把上游最新稳定版合入**当前本地分支**时使用以下命令。请先保存改动，确认 Git 可用且 `upstream` 指向 `https://github.com/nya-owo/cloudy.git`。可用 `-Git` 指定 `git.exe` 路径。
+
+```powershell
+.\scripts\sync-and-install.ps1 -SyncUpstream -CheckOnly
 .\scripts\sync-and-install.ps1 -SyncUpstream
 ```
 
