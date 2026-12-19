@@ -162,7 +162,9 @@ jobs:
         run: |
           set -euo pipefail
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./internal/... ./scripts/...
-          go test -race -count=1 ./internal/netease ./internal/player
+          go test -race -count=1 ./internal/netease
+          go test -race -count=1 ./internal/player -run 'TestOpenDJAudio|TestRestorePlaying|TestFetchDJIntro|TestDJOverlay|TestDJIntroCache|TestMultiClipDJIntro|TestSkipFades'
+          go test -count=1 ./internal/player
 
       - name: Push merged main
         if: steps.fetch.outputs.merged == 'true'

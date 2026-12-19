@@ -87,11 +87,41 @@ func TestOpenDJAudioValidationAndDecode(t *testing.T) {
 // the saved track index, position, and play mode.
 func TestRestorePlayingState(t *testing.T) {
 	p := New(func(func()) {})
-	origURL := songURL
-	defer func() { songURL = origURL }()
+	origURL, origCover, origLyrics := songURL, fetchCover, lyricsOf
+	loaded := make(chan struct{}, 1)
+	coverDone := make(chan struct{}, 1)
+	lyricsDone := make(chan struct{}, 1)
 	songURL = func(context.Context, int64, string) (*netease.Stream, error) {
+		select {
+		case loaded <- struct{}{}:
+		default:
+		}
 		return nil, netease.ErrUnavailable
 	}
+	fetchCover = func(netease.Track) ([]byte, error) {
+		select {
+		case coverDone <- struct{}{}:
+		default:
+		}
+		return nil, netease.ErrUnavailable
+	}
+	lyricsOf = func(int64) (netease.LyricTexts, error) {
+		select {
+		case lyricsDone <- struct{}{}:
+		default:
+		}
+		return netease.LyricTexts{}, netease.ErrUnavailable
+	}
+	defer func() {
+		for _, ch := range []chan struct{}{loaded, coverDone, lyricsDone} {
+			select {
+			case <-ch:
+			case <-time.After(time.Second):
+			}
+		}
+		p.stop()
+		songURL, fetchCover, lyricsOf = origURL, origCover, origLyrics
+	}()
 
 	s := Session{
 		Queue:    []netease.Track{{ID: 10, Name: "甲"}, {ID: 20, Name: "乙"}},
