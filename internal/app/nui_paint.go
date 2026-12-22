@@ -16,6 +16,7 @@ type painter interface {
 	AnimationFrame()
 	AnimationFrameRate(fps float32)
 	After(d time.Duration)
+	Within(d, slack time.Duration)
 
 	Fill(r ui.Rect, c s.Color, radius float32)
 	FillGradient(r ui.Rect, g ui.LinearGradient, radius float32)
@@ -45,7 +46,8 @@ func drawn(fn func(p painter, r ui.Rect)) func(*ui.Painter, ui.Rect) {
 	return func(p *ui.Painter, r ui.Rect) { fn(winPainter{p}, r) }
 }
 
-func (p winPainter) After(d time.Duration) { p.RepaintAfter(d) }
+func (p winPainter) After(d time.Duration)         { p.RepaintAfter(d) }
+func (p winPainter) Within(d, slack time.Duration) { p.RepaintWithin(d, slack) }
 
 func (p winPainter) Stroke(r ui.Rect, c s.Color, radius, width float32) {
 	p.Border(r, c, width, radius)

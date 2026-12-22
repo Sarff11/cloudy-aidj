@@ -626,21 +626,6 @@ const (
 	discSmooth = time.Second / 40 // where it is large enough to be looked at
 )
 
-// withDisc is d from now, or a little longer: until the bar's cover turns,
-// for what moves slowly beside it to be drawn in the same frame rather than
-// ask for one of its own. What moves faster than the cover does not wait.
-func withDisc(now time.Time, d time.Duration) time.Duration {
-	if d < discFrame {
-		return d
-	}
-	due := now.Add(d)
-	turn := due.Truncate(discFrame)
-	if due.Sub(turn) > 4*time.Millisecond { // a timer a little late is on time
-		turn = turn.Add(discFrame)
-	}
-	return turn.Sub(now)
-}
-
 // at is how far it has turned by now.
 func (s *discState) at(now time.Time) float32 {
 	t := now.Sub(s.since).Seconds()
@@ -668,7 +653,18 @@ func (a *app) barDisc(url func() string, size float32, frame time.Duration) ui.E
 	// Leaving for another song's, it turns on with what it last showed.
 	var shown *ui.Bitmap
 	k := float32(0)
-	disc.Draw(drawn(func(p painter, r ui.Rect) { a.drawDisc(p, r, shown, k, frame) }))
+	disc.Draw(drawn(func(p painter, r ui.Rect) {
+		if !a.drawDisc(p, r, shown, k) {
+			return
+		}
+		if p.Now().Sub(a.backdropCache.at) < 2*backdropFrame {
+			// The backdrop moves under it: in every other of its frames
+			// rather than in ones of its own.
+			p.Within(frame-8*time.Millisecond, 24*time.Millisecond)
+			return
+		}
+		p.After(frame)
+	}))
 	redrawn(disc, func() {
 		shown, k = pic.Get(), in.Get()
 		a.pl.Playing()
@@ -676,19 +672,17 @@ func (a *app) barDisc(url func() string, size float32, frame time.Duration) ui.E
 	return disc
 }
 
-// drawDisc draws pic in r as a record, in so far, turned as far as it has
-// and to be drawn again a frame later while it turns.
-func (a *app) drawDisc(p painter, r ui.Rect, pic *ui.Bitmap, in float32, frame time.Duration) {
+// drawDisc draws pic in r as a record, in so far, turned as far as it has,
+// and reports whether it turns on, to be drawn again a frame later.
+func (a *app) drawDisc(p painter, r ui.Rect, pic *ui.Bitmap, in float32) bool {
 	d, now, playing := &a.spin, p.Now(), a.pl.Playing()
 	if playing != d.on {
 		d.angle, d.since, d.on = d.at(now), now, playing
 	}
-	if d.on || now.Sub(d.since) < time.Duration(4*discCoast*float64(time.Second)) {
-		p.After(withDisc(now, frame))
-	}
 	p.Clip(r, r.W/2, func() {
 		p.Transform(ui.Rotation(d.at(now)).Around(r.X+r.W/2, r.Y+r.H/2), func() { drawPic(p, pic, r, in) })
 	})
+	return d.on || now.Sub(d.since) < time.Duration(4*discCoast*float64(time.Second))
 }
 
 // pageCover fills a page's header with its cover: the card's, which a cover

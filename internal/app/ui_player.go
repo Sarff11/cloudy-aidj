@@ -154,9 +154,10 @@ func (a *app) drawScrub(p painter, r ui.Rect, st *scrubState, k scrubLook) {
 		p.After(time.Second / 30)
 	case pl.Playing() && !st.active && dur > 0:
 		// Again when the fill has moved a pixel of the screen, which
-		// takes a good part of a second, rather than every frame.
-		perPixel := dur / float64(r.W*p.Scale())
-		p.After(withDisc(p.Now(), max(16*time.Millisecond, secs(perPixel))))
+		// takes a good part of a second, rather than every frame, and in
+		// a frame of what moves beside it, the cover or the backdrop.
+		perPixel := max(16*time.Millisecond, secs(dur/float64(r.W*p.Scale())))
+		p.Within(perPixel, min(perPixel, discFrame))
 	}
 }
 

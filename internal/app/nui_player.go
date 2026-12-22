@@ -332,7 +332,11 @@ func (a *app) nDisc(l *live, tr func() *music.Track, size func() float32, frame 
 			}
 			return a.pal.hover
 		})))
-	box.Draw(drawn(func(p painter, r ui.Rect) { a.drawDisc(p, r, pic.Peek(), in.Peek(), frame()) }))
+	box.Draw(drawn(func(p painter, r ui.Rect) {
+		if a.drawDisc(p, r, pic.Peek(), in.Peek()) {
+			p.After(frame())
+		}
+	}))
 	ui.Effect(func() {
 		l.rev.Get()
 		pic.Get()

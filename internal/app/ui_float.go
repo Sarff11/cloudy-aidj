@@ -701,7 +701,9 @@ func (a *app) drawMorph(p painter, m *floatMorph, t float32) {
 		return
 	}
 	if discs := m.round[0] >= m.disc[0].W/2-0.5 && m.round[1] >= m.disc[1].W/2-0.5; discs && a.spins() {
-		a.drawDisc(p, disc, bitmap(a.art.get(sizedImage(tr.Album.ImageURL, 120), false)), cover, discSmooth)
+		if a.drawDisc(p, disc, bitmap(a.art.get(sizedImage(tr.Album.ImageURL, 120), false)), cover) {
+			p.After(discSmooth)
+		}
 		return
 	}
 	// Its corners go from the one end's to the other's, rather than a
