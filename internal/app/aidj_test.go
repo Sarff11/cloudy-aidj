@@ -401,3 +401,47 @@ func TestAIDJResetAndTogetherLifecycle(t *testing.T) {
 		t.Fatalf("forkSource = %q", forkSource)
 	}
 }
+
+// aidjActive, finishAIDJVerify, and disableAIDJ guard against nil a.pl, and
+// aidjFetchBatch compacts oversized eviction order slices.
+func TestAIDJNilPlayerAndCacheCompaction(t *testing.T) {
+	origIntros := privateDJIntros
+	defer func() { privateDJIntros = origIntros }()
+	privateDJIntros = func(ctx context.Context, ids []int64) (map[int64]*netease.DJIntro, error) {
+		return map[int64]*netease.DJIntro{}, nil
+	}
+
+	a := &app{
+		settings: defaultSettings(),
+		profile:  &netease.Profile{UserID: 42},
+	}
+	a.useAIDJ()
+	if a.aidjActive() {
+		t.Fatal("expected aidjActive false when disabled with nil player")
+	}
+	a.aidj.verifying = true
+	a.aidj.verifyGen = 3
+	a.finishAIDJVerify(3, nil)
+	if !a.aidjActive() || !a.aidjEnabled() {
+		t.Fatal("expected companion enabled after finishAIDJVerify with nil player")
+	}
+	a.disableAIDJ()
+	if a.aidjActive() || a.aidjEnabled() {
+		t.Fatal("expected companion disabled after disableAIDJ with nil player")
+	}
+
+	ids := make([]int64, aidjCacheMax*3)
+	for i := range ids {
+		ids[i] = int64(5000 + i)
+	}
+	slots := a.aidjFetchBatch(ids)
+	for _, s := range slots {
+		<-s.done
+	}
+	a.aidj.cache.mu.Lock()
+	gotLen, gotCap := len(a.aidj.cache.order), cap(a.aidj.cache.order)
+	a.aidj.cache.mu.Unlock()
+	if gotLen != aidjCacheMax || gotCap >= aidjCacheMax*2 {
+		t.Fatalf("compacted aidj cache order len=%d cap=%d, want len=%d cap<%d", gotLen, gotCap, aidjCacheMax, aidjCacheMax*2)
+	}
+}

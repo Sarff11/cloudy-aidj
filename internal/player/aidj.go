@@ -95,10 +95,14 @@ func (c *djIntroCache) getOrFetch(ctx context.Context, audioURL, voice string) (
 	c.order = append(c.order, djIntroCacheItem{url: audioURL, ent: ent})
 	for len(c.order) > djIntroCacheMax {
 		evict := c.order[0]
+		c.order[0] = djIntroCacheItem{}
 		c.order = c.order[1:]
 		if c.entries[evict.url] == evict.ent && evict.ent != ent {
 			delete(c.entries, evict.url)
 		}
+	}
+	if cap(c.order) > djIntroCacheMax*2 {
+		c.order = append([]djIntroCacheItem(nil), c.order...)
 	}
 	c.mu.Unlock()
 
@@ -643,7 +647,7 @@ func (o *djOverlay) Read(dst []float32) (int, error) {
 		}
 	}
 	o.pos += int64(frames)
-	if err == io.EOF && !o.done {
+	if errors.Is(err, io.EOF) && !o.done {
 		o.done = true
 		o.voice = nil
 		if !o.notified {
@@ -662,6 +666,9 @@ func (o *djOverlay) Read(dst []float32) (int, error) {
 }
 
 func (o *djOverlay) SetPosition(frame int64) error {
+	if err := o.Decoder.SetPosition(frame); err != nil {
+		return err
+	}
 	var cb func()
 	o.mu.Lock()
 	if !o.done {
@@ -690,7 +697,7 @@ func (o *djOverlay) SetPosition(frame int64) error {
 	if cb != nil {
 		cb()
 	}
-	return o.Decoder.SetPosition(frame)
+	return nil
 }
 
 func (o *djOverlay) cancel() bool {

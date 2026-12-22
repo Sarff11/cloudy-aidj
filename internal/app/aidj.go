@@ -113,7 +113,7 @@ func (a *app) aidjEnabledAtomic() bool {
 
 // aidjActive reports whether Douhua companion is active or verifying.
 func (a *app) aidjActive() bool {
-	return a.aidjEnabled() || a.aidj.verifying || a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio
+	return a.aidjEnabled() || a.aidj.verifying || (a.pl != nil && a.pl.Radio() == aidjRadio) || a.radioStarting == aidjRadio
 }
 
 // resetAIDJ clears cached ephemeral Douhua URLs/MP3s, stops any active voiceover,
@@ -146,7 +146,7 @@ func (a *app) toggleAIDJ() {
 		a.say("aidj", "已取消开启私人DJ")
 		return
 	}
-	if a.aidjEnabled() || a.pl.Radio() == aidjRadio || a.radioStarting == aidjRadio {
+	if a.aidjEnabled() || (a.pl != nil && a.pl.Radio() == aidjRadio) || a.radioStarting == aidjRadio {
 		a.disableAIDJ()
 		return
 	}
@@ -188,6 +188,10 @@ func (a *app) finishAIDJVerify(gen int, err error) {
 	a.settings.AIDJ = true
 	a.syncAIDJEnabled()
 	a.settings.save()
+	if a.pl == nil {
+		a.say("aidj", "已开启私人DJ · 下一首起生效（切歌可立即体验）")
+		return
+	}
 	a.pl.DropPreload()
 	if a.pl.Current() == nil {
 		a.say("aidj", "已开启私人DJ · 正在为你调频")
@@ -207,11 +211,13 @@ func (a *app) disableAIDJ() {
 	if a.radioStarting == aidjRadio {
 		a.cancelRadioStart()
 	}
-	if a.pl.Radio() == aidjRadio {
-		a.pl.EndRadio()
+	if a.pl != nil {
+		if a.pl.Radio() == aidjRadio {
+			a.pl.EndRadio()
+		}
+		a.pl.CancelDJOverlay()
+		a.pl.DropPreload()
 	}
-	a.pl.CancelDJOverlay()
-	a.pl.DropPreload()
 	a.say("aidj", "已关闭私人DJ")
 }
 
@@ -235,7 +241,7 @@ func (a *app) aidjSlotFresh(slot *djIntroSlot, now time.Time) bool {
 // aidjFetchBatch resolves Douhua intro commentary for any uncached song IDs in
 // chunks of at most aidjBatchMax (matching NetEase's /api/aidj/audio/rcmd/info
 // batch size) and warms their MP3 bytes in RAM.
-func (a *app) aidjFetchBatch(ctx context.Context, songIDs []int64) map[int64]*djIntroSlot {
+func (a *app) aidjFetchBatch(songIDs []int64) map[int64]*djIntroSlot {
 	c := a.aidj.cache
 	if c == nil {
 		return nil
@@ -268,12 +274,18 @@ func (a *app) aidjFetchBatch(ctx context.Context, songIDs []int64) map[int64]*dj
 		newSlots[id] = slot
 		missing = append(missing, id)
 	}
+	evicted := 0
 	for len(c.order) > aidjCacheMax {
 		evict := c.order[0]
+		c.order[0] = djIntroOrderItem{}
 		c.order = c.order[1:]
+		evicted++
 		if newSlots[evict.id] != evict.slot && c.entries[evict.id] == evict.slot {
 			delete(c.entries, evict.id)
 		}
+	}
+	if evicted >= aidjCacheMax || cap(c.order) > aidjCacheMax*2 {
+		c.order = append([]djIntroOrderItem(nil), c.order...)
 	}
 	c.mu.Unlock()
 
@@ -335,7 +347,7 @@ func (a *app) aidjPrefetch(songIDs []int64) {
 	if !a.aidjEnabled() || len(songIDs) == 0 {
 		return
 	}
-	a.aidjFetchBatch(context.Background(), songIDs)
+	a.aidjFetchBatch(songIDs)
 }
 
 // aidjIntroFor returns a verified Douhua intro for songID, reusing any cached
@@ -344,7 +356,7 @@ func (a *app) aidjIntroFor(ctx context.Context, songID int64) *netease.DJIntro {
 	if songID <= 0 || !a.aidjEnabledAtomic() {
 		return nil
 	}
-	slots := a.aidjFetchBatch(ctx, []int64{songID})
+	slots := a.aidjFetchBatch([]int64{songID})
 	slot := slots[songID]
 	if slot == nil {
 		return nil
@@ -373,7 +385,7 @@ func (a *app) enrichAIDJTracks(ctx context.Context, tracks []netease.Track) []ne
 	if len(ids) == 0 {
 		return tracks
 	}
-	slots := a.aidjFetchBatch(ctx, ids)
+	slots := a.aidjFetchBatch(ids)
 	for i := range tracks {
 		if tracks[i].HasDJIntro() {
 			continue

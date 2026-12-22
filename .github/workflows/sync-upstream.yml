@@ -41,13 +41,15 @@ jobs:
 
       - name: Fetch upstream nya-owo/cloudy
         id: fetch
+        env:
+          TARGET_REF: ${{ github.event.inputs.target_ref }}
         run: |
           set -euo pipefail
           git remote add upstream https://github.com/nya-owo/cloudy.git || git remote set-url upstream https://github.com/nya-owo/cloudy.git
           # Keep upstream tags in a separate namespace so they never collide with this fork's own release tags.
           git fetch upstream --no-tags --prune '+refs/tags/v*:refs/upstream-tags/v*' '+refs/heads/main:refs/remotes/upstream/main'
 
-          target="${{ github.event.inputs.target_ref }}"
+          target="${TARGET_REF:-}"
           if [ -z "$target" ]; then
             target="$(git for-each-ref --sort=-v:refname --format='%(refname:short)' refs/upstream-tags | sed 's|^upstream-tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)"
           fi
@@ -80,10 +82,12 @@ jobs:
         id: merge
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.fetch.outputs.target }}
+          MERGE_REF: ${{ steps.fetch.outputs.merge_ref }}
         run: |
           set -euo pipefail
-          target="${{ steps.fetch.outputs.target }}"
-          merge_ref="${{ steps.fetch.outputs.merge_ref }}"
+          target="${TARGET}"
+          merge_ref="${MERGE_REF}"
           # Save our fork's updates block, README, and CHANGELOG before merging so upstream never overwrites them.
           jq '.updates // empty' mygo.json > "$RUNNER_TEMP/fork-updates.json"
           cp README.md "$RUNNER_TEMP/fork-readme.md"
@@ -165,6 +169,7 @@ jobs:
           go test -race -count=1 ./internal/netease
           go test -race -count=1 ./internal/player -run 'TestOpenDJAudio|TestRestorePlaying|TestFetchDJIntro|TestDJOverlay|TestDJIntroCache|TestMultiClipDJIntro|TestSkipFadesYieldsToDouhua'
           go test -count=1 ./internal/player
+          go test -count=1 ./internal/app -run 'TestAIDJ|TestPersonalFM|TestDJAudio'
 
       - name: Push merged main
         if: steps.fetch.outputs.merged == 'true'
@@ -186,6 +191,7 @@ jobs:
         if: steps.fetch.outputs.merged == 'true' || github.event.inputs.force_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE_RELEASE: ${{ github.event.inputs.force_release }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           MYGO_UPDATER_DELTA_FEEDS: >-
             https://github.com/${{ github.repository }}/releases/latest/download/update-{target}.json
@@ -196,7 +202,7 @@ jobs:
           if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             git tag -f "$tag" HEAD
             git push origin "refs/tags/$tag"
-          elif [ "${{ github.event.inputs.force_release }}" = "true" ]; then
+          elif [ "${FORCE_RELEASE:-}" = "true" ]; then
             git tag -f "$tag" HEAD
             git push -f origin "refs/tags/$tag"
           fi

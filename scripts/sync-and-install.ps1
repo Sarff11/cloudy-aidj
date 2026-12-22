@@ -1,7 +1,8 @@
 param(
-  [string]$Go = 'E:\codex工作区\toolchain\go\bin\go.exe',
-  [string]$GoModCache = 'E:\codex工作区\work\cloudy-aidj\gomodcache',
-  [string]$InstallDir = 'E:\Cloudy',
+  [string]$Go = $env:CLOUDY_GO,
+  [string]$GoModCache = $env:CLOUDY_GOMODCACHE,
+  [string]$InstallDir = $(if ($env:CLOUDY_INSTALL_DIR) { $env:CLOUDY_INSTALL_DIR } elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Cloudy' } else { Join-Path (Split-Path -Parent $PSScriptRoot) 'dist' }),
+  [string]$Git = $env:CLOUDY_GIT,
   [switch]$SyncUpstream,
   [switch]$SkipTests,
   [switch]$NoLaunch
@@ -11,34 +12,45 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-if (-not (Test-Path -LiteralPath $Go)) {
+if ($Go) {
+  if (-not (Test-Path -LiteralPath $Go)) {
+    $cmd = Get-Command $Go -ErrorAction SilentlyContinue
+    if (-not $cmd) { throw "Go toolchain not found: $Go (set -Go or CLOUDY_GO, or add go to PATH)" }
+    $Go = $cmd.Source
+  }
+} else {
   $cmd = Get-Command go -ErrorAction SilentlyContinue
-  if (-not $cmd) { throw "Go toolchain not found: $Go" }
+  if (-not $cmd) { throw "Go toolchain not found in PATH (set -Go or CLOUDY_GO)" }
   $Go = $cmd.Source
 }
-if ($GoModCache -and (Test-Path -LiteralPath $GoModCache)) {
+if ($GoModCache) {
   $env:GOMODCACHE = $GoModCache
 }
 $env:CGO_ENABLED = '0'
 
-$git = 'C:\Users\yms15\AppData\Local\Programs\Git\cmd\git.exe'
-if (-not (Test-Path -LiteralPath $git)) {
+if ($Git) {
+  if (-not (Test-Path -LiteralPath $Git)) {
+    $gitCmd = Get-Command $Git -ErrorAction SilentlyContinue
+    if (-not $gitCmd) { throw "git not found: $Git (set -Git or CLOUDY_GIT, or add git to PATH)" }
+    $Git = $gitCmd.Source
+  }
+} else {
   $gitCmd = Get-Command git -ErrorAction SilentlyContinue
-  if ($gitCmd) { $git = $gitCmd.Source }
+  if ($gitCmd) { $Git = $gitCmd.Source }
 }
 
 if ($SyncUpstream) {
-  if (-not $git) { throw "git not found" }
+  if (-not $Git) { throw "git not found in PATH (set -Git or CLOUDY_GIT)" }
   Write-Host "==> Fetching upstream nya-owo/cloudy..."
-  & $git fetch upstream --no-tags --prune '+refs/tags/v*:refs/upstream-tags/v*' '+refs/heads/main:refs/remotes/upstream/main'
+  & $Git fetch upstream --no-tags --prune '+refs/tags/v*:refs/upstream-tags/v*' '+refs/heads/main:refs/remotes/upstream/main'
   if ($LASTEXITCODE -ne 0) { throw "git fetch upstream failed" }
-  $latest = (& $git for-each-ref --sort=-v:refname --format='%(refname:short)' refs/upstream-tags | ForEach-Object { $_ -replace '^upstream-tags/', '' } | Where-Object { $_ -match '^v[0-9]+\.[0-9]+\.[0-9]+$' } | Select-Object -First 1)
+  $latest = (& $Git for-each-ref --sort=-v:refname --format='%(refname:short)' refs/upstream-tags | ForEach-Object { $_ -replace '^upstream-tags/', '' } | Where-Object { $_ -match '^v[0-9]+\.[0-9]+\.[0-9]+$' } | Select-Object -First 1)
   if (-not $latest) { throw "Could not find latest upstream release tag" }
   Write-Host "==> Merging refs/upstream-tags/$latest into current branch..."
   $savedUpdates = (Get-Content -LiteralPath 'mygo.json' -Raw -Encoding UTF8 | ConvertFrom-Json).updates
   $savedReadme = Get-Content -LiteralPath 'README.md' -Raw -Encoding UTF8
   $savedChangelog = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
-  & $git merge --no-edit "refs/upstream-tags/$latest"
+  & $Git merge --no-edit "refs/upstream-tags/$latest"
   if ($LASTEXITCODE -ne 0) {
     throw "Merge conflict while syncing $latest. Resolve conflicts, keep your fork's updates config in mygo.json, README.md, and CHANGELOG.md, and re-run without -SyncUpstream."
   }
@@ -97,6 +109,7 @@ Get-Process -Name 'Cloudy' -ErrorAction SilentlyContinue | ForEach-Object {
 Start-Sleep -Milliseconds 500
 
 Write-Host "==> Installing $built -> $targetExe"
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item -LiteralPath $built -Destination $targetExe -Force
 Get-Item -LiteralPath $targetExe | Select-Object FullName, Length, LastWriteTime
 

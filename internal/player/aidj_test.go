@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -142,19 +143,25 @@ func TestRestorePlayingState(t *testing.T) {
 }
 
 type stubConstDecoder struct {
-	rate   int
-	total  int64
-	pos    int64
-	sample float32
+	rate      int
+	total     int64
+	pos       int64
+	sample    float32
+	setPosErr error
+	eofErr    error
 }
 
 func (d *stubConstDecoder) SampleRate() int { return d.rate }
 func (d *stubConstDecoder) Channels() int   { return 2 }
 func (d *stubConstDecoder) Len() int64      { return d.total }
 func (d *stubConstDecoder) Read(dst []float32) (int, error) {
+	eof := d.eofErr
+	if eof == nil {
+		eof = io.EOF
+	}
 	rem := d.total - d.pos
 	if rem <= 0 {
-		return 0, io.EOF
+		return 0, eof
 	}
 	want := min(int64(len(dst)/2), rem)
 	for i := int64(0); i < want; i++ {
@@ -163,11 +170,14 @@ func (d *stubConstDecoder) Read(dst []float32) (int, error) {
 	}
 	d.pos += want
 	if d.pos >= d.total {
-		return int(want * 2), io.EOF
+		return int(want * 2), eof
 	}
 	return int(want * 2), nil
 }
 func (d *stubConstDecoder) SetPosition(frame int64) error {
+	if d.setPosErr != nil {
+		return d.setPosErr
+	}
 	d.pos = frame
 	return nil
 }
@@ -282,6 +292,35 @@ func TestDJOverlayDuckingMixAndSeekCancel(t *testing.T) {
 	}
 	if math.Abs(float64(post[400*2]-0.5)) > 0.005 {
 		t.Fatalf("post-seek sample = %.4f, want 0.5000", post[400*2])
+	}
+
+	// Failed Decoder.SetPosition must leave overlay state and callback untouched.
+	seekErr := errors.New("seek failed")
+	musicErr := &stubConstDecoder{rate: rate, total: 5 * rate, sample: 0.5, setPosErr: seekErr}
+	errDone := 0
+	ovErr := newDJOverlay(musicErr, &djVoicePCM{samples: voiceSamples, rate: rate, gainDB: -4.0}, 1.0, false, func() {
+		errDone++
+	})
+	if err := ovErr.SetPosition(2 * rate); !errors.Is(err, seekErr) {
+		t.Fatalf("SetPosition error = %v, want %v", err, seekErr)
+	}
+	if !ovErr.active() || errDone != 0 || ovErr.pos != 0 || ovErr.voice == nil {
+		t.Fatalf("failed SetPosition mutated overlay: active=%v done=%d pos=%d voiceNil=%v",
+			ovErr.active(), errDone, ovErr.pos, ovErr.voice == nil)
+	}
+
+	// Wrapped io.EOF still closes the overlay and notifies once.
+	musicEOF := &stubConstDecoder{rate: rate, total: 100, sample: 0.5, eofErr: fmt.Errorf("stream ended: %w", io.EOF)}
+	eofDone := 0
+	ovEOF := newDJOverlay(musicEOF, &djVoicePCM{samples: voiceSamples, rate: rate, gainDB: -4.0}, 1.0, false, func() {
+		eofDone++
+	})
+	if _, err := ovEOF.Read(make([]float32, 400)); !errors.Is(err, io.EOF) {
+		t.Fatalf("Read error = %v, want wrapped io.EOF", err)
+	}
+	if ovEOF.active() || eofDone != 1 || !ovEOF.done || ovEOF.voice != nil {
+		t.Fatalf("wrapped EOF did not finish overlay: active=%v doneCount=%d done=%v voiceNil=%v",
+			ovEOF.active(), eofDone, ovEOF.done, ovEOF.voice == nil)
 	}
 }
 
@@ -438,6 +477,24 @@ func TestDJIntroCacheEvictionAndClear(t *testing.T) {
 	}
 	if hits[u0] != 3 {
 		t.Fatalf("u0 HTTP hits after clear = %d, want 3", hits[u0])
+	}
+
+	// Oversized order backing slice is compacted after FIFO eviction.
+	p.ClearDJCache()
+	p.djCache.mu.Lock()
+	p.djCache.order = make([]djIntroCacheItem, 0, djIntroCacheMax*4)
+	p.djCache.mu.Unlock()
+	for i := 0; i <= djIntroCacheMax; i++ {
+		u := fmt.Sprintf("https://aidj.music.126.net/compact-%d.mp3", i)
+		if _, err := p.djCache.getOrFetch(context.Background(), u, netease.DouhuaTimbreKey); err != nil {
+			t.Fatalf("fetch %s failed: %v", u, err)
+		}
+	}
+	p.djCache.mu.Lock()
+	gotLen, gotCap := len(p.djCache.order), cap(p.djCache.order)
+	p.djCache.mu.Unlock()
+	if gotLen != djIntroCacheMax || gotCap > djIntroCacheMax*2 {
+		t.Fatalf("compacted djCache.order len=%d cap=%d, want len=%d cap<=%d", gotLen, gotCap, djIntroCacheMax, djIntroCacheMax*2)
 	}
 }
 
