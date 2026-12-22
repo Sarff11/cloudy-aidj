@@ -24,7 +24,7 @@ The app's state is read and changed on the main thread only, so it has no locks.
 
 ### The framework
 
-MyGo is upstream's 1.0 with a few commits of ours, the branch `claude/cloudy-1.0` of github.com/nya-owo/mygo, pinned by the `replace` in `go.mod`. The drawing engine is ours: it is in `legacy/`, and `legacy/go.mod` pins the same commit of the framework. A branch from before the move gets its imports right with `scripts/legacy-imports.sh`. To follow upstream egoist/mygo, rebase our commits onto its next tag; keep what is Cloudy's alone in Cloudy (the taskbar thumbnail, the update mirrors, audio, automation).
+MyGo is upstream's 1.0 with a few commits of ours, the branch `claude/cloudy-1.0` of github.com/nya-owo/mygo, pinned by the `replace` in `go.mod`. The drawing engine is ours: it is in `legacy/`, and `legacy/go.mod` pins the same commit of the framework. A branch from before the move gets its imports right with `scripts/legacy-imports.sh`. To follow upstream egoist/mygo, run `scripts/mygo-upgrade.sh` on a checkout of the framework when it has a new tag: it puts our commits on the tag, on a new branch `claude/cloudy-<tag>`, pins that and builds for the three systems. Upstream still changes what things do, so look at a test build before merging an upgrade. Keep what is Cloudy's alone in Cloudy (the taskbar thumbnail, the update mirrors, audio, automation).
 
 ## How changes land
 
