@@ -7,10 +7,10 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/legacy/internal/raster"
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/shader"
-	"github.com/egoist/mygo/legacy/internal/shaderir"
+	"github.com/egoist/mygo/internal/raster"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/shader"
+	"github.com/egoist/mygo/internal/shaderir"
 )
 
 // testSource reads two images, one exactly and one sampled, and uniforms

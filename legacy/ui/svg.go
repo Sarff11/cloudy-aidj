@@ -8,8 +8,8 @@ import (
 	"math"
 	"sync/atomic"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/svg"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/svg"
 )
 
 // SVG is a vector image: an icon, a logo, an illustration. It stays sharp
@@ -224,9 +224,9 @@ func (rt *engine) rasterizeIcon() (int, int, []byte) {
 	j := &rt.svgs.job
 	img := rt.canvasFor(j.cw, j.ch)
 	if j.rotate != 0 {
-		j.s.doc.DrawRotated(img, color.NRGBA{A: 255}, float64(j.w), float64(j.h), float64(j.rotate))
+		j.s.doc.DrawRotated(img, svg.Options{Current: color.NRGBA{A: 255}}, float64(j.w), float64(j.h), float64(j.rotate))
 	} else {
-		j.s.doc.Draw(img, color.NRGBA{A: 255}, false)
+		j.s.doc.Draw(img, svg.Options{Current: color.NRGBA{A: 255}})
 	}
 	n := j.cw * j.ch
 	if cap(rt.svgs.mask) < n {
@@ -308,7 +308,7 @@ func (rt *engine) picture(k pictureKey) *scene.Image {
 		img = scene.NewImageRGBA(k.w, k.h, make([]byte, k.w*k.h*4))
 	}
 	c := k.color
-	k.s.doc.Draw(&image.RGBA{Pix: img.Pix, Stride: k.w * 4, Rect: image.Rect(0, 0, k.w, k.h)}, color.NRGBA{c.R, c.G, c.B, c.A}, k.stretch)
+	k.s.doc.Draw(&image.RGBA{Pix: img.Pix, Stride: k.w * 4, Rect: image.Rect(0, 0, k.w, k.h)}, svg.Options{Current: color.NRGBA{c.R, c.G, c.B, c.A}, Stretch: k.stretch})
 	img.Changed()
 	pics[k] = &picture{img: img, used: rt.frame}
 	return img

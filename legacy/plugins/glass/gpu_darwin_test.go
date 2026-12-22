@@ -3,9 +3,9 @@ package glass
 import (
 	"testing"
 
-	"github.com/egoist/mygo/legacy/internal/gpu"
-	"github.com/egoist/mygo/legacy/internal/gpu/gputest"
-	"github.com/egoist/mygo/legacy/internal/gpu/metal"
+	"github.com/egoist/mygo/internal/gpu"
+	"github.com/egoist/mygo/internal/gpu/gputest"
+	"github.com/egoist/mygo/internal/gpu/metal"
 )
 
 // TestMetal checks that Metal draws the glass as the CPU does.
@@ -48,9 +48,9 @@ func TestMetalBlur(t *testing.T) {
 // they are.
 func TestMetalLibrary(t *testing.T) {
 	if gpu.SourceSum(metal.EffectSource(metalSource)) != metalSum {
-		t.Error("glass.metal or the Metal renderer's effect.metal changed since shaders_darwin.go was generated: run go generate ./plugins/glass on macOS")
+		t.Error("glass.metal or the Metal renderer's effect.metal changed since shaders_darwin.go was generated: copy it from the framework's plugins/glass")
 	}
 	if gpu.SourceSum(metal.EffectSource(blurMetalSource)) != blurMetalSum {
-		t.Error("blur.metal or the Metal renderer's effect.metal changed since shaders_darwin.go was generated: run go generate ./plugins/glass on macOS")
+		t.Error("blur.metal or the Metal renderer's effect.metal changed since shaders_darwin.go was generated: copy it from the framework's plugins/glass")
 	}
 }

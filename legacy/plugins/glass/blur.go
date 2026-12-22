@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
+	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/legacy/ui"
 )
 

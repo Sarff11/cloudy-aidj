@@ -2,6 +2,7 @@ package app
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,16 +98,16 @@ func TestFontsByLanguage(t *testing.T) {
 		t.Fatalf("no language apart: family %q", got)
 	}
 	*a.fontSetting(false, langLatin) = "sys:Segoe UI"
-	if got := a.fontFamily(); got != uiScriptFamily {
+	if got := a.fontFamily(); !strings.HasPrefix(got, uiScriptFamily) {
 		t.Fatalf("English apart: family %q", got)
 	}
 	// The lyrics follow the app, English included.
-	if got := a.lyricFamily(); got != uiScriptFamily {
+	if got := a.lyricFamily(); !strings.HasPrefix(got, uiScriptFamily) {
 		t.Fatalf("lyrics following the app: family %q", got)
 	}
 	// Their own Japanese keeps the app's Chinese and English.
 	*a.fontSetting(true, langJapanese) = "kaiti"
-	if got := a.lyricFamily(); got != lyricScriptFamily {
+	if got := a.lyricFamily(); !strings.HasPrefix(got, lyricScriptFamily) {
 		t.Fatalf("lyrics' Japanese apart: family %q", got)
 	}
 	l := ui.ShapeText("Hi 中文", ui.Font{Family: a.lyricFamily(), Size: 20}, 0)
@@ -116,6 +117,13 @@ func TestFontsByLanguage(t *testing.T) {
 	if a.fontSetting(false, langChinese) != &s.Font || a.fontSetting(true, langChinese) != &s.LyricFont ||
 		a.fontSetting(false, langJapanese) != &s.FontJa || a.fontSetting(true, langLatin) != &s.LyricFontLatin {
 		t.Fatal("a language's font is kept in the wrong setting")
+	}
+	// Fonts chosen anew take another name, for the floating windows to lay
+	// their text out again; the same ones keep theirs.
+	was := a.fontFamily()
+	s.FontLatin = "sys:Arial"
+	if got := a.fontFamily(); got == was || got != a.fontFamily() {
+		t.Fatalf("another English font: family %q after %q", got, was)
 	}
 	// Choosing the Chinese font for English is no font apart.
 	s.FontLatin, s.LyricFontJa = "simsun", ""

@@ -5,7 +5,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/text"
 )
 
 // change is an edit of the text: the runes at at held removed, and hold

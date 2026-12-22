@@ -4,7 +4,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
+	"github.com/egoist/mygo/internal/scene"
 )
 
 // Material is what Element.Material fills an element with in place of a

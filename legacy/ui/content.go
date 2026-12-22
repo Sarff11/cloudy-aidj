@@ -4,8 +4,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/text"
 )
 
 // ContentTransition is how an element's content changes (Element

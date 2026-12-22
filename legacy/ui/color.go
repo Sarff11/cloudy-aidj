@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
+	"github.com/egoist/mygo/internal/scene"
 )
 
 // Color is a color with straight (not premultiplied) alpha. R, G, B and A are

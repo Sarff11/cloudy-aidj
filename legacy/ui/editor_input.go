@@ -5,7 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/text"
 )
 
 // widgetTextInput is the built-in string control's native-input client.

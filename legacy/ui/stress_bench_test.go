@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
+	"github.com/egoist/mygo/internal/scene"
 )
 
 // The stress scenes: windows of 900×640 DIPs at twice the density whose

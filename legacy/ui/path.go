@@ -7,8 +7,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/vec"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/vec"
 )
 
 // Path is a vector shape, in DIPs, for Painter.FillPath and StrokePath:

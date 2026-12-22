@@ -2,10 +2,7 @@ package app
 
 import (
 	"bytes"
-	"cmp"
 	"image"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -75,34 +72,6 @@ func nIcon(icon *ui.SVG) *nui.SVG {
 // nIcons are the icons nIcon made.
 var nIcons sync.Map
 
-// nFamilies is a font for the new engine, families before the rest first: a
-// language's own font goes before the one of all, as far as its letters go.
-// Japanese's own, which has the characters too, is left out.
-func nFamilies(families ...string) string {
-	var list []string
-	for _, f := range families {
-		if f != "" && !slices.Contains(list, f) {
-			list = append(list, f)
-		}
-	}
-	return strings.Join(list, ", ")
-}
-
-// nFontFamily is the app's font for the new engine.
-func (a *app) nFontFamily() string {
-	st := &a.settings
-	return nFamilies(ownFamily(st.FontLatin), familyOf(st.Font))
-}
-
-// nLyricFamily is lyricFamily for the new engine.
-func (a *app) nLyricFamily() string {
-	st := &a.settings
-	if st.LyricFont != "" {
-		return nFamilies(ownFamily(st.LyricFontLatin), familyOf(st.LyricFont))
-	}
-	return nFamilies(cmp.Or(ownFamily(st.LyricFontLatin), ownFamily(st.FontLatin)), familyOf(st.Font))
-}
-
 // nFloatTheme gives a floating window the app's font, dark or light, on
 // nothing, and has it move as the settings say.
 func (a *app) nFloatTheme(l *live, dark bool) {
@@ -110,7 +79,7 @@ func (a *app) nFloatTheme(l *live, dark bool) {
 	c.Root().Style(s.Background(s.Transparent))
 	// The tips are dark on these windows, light or dark.
 	c.SetTooltipStyle(s.Of(s.Background(nc(ui.LightTheme().Text)), s.TextColor(nWhite(1))))
-	nui.Watch(from(l, a.nFontFamily), func(family, _ string) {
+	nui.Watch(from(l, a.fontFamily), func(family, _ string) {
 		t := nui.LightTheme()
 		if dark {
 			t = nui.DarkTheme()

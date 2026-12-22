@@ -5,8 +5,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/legacy/internal/raster"
-	"github.com/egoist/mygo/legacy/internal/scene"
+	"github.com/egoist/mygo/internal/raster"
+	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/legacy/ui"
 )
 

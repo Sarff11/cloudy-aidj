@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/surface"
-	"github.com/egoist/mygo/legacy/internal/scene"
 )
 
 // testWebView stands for a *mygo.WebView in the tests of ui.

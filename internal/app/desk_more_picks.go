@@ -275,7 +275,7 @@ func (a *app) deskFontSelect(l *live) {
 		if st.DeskFont != "" {
 			return familyOf(st.DeskFont)
 		}
-		return a.nLyricFamily()
+		return a.lyricFamily()
 	}))
 	turn := nui.AnimateTo(func() float32 {
 		if open() {
@@ -318,7 +318,7 @@ func (a *app) deskFontItems(query string) []deskFontItem {
 	finds := func(label string) bool { return strings.Contains(strings.ToLower(label), query) }
 	var offered, system []deskFontItem
 	if finds("跟随歌词字体") {
-		offered = append(offered, deskFontItem{label: "跟随歌词字体", family: a.nLyricFamily()})
+		offered = append(offered, deskFontItem{label: "跟随歌词字体", family: a.lyricFamily()})
 	}
 	for _, f := range a.fontChoices() {
 		if !finds(f.label) {

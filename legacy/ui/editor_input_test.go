@@ -9,7 +9,7 @@ import (
 	"weak"
 
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/text"
 )
 
 func inputTester(value *string, multiline bool) *Tester {

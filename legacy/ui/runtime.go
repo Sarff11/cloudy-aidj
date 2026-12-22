@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/transfer"
 )
 

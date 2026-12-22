@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/scene"
+	"github.com/egoist/mygo/internal/scene"
 )
 
 func selectableAt(t *testing.T, tt *Tester, text string, at int) (float32, float32) {

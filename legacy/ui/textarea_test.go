@@ -12,7 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/text"
 )
 
 // checkBuffer compares b with the runes it should hold.

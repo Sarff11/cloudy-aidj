@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/internal/gpu/metal"
-	"github.com/egoist/mygo/legacy/internal/scene"
+	"github.com/egoist/mygo/internal/gpu/metal"
+	"github.com/egoist/mygo/internal/scene"
 )
 
 // BenchmarkStressFrameGPU runs the frames of the stress scenes, each

@@ -12,7 +12,7 @@ type idleGPU struct {
 	idles int
 }
 
-func (g *idleGPU) Idle() { g.idles++ }
+func (g *idleGPU) TrimIdle() { g.idles++ }
 
 // Idle windows used to retain GPU cover caches until another frame arrived.
 func TestIdleReclaimsGPUImages(t *testing.T) {

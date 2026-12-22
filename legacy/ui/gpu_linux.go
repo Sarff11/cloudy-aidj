@@ -1,27 +1,25 @@
-//go:build linux && (amd64 || arm64)
+//go:build linux && !android && (amd64 || arm64 || loong64)
 
 package ui
 
 import (
 	"errors"
 
+	"github.com/egoist/mygo/internal/gpu/vulkan"
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/gpu/gl"
 )
 
-// newGPURenderer returns an OpenGL renderer whose frames GTK composites
-// from the GPU's memory (gl.Window). Surfaces draw in memory where OpenGL
-// does not run on a GPU, or shares nothing with GTK.
+// newGPURenderer returns a Vulkan renderer for a surface showing frames
+// as DMA-BUFs (GTK 4's), which draws them into memory the surface shows
+// where GTK takes none of the device's. Surfaces draw on the CPU where
+// they show no DMA-BUF, or Vulkan has no device on a GPU.
 func newGPURenderer(n platform.SurfaceNative) (gpuRenderer, error) {
 	if n.DMABUF == nil {
 		return nil, nil
 	}
-	w, err := gl.NewWindow(n.Widget, n.DMABUF)
-	if errors.Is(err, gl.ErrNoGPU) {
+	r, err := vulkan.New(n.DMABUF)
+	if errors.Is(err, vulkan.ErrNoGPU) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return w, nil
+	return r, err
 }

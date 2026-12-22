@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/text"
 	transfer "github.com/egoist/mygo/transfer"
 )
 

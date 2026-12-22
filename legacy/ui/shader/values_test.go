@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/legacy/internal/gpu"
-	"github.com/egoist/mygo/legacy/internal/shader"
+	"github.com/egoist/mygo/internal/gpu"
+	"github.com/egoist/mygo/internal/shader"
 	"github.com/egoist/mygo/legacy/ui"
 )
 

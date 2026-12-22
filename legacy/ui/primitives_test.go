@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/vec"
+	"github.com/egoist/mygo/internal/vec"
 )
 
 // These tests cover what widgets of your own are made of: the states and

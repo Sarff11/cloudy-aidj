@@ -4,7 +4,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/egoist/mygo/legacy/internal/rope"
+	"github.com/egoist/mygo/internal/rope"
 )
 
 // TextBuffer stores editable UTF-8 text in an indexed, persistent tree.

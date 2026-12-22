@@ -3,8 +3,8 @@ package ui
 import (
 	"math"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/text"
 )
 
 // Font is a font for text a Painter draws itself (Shape): a family list
@@ -120,7 +120,7 @@ func (p *Painter) Glyphs(glyphs []Glyph, x, y float32, c Color) {
 		} else if g.flat {
 			shade = text.Flat
 		}
-		gi := sys.Glyph(g.font, g.id, s, pen, shade, p.opaque)
+		gi := sys.Glyph(g.font, g.id, s, pen, shade, p.opaque, true)
 		if !gi.OK {
 			continue
 		}
@@ -169,7 +169,7 @@ func (p *Painter) TextLine(l *text.Layout, x, y float32, color func(cluster int)
 		}
 		c := color(g.Cluster)
 		shade := text.ShadeOf(c.R, c.G, c.B)
-		gi := sys.Glyph(g.Font, g.ID, s, pen, shade, p.opaque)
+		gi := sys.Glyph(g.Font, g.ID, s, pen, shade, p.opaque, true)
 		if !gi.OK {
 			continue
 		}

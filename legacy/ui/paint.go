@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/text"
 )
 
 // Painter draws an element's own content in Element.Draw and DrawOver
@@ -61,6 +61,7 @@ func (rt *engine) paint(root *node, w, h, scale float32) {
 	// window's vibrancy.
 	pw, ph := rt.pixels(w, h, scale)
 	s.Reset(pw, ph, scene.Color{})
+	s.Background = scene.Color{}
 	s.Scale, s.Zoom = scale, rt.zoomFactor()
 	s.MaskAtlas, s.ColorAtlas = rt.text.MaskAtlas, rt.text.ColorAtlas
 	s.Text = rt.text.TextParams()
@@ -69,6 +70,8 @@ func (rt *engine) paint(root *node, w, h, scale float32) {
 	// painting allocates none.
 	under := rt.under[:0]
 	if opaque {
+		// What the window shows where no frame of its size does yet.
+		s.Background = root.bg.scene()
 		// Under all the window paints, as what it drags.
 		under = append(under, opaqueBox{r: Rect{0, 0, w, h}})
 	}
@@ -843,7 +846,7 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 					glyphShade = text.ShadeOf(glyphColor.R, glyphColor.G, glyphColor.B)
 				}
 			}
-			gi := sys.Glyph(g.Font, g.ID, s, pen, glyphShade, p.opaque && !moves)
+			gi := sys.Glyph(g.Font, g.ID, s, pen, glyphShade, p.opaque && !moves, true)
 			if !gi.OK {
 				continue
 			}
@@ -908,7 +911,7 @@ func (r *glyphRun) flush(p *Painter, baseline float32) {
 	case n == 1:
 		p.s.Glyphs = append(p.s.Glyphs, r.glyphs[0])
 	case n > 1:
-		gi := p.rt.text.GlyphRun(r.font, r.ids, r.pens, p.scale, r.shade, p.opaque)
+		gi := p.rt.text.GlyphRun(r.font, r.ids, r.pens, p.scale, r.shade, p.opaque, true)
 		if !gi.OK {
 			p.s.Glyphs = append(p.s.Glyphs, r.glyphs...)
 			break
@@ -962,7 +965,7 @@ func (p *Painter) decorationRun(l *text.Layout, li, i, j int, x, y float32, d de
 		if k == text.Underline && !d.underline || k == text.Strikethrough && !d.strike {
 			continue
 		}
-		for _, st := range p.rt.text.Decorate(l, li, i, j, x, y, p.scale, k, d.thick) {
+		for _, st := range p.rt.text.Decorate(l, li, i, j, x, y, p.scale, k, text.LineStyle{Thick: d.thick}) {
 			if st.X1 <= st.X0 || st.Bottom <= st.Top {
 				continue
 			}

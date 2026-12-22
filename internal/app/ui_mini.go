@@ -611,7 +611,7 @@ func (a *app) nLyricLines(l *live, main, next func() string, size func() float32
 		}
 		return s.Of(s.FontSize(size), s.SingleLine(true))
 	}
-	return nui.Column().Style(s.Gap(gap), s.MinWidth(0), s.Font(from(l, a.nLyricFamily))).Children(func() {
+	return nui.Column().Style(s.Gap(gap), s.MinWidth(0), s.Font(from(l, a.lyricFamily))).Children(func() {
 		nui.DynamicOn(main, func(text string) {
 			nui.Text(text).Style(lay(size, 2), s.FontWeight(700), s.TextColor(nWhite(0.95)),
 				nui.Animate(&nui.Transition{Opacity: true, Pose: true, Animation: nPop}),

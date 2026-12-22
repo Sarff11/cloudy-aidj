@@ -2,12 +2,14 @@ package app
 
 import (
 	"cmp"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
@@ -116,8 +118,8 @@ const (
 	langJapanese
 )
 
-// The families DefineFontFamily defines when another language than
-// Chinese has a font of its own.
+// The families scriptFamily defines when another language than Chinese has
+// a font of its own, a number after the name once the fonts changed.
 const (
 	uiScriptFamily    = "Cloudy UI Font"
 	lyricScriptFamily = "Cloudy Lyric Font"
@@ -183,8 +185,22 @@ func ownFamily(id string) string {
 	return familyOf(id)
 }
 
-// scriptFamily returns Base, when no language has a font apart, or else
-// name, defined to draw each script in its font.
+// scriptFamilies are the names scriptFamily gave, by the fonts they draw
+// with. Fonts chosen anew take another name, for the windows that lay text
+// out again only as its family changes; few are ever chosen.
+var scriptFamilies = struct {
+	sync.Mutex
+	names map[scriptFonts]string
+	count map[string]int
+}{names: map[scriptFonts]string{}, count: map[string]int{}}
+
+type scriptFonts struct {
+	name string
+	ui.ScriptFonts
+}
+
+// scriptFamily returns Base, when no language has a font apart, or else a
+// family named name that draws each script in its font.
 func scriptFamily(name string, f ui.ScriptFonts) string {
 	if f.Latin == f.Base {
 		f.Latin = ""
@@ -195,8 +211,21 @@ func scriptFamily(name string, f ui.ScriptFonts) string {
 	if f.Latin == "" && f.Kana == "" {
 		return f.Base
 	}
-	ui.DefineFontFamily(name, f)
-	return name
+	d := &scriptFamilies
+	d.Lock()
+	defer d.Unlock()
+	key := scriptFonts{name, f}
+	family, ok := d.names[key]
+	if !ok {
+		family = name
+		if n := d.count[name]; n > 0 {
+			family = fmt.Sprintf("%s %d", name, n+1)
+		}
+		d.count[name]++
+		d.names[key] = family
+		ui.DefineFontFamily(family, f)
+	}
+	return family
 }
 
 // lyricFace gives e, lyrics or what holds them, the lyrics' font, where

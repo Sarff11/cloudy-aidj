@@ -50,10 +50,10 @@ import (
 	"regexp"
 	"sync"
 
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/shader"
-	"github.com/egoist/mygo/legacy/internal/shaderir"
-	"github.com/egoist/mygo/legacy/internal/shaderir/interp"
+	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/internal/shader"
+	"github.com/egoist/mygo/internal/shaderir"
+	"github.com/egoist/mygo/internal/shaderir/interp"
 	"github.com/egoist/mygo/legacy/ui"
 )
 
@@ -95,23 +95,25 @@ type uniform struct {
 }
 
 // The bridge's uniforms, which Draw sets: the images' sizes, the
-// rectangle's size, the pixels a DIP and where an effect's box lies in
-// its content, the first words.
+// rectangle's size, the pixels a DIP, where an effect's box lies in its
+// content, its backdrop, and the instance drawn, which the framework's
+// ui/shader draws many of and this package none, the first words.
 var bridge = []string{shader.ImageSizesUniform, shader.RectSizeUniform, shader.ScaleUniform, shader.LayerInsetUniform,
-	shader.BackdropRow0Uniform, shader.BackdropRow1Uniform, shader.BackdropAreaUniform}
+	shader.BackdropRow0Uniform, shader.BackdropRow1Uniform, shader.BackdropAreaUniform, shader.InstanceUniform}
 
 // The words of the bridge's uniforms, which Compile checks.
 const (
-	scaleWord   = 2*shader.MaxImages + 2
-	insetWord   = scaleWord + 1
-	row0Word    = insetWord + 2
-	row1Word    = row0Word + 3
-	areaWord    = row1Word + 3
-	bridgeWords = areaWord + 4
+	scaleWord    = 2*shader.MaxImages + 2
+	insetWord    = scaleWord + 1
+	row0Word     = insetWord + 2
+	row1Word     = row0Word + 3
+	areaWord     = row1Word + 3
+	instanceWord = areaWord + 4
+	bridgeWords  = instanceWord + 4*(shader.MaxInstanceData/4+1)
 )
 
 // bridgeWordsAt are where the bridge's uniforms start, in its order.
-var bridgeWordsAt = []int{0, scaleWord - 2, scaleWord, insetWord, row0Word, row1Word, areaWord}
+var bridgeWordsAt = []int{0, scaleWord - 2, scaleWord, insetWord, row0Word, row1Word, areaWord, instanceWord}
 
 // readsBackdrop finds a shader reading its backdrop.
 var readsBackdrop = regexp.MustCompile(`\bbackdrop(At|Sample)\b`)

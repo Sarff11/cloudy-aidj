@@ -8,10 +8,10 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/internal/raster"
+	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/surface"
-	"github.com/egoist/mygo/legacy/internal/raster"
-	"github.com/egoist/mygo/legacy/internal/scene"
-	"github.com/egoist/mygo/legacy/internal/text"
+	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/transfer"
 )
 
@@ -549,8 +549,8 @@ func (h *windowHost) idle() {
 		return
 	}
 	h.soft.Release()
-	if g, ok := h.gpu.(interface{ Idle() }); ok {
-		g.Idle()
+	if g, ok := h.gpu.(interface{ TrimIdle() }); ok {
+		g.TrimIdle()
 	}
 	if s, ok := h.conn.Surface.(platform.IdleSurface); ok {
 		s.Idle()
@@ -585,19 +585,22 @@ func (h *windowHost) screenWide() bool {
 // that fails too, frames are drawn in memory until a later try.
 func (h *windowHost) render(s *scene.Scene) bool {
 	for try := 0; h.gpu != nil; try++ {
-		err := h.gpu.Render(s)
+		g := h.gpu
+		err := g.Render(s)
 		if err == nil {
 			return true
 		}
 		log.Printf("mygo: drawing without the GPU: %v", err)
-		h.gpu.Release()
+		g.Release()
 		h.gpu = nil
-		if try > 0 {
-			h.retryLater()
-			return false
-		}
 		if time.Since(h.gpuSince) > time.Minute {
 			h.backoff = 0 // it worked for a while: the waits start over
+		}
+		if t, ok := g.(interface{ TimedOut() bool }); ok && t.TimedOut() || try > 0 {
+			// The driver is wedged: a frame submitted now would wait the
+			// same timeout through.
+			h.retryLater()
+			return false
 		}
 		h.makeGPU()
 	}

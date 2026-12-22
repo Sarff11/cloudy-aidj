@@ -4,9 +4,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/egoist/mygo/legacy/internal/gpu"
-	"github.com/egoist/mygo/legacy/internal/gpu/d3d11"
-	"github.com/egoist/mygo/legacy/internal/gpu/gputest"
+	"github.com/egoist/mygo/internal/gpu"
+	"github.com/egoist/mygo/internal/gpu/d3d11"
+	"github.com/egoist/mygo/internal/gpu/gputest"
 )
 
 // TestDirect3D checks that Direct3D 11 draws the glass as the CPU does.
@@ -30,9 +30,9 @@ func TestDirect3D(t *testing.T) {
 // glass.hlsl and blur.hlsl and the renderer's head and tail as they are.
 func TestBytecode(t *testing.T) {
 	if gpu.SourceSum(d3d11.EffectSource(hlslSource)) != hlslSum {
-		t.Error("glass.hlsl or the Direct3D renderer's effect.hlsl changed since shaders_windows.go was generated: run go generate ./plugins/glass on Windows")
+		t.Error("glass.hlsl or the Direct3D renderer's effect.hlsl changed since shaders_windows.go was generated: copy it from the framework's plugins/glass")
 	}
 	if gpu.SourceSum(d3d11.EffectSource(blurHLSLSource)) != blurHLSLSum {
-		t.Error("blur.hlsl or the Direct3D renderer's effect.hlsl changed since shaders_windows.go was generated: run go generate ./plugins/glass on Windows")
+		t.Error("blur.hlsl or the Direct3D renderer's effect.hlsl changed since shaders_windows.go was generated: copy it from the framework's plugins/glass")
 	}
 }

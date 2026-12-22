@@ -15,9 +15,9 @@ import (
 // nDeskFamily is deskFamily for the new engine.
 func (a *app) nDeskFamily() string {
 	if a.settings.DeskFont != "" {
-		return nFamilies(familyOf(a.settings.DeskFont))
+		return familyOf(a.settings.DeskFont)
 	}
-	return a.nLyricFamily()
+	return a.lyricFamily()
 }
 
 // shownCover is the address of the cover of what plays, "" for none.

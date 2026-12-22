@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/egoist/mygo/legacy/internal/shaderir"
+	"github.com/egoist/mygo/internal/shaderir"
 	"github.com/egoist/mygo/legacy/ui"
 )
 

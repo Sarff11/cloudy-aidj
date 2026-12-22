@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/internal/platform"
-	"github.com/egoist/mygo/legacy/internal/raster"
+	"github.com/egoist/mygo/internal/raster"
 	"github.com/egoist/mygo/transfer"
 )
 

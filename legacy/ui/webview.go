@@ -5,8 +5,8 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/surface"
-	"github.com/egoist/mygo/legacy/internal/scene"
 )
 
 // NativeWebView is a web view a window made for its content to show,

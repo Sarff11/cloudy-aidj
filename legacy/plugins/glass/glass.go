@@ -12,8 +12,6 @@
 // without the glass, evenly or fading along a gradient.
 package glass
 
-//go:generate go run ./internal/gen
-
 import (
 	"fmt"
 	"math"
