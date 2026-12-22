@@ -41,13 +41,12 @@ type moreState struct {
 	// intro is the dialog of an introduction; introCache, the artists'.
 	intro      introView
 	introCache map[music.Ref]artistIntro
-	// The mini window's resize under way, when its wheel last turned the
-	// volume, and where its cover was laid out, for the morph to go to.
+	// The mini window's resize under way, and where its cover was laid
+	// out, for the morph to go to.
 	miniResize     miniResize
-	miniVolumeAt   time.Time
 	miniCoverAt    ui.Rect
-	miniCoverRound float32   // its corners
-	miniHoverAt    time.Time // when the pointer was last over the square
+	miniCoverRound float32 // its corners
+	miniLocking    bool    // its lock was just pressed, for the shackle to move
 	// miniMore is the mini window's panel, beside it (mini_more.go).
 	miniMore miniMore
 	// wiki is the 百科 of the song playing, for Now Playing.

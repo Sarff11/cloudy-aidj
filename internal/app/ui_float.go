@@ -9,6 +9,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 )
@@ -66,14 +68,14 @@ func (a *app) miniSpot(x, y int) (int, int) {
 // flyout: on Windows only those show what is behind what native UI leaves
 // clear, and they never take the keyboard from the app in use. Closing it
 // goes as off says; destruction waits until its current frame has ended.
-func (a *app) floatWindow(title string, x, y, w, h int, view func(*ui.Context), off func()) *mygo.Window {
+func (a *app) floatWindow(title string, x, y, w, h int, view mygo.Content, off func()) *mygo.Window {
 	var win *mygo.Window
 	if a.tray != nil {
-		win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: ui.View(view)})
+		win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: view})
 	} else {
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Title: mygo.App.Name() + title, Panel: true, Hidden: true, Frameless: true, Transparent: true,
-			DisableShadow: true, DisableResize: true, X: x, Y: y, Width: w, Height: h, Content: ui.View(view),
+			DisableShadow: true, DisableResize: true, X: x, Y: y, Width: w, Height: h, Content: view,
 		})
 	}
 	win.OnClose(func(e *mygo.CloseEvent) {
@@ -104,7 +106,7 @@ func (a *app) applyDeskLyrics() {
 		a.desk.vertical = s.DeskVertical
 		// What the window lays out, the characters fly to: none yet.
 		a.deskStood, a.deskLineAt, a.desk.bodyAt = nil, ui.Rect{}, ui.Rect{}
-		a.deskWin = a.floatWindow(" 桌面歌词", x, y, w, h, a.deskView, func() {
+		a.deskWin = a.floatWindow(" 桌面歌词", x, y, w, h, ui.View(a.deskView), func() {
 			s.DeskLyrics = false
 			a.applyDeskLyrics()
 		})
@@ -1252,7 +1254,7 @@ func (a *app) startMorph(x, y int, toMini bool) bool {
 		m.corner[0], m.corner[1] = m.corner[1], m.corner[0]
 		m.round[0], m.round[1] = m.round[1], m.round[0]
 	}
-	m.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: ui.View(a.morphView)})
+	m.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: nui.View(a.morphView)})
 	// Placed before it shows: shown first, it shows a frame where a new
 	// window goes before it moves.
 	m.win.SetPosition(left, top)
@@ -1264,23 +1266,50 @@ func (a *app) startMorph(x, y int, toMini bool) bool {
 
 // morphView draws the player on its way, and fades the main window as it
 // goes from it or comes back to it.
-func (a *app) morphView(c *ui.Context) {
-	a.floatTheme(c)
+func (a *app) morphView() {
+	a.nFloatTheme(newLive(), true)
 	m := &a.morph
-	if m.win == nil {
-		return
-	}
-	now := c.Now()
-	if m.at.IsZero() {
-		m.at = now
-	}
-	t := clamp01(float32(now.Sub(m.at)) / float32(morphTime))
+	t := float32(0)
+	box := nui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(drawn(func(p painter, _ ui.Rect) { a.drawMorph(p, m, t) }))
+	nui.OnFrame(func(f nui.Frame) bool {
+		if m.win == nil {
+			return false
+		}
+		if m.at.IsZero() {
+			m.at = f.Now
+		}
+		t = clamp01(float32(f.Now.Sub(m.at)) / float32(morphTime))
+		a.morphWindows(m, t)
+		box.Repaint()
+		if t < 1 {
+			return true
+		}
+		if m.ending++; m.ending < 3 {
+			return true
+		}
+		win, toMini := m.win, m.toMini
+		m.win = nil
+		// Not from within its own frame.
+		a.post(func() {
+			win.Hide()
+			win.Destroy()
+			if toMini {
+				a.hideMain()
+			} else {
+				a.dropFloat(&a.miniWin)
+			}
+			a.win.SetOpacity(1)
+		})
+		return false
+	})
+}
+
+// morphWindows fades the windows the player goes between, t of its way.
+func (a *app) morphWindows(m *floatMorph, t float32) {
 	// The window comes in over the capsule as that arrives, or goes off it
 	// before that leaves: what is on it doesn't pop in, or out.
 	const handOver = 0.62
-	var move float32
 	if m.toMini {
-		move = t
 		a.win.SetOpacity(float64(1 - easeRange(t, 0, 0.75)))
 		// The window is made at the start, but shown only as the capsule
 		// arrives, as before: made as it should show, its making is a
@@ -1297,19 +1326,26 @@ func (a *app) morphView(c *ui.Context) {
 			}
 			a.miniWin.SetOpacity(float64(easeRange(t, handOver, 1)))
 		}
-	} else {
-		move = clamp01((t - 0.14) / 0.86)
-		// The window is all there before the capsule lands, for the bar's
-		// glass to be there to melt into.
-		a.win.SetOpacity(float64(easeRange(t, 0.2, 0.72)))
-		if !m.handed {
-			a.miniWin.SetOpacity(float64(1 - easeRange(t, 0, 0.2)))
-			if t >= 0.2 {
-				m.handed = true
-				a.miniWin.Hide()
-				a.miniWin.SetOpacity(1)
-			}
+		return
+	}
+	// The window is all there before the capsule lands, for the bar's
+	// glass to be there to melt into.
+	a.win.SetOpacity(float64(easeRange(t, 0.2, 0.72)))
+	if !m.handed {
+		a.miniWin.SetOpacity(float64(1 - easeRange(t, 0, 0.2)))
+		if t >= 0.2 {
+			m.handed = true
+			a.miniWin.Hide()
+			a.miniWin.SetOpacity(1)
 		}
+	}
+}
+
+// drawMorph draws the player t of its way.
+func (a *app) drawMorph(p painter, m *floatMorph, t float32) {
+	move := t
+	if !m.toMini {
+		move = clamp01((t - 0.14) / 0.86)
 	}
 	k := 1 - (1-move)*(1-move)*(1-move)
 	box, disc := lerpRect(m.box[0], m.box[1], k), lerpRect(m.disc[0], m.disc[1], k)
@@ -1334,59 +1370,43 @@ func (a *app) morphView(c *ui.Context) {
 		cover = 1 - easeRange(move, 0.8, 1)
 	}
 	corner := lerp(m.corner[0], m.corner[1], k)
-	capsule := ui.Box(c.Key("capsule")).Absolute().Left(box.X).Top(box.Y).Size(box.W, box.H).Radius(corner).
-		Background(a.miniSurface().Alpha(fill)).Border(1, white.Alpha((0.14+0.12*(1-fill))*edge)).
-		Shadow(0, 12, 30, -10, ui.RGBA(0, 0, 0, 0.45*fill))
+	p.Shadow(box, corner, 0, 12, 30, -10, ui.RGBA(0, 0, 0, 0.45*fill))
+	p.Fill(box, a.miniSurface().Alpha(fill), corner)
+	p.Stroke(box, white.Alpha((0.14+0.12*(1-fill))*edge), corner, 1)
 	tr := a.pl.Current()
-	discs := m.round[0] >= m.disc[0].W/2-0.5 && m.round[1] >= m.disc[1].W/2-0.5
-	switch {
-	case tr == nil || cover <= 0:
-	case discs && a.spins():
-		a.barDisc(c, tr, disc.W, discSmooth).Absolute().Left(disc.X).Top(disc.Y).Opacity(cover)
-	default:
-		// Its corners go from the one end's to the other's, rather than a
-		// disc that turns square as the mini window takes over; inside the
-		// capsule, which clips it to its own.
-		r := lerp(m.round[0], m.round[1], k)
+	if tr == nil || cover <= 0 {
+		return
+	}
+	if discs := m.round[0] >= m.disc[0].W/2-0.5 && m.round[1] >= m.disc[1].W/2-0.5; discs && a.spins() {
+		a.drawDisc(p, disc, a.art.get(sizedImage(tr.Album.ImageURL, 120), false), cover, discSmooth)
+		return
+	}
+	// Its corners go from the one end's to the other's, rather than a
+	// disc that turns square as the mini window takes over; inside the
+	// capsule, which clips it to its own.
+	r, art := lerp(m.round[0], m.round[1], k), a.art.get(sizedImage(tr.Album.ImageURL, m.artPx), false)
+	if bitmap(art) == nil {
+		art = a.art.get(sizedImage(tr.Album.ImageURL, 120), false) // the bar's, until that has loaded
+	}
+	draw := func() {
 		if m.square {
-			capsule.Clip()
+			p.Clip(disc, r, func() { drawArt(p, art, disc, cover) })
+			// The square's shade, coming as the cover grows into it.
+			near := easeRange(k, 0.45, 1)
+			if !m.toMini {
+				near = 1 - easeRange(k, 0, 0.55)
+			}
+			drawSquareShade(p, disc, 0, near)
+			return
 		}
-		capsule.Children(func() {
-			ui.Box(c.Key("morph-cover")).Absolute().Left(disc.X-box.X).Top(disc.Y-box.Y).Size(disc.W, disc.H).Radius(r).Opacity(cover).
-				Shadow(0, 6, 18, -6, ui.RGBA(0, 0, 0, 0.4*cover*(1-b2f(m.square)))).Children(func() {
-				a.coverFill(c, tr.Album.ImageURL, m.artPx, r)
-				if m.square {
-					// The square's shade, coming as the cover grows into it.
-					near := easeRange(k, 0.45, 1)
-					if !m.toMini {
-						near = 1 - easeRange(k, 0, 0.55)
-					}
-					ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Opacity(near).PassThrough().
-						Draw(func(p *ui.Painter, rr ui.Rect) { drawSquareShade(p, rr, 0) })
-				}
-			})
-		})
+		p.Shadow(disc, r, 0, 6, 18, -6, ui.RGBA(0, 0, 0, 0.4*cover))
+		p.Clip(disc, r, func() { drawArt(p, art, disc, cover) })
 	}
-	c.AnimationFrame()
-	if t < 1 {
+	if m.square {
+		p.Clip(box, corner, draw)
 		return
 	}
-	if m.ending++; m.ending < 3 {
-		return
-	}
-	win, toMini := m.win, m.toMini
-	m.win = nil
-	// Not from within its own frame.
-	a.post(func() {
-		win.Hide()
-		win.Destroy()
-		if toMini {
-			a.hideMain()
-		} else {
-			a.dropFloat(&a.miniWin)
-		}
-		a.win.SetOpacity(1)
-	})
+	draw()
 }
 
 // placeMini shows the mini window where it goes.
@@ -1415,7 +1435,7 @@ func (a *app) makeMini() {
 	if a.miniWin == nil {
 		x, y := a.miniSpot(s.MiniX, s.MiniY)
 		w, h := a.miniSize()
-		a.miniWin = a.floatWindow(" 迷你窗口", x, y, w, h, a.miniView, a.closeMini)
+		a.miniWin = a.floatWindow(" 迷你窗口", x, y, w, h, nui.View(a.miniView), a.closeMini)
 		// Kept on the desktop, it goes back under the others once used.
 		a.miniWin.OnFocus(func() { a.post(a.sinkMini) })
 		a.miniWin.OnBlur(func() { a.post(a.sinkMini) })

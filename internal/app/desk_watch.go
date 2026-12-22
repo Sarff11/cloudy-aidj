@@ -188,7 +188,7 @@ func (a *app) showDeskUnlock(on bool) {
 		y = b.Y + int(t.Y) + 15 - deskUnlockSize/2 // by the first of them
 	}
 	if u == nil {
-		u = a.floatWindow(" 解锁桌面歌词", x, y, deskUnlockSize, deskUnlockSize, a.deskUnlockView, func() {
+		u = a.floatWindow(" 解锁桌面歌词", x, y, deskUnlockSize, deskUnlockSize, ui.View(a.deskUnlockView), func() {
 			a.showDeskUnlock(false)
 		})
 		showAtOnce(u.NativeHandle())

@@ -137,7 +137,7 @@ func (a *app) closeMiniMore() {
 	m.shut = time.Now()
 	a.dropFloat(&m.win)
 	if a.miniWin != nil {
-		a.miniWin.Invalidate()
+		a.mini.changed()
 	}
 }
 
@@ -146,7 +146,7 @@ func (a *app) miniMoreSet() {
 	a.settings.save()
 	a.applyMiniLayer()
 	if a.miniWin != nil {
-		a.miniWin.Invalidate()
+		a.mini.changed()
 	}
 	a.more.miniMore.live.changed()
 }

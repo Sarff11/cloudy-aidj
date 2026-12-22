@@ -108,6 +108,8 @@ func (a *app) nLyricFamily() string {
 func (a *app) nFloatTheme(l *live, dark bool) {
 	c := nui.Current()
 	c.Root().Style(s.Background(s.Transparent))
+	// The tips are dark on these windows, light or dark.
+	c.SetTooltipStyle(s.Of(s.Background(nc(ui.LightTheme().Text)), s.TextColor(nWhite(1))))
 	nui.Watch(from(l, a.nFontFamily), func(family, _ string) {
 		t := nui.LightTheme()
 		if dark {
@@ -280,39 +282,60 @@ func nSwitch(l *live, on func() bool, lamp func() ui.Color) {
 // nCover shows the artwork at url, of px pixels, or while it loads a
 // placeholder of the same size, a note in the color ink on bg.
 func (a *app) nCover(l *live, url string, px int, size, radius float32, bg, ink s.Color) nui.Element {
-	sized := sizedImage(url, px)
-	pic := nui.NewMemo(from(l, func() *nui.Bitmap { return a.art.get(sized, false).picture() }))
-	in := nui.NewAnimated(0, nArtFade)
 	return nui.Box().Style(
 		s.Width(size), s.Height(size), s.Radius(radius), s.Shrink(0), s.Overflow(s.Clip), s.Background(bg),
 	).Children(func() {
 		nui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			nui.Icon(nIcon(iconNote)).Style(s.Width(size*0.3), s.Height(size*0.3), s.TextColor(ink))
 		})
-		nui.Show(func() bool { return pic.Get() != nil }, func() {
-			// Here as the row shows, it shows at once; else it fades in.
-			nui.Image(func() nui.ImageSource { return pic.Get() }).Fit(nui.Cover).
-				Style(s.Position(s.Absolute), s.Insets(0), s.Radius(radius), nui.LiveOpacity(in))
-		})
-		had := false
-		nui.Watch(func() bool { return pic.Get() != nil }, func(is, _ bool) {
-			switch {
-			case is && !had:
-				in.Jump(1)
-			case is:
-				in.Set(1)
-			default:
-				in.Jump(0)
-			}
-			had = true
-		})
+		a.nCoverFill(l, just(url), just(px), just(radius))
 	})
+}
+
+// nCoverFill fills its parent with the artwork at url, of px pixels, its
+// corners rounded by radius. Asked at another size, it stays as it is until
+// that has loaded.
+func (a *app) nCoverFill(l *live, url func() string, px func() int, radius func() float32) {
+	var held *nui.Bitmap
+	var of string
+	pic := nui.NewMemo(from(l, func() *nui.Bitmap {
+		u := url()
+		if b := a.art.get(sizedImage(u, px()), false).picture(); b != nil {
+			held, of = b, u
+		} else if u != of {
+			held, of = nil, u
+		}
+		return held
+	}))
+	in := nArtIn(func() bool { return pic.Get() != nil })
+	nui.Show(func() bool { return pic.Get() != nil }, func() {
+		nui.Image(func() nui.ImageSource { return pic.Get() }).Fit(nui.Cover).PassThrough(true).
+			Style(s.Position(s.Absolute), s.Insets(0), s.Radius(radius), nui.LiveOpacity(in))
+	})
+}
+
+// nArtIn is how far in an artwork is, there or not as it says: there as
+// what holds it shows, all at once; else it fades in.
+func nArtIn(there func() bool) *nui.Animated {
+	in, had := nui.NewAnimated(0, nArtFade), false
+	nui.Watch(there, func(is, _ bool) {
+		switch {
+		case is && !had:
+			in.Jump(1)
+		case is:
+			in.Set(1)
+		default:
+			in.Jump(0)
+		}
+		had = true
+	})
+	return in
 }
 
 // picture is the cover for the new engine, nil while it loads: decoded the
 // first time a window there shows it, from the data the cover keeps.
 func (art *artwork) picture() *nui.Bitmap {
-	if art == nil || art.data == nil {
+	if art == nil || art.pic == nil && art.data == nil {
 		return nil
 	}
 	if art.pic == nil {
@@ -338,7 +361,7 @@ func (a *app) nPlayingBars(l *live) {
 
 // nRoundButton is a borderless button size across in the color ink, which a
 // soft circle marks under the pointer and which gives as it is pressed.
-func (a *app) nRoundButton(size float32, ink func() ui.Color, label func() string, press func(), content func()) nui.Element {
+func (a *app) nRoundButton(size func() float32, ink func() ui.Color, label func() string, press func(), content func()) nui.Element {
 	return nui.ButtonBase().Label(label).OnClick(press).Style(
 		s.Width(size), s.Height(size), s.Radius(999), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center),
 		s.TextColor(func() s.Color { return nc(ink()) }), s.Background(s.RGBA(128, 128, 128, 0)), nui.Animate(nCard),
@@ -349,7 +372,7 @@ func (a *app) nRoundButton(size float32, ink func() ui.Color, label func() strin
 // nPlayPause is the icon of a button that plays and pauses, size across: as
 // it goes from one to the other, the icon going shrinks and fades as the one
 // coming grows in, with a little spring.
-func nPlayPause(playing func() bool, size float32) {
+func nPlayPause(playing func() bool, size func() float32) {
 	v := nui.AnimateTo(func() float32 {
 		if playing() {
 			return 1
@@ -369,3 +392,8 @@ func nPlayPause(playing func() bool, size float32) {
 		}
 	})
 }
+
+// noMenu is a context menu of nothing. An element where a right click opens
+// something of the app's has it by its OnMenuPress, which runs only over a
+// menu, anywhere on the element, its buttons too.
+func noMenu(*nui.Menu) {}

@@ -11,6 +11,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/cloudmark"
 )
@@ -40,6 +42,13 @@ func embeddedBitmap(b []byte) func() *ui.Bitmap {
 func markView(c *ui.Context, size float32, color ui.Color) ui.Element {
 	return ui.Box(c).Size(size, size).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.FillPath(markPath(cloudmark.Mark(), r.X+r.W/2, r.Y+r.H/2, r.W*.42), color)
+	})
+}
+
+// nMark is markView for the new engine.
+func nMark(size func() float32, color s.Color) nui.Element {
+	return nui.Box().Style(s.Width(size), s.Height(size)).Draw(func(p *nui.Painter, r nui.Rect) {
+		p.FillPath(nPath(markPath(cloudmark.Mark(), r.X+r.W/2, r.Y+r.H/2, r.W*.42)), color)
 	})
 }
 

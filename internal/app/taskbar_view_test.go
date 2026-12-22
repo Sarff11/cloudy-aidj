@@ -38,4 +38,18 @@ func TestTaskbarLyricsView(t *testing.T) {
 	if !tt.HasText("别回头") || tt.HasText("宝船") {
 		t.Errorf("after the next song it shows %q", tt.Texts())
 	}
+	// A right click opens the app's menu, on a button too.
+	opened := 0
+	tbRightClick = func(*app) { opened++ }
+	t.Cleanup(func() { tbRightClick = (*app).tbMenu })
+	for i, on := range []string{"别回头", "下一首"} {
+		at, ok := tt.Find(on)
+		if !ok {
+			t.Fatalf("no %s", on)
+		}
+		tt.RightClickAt(at.Center())
+		if opened != i+1 {
+			t.Errorf("a right click on %s did not open the menu", on)
+		}
+	}
 }

@@ -320,17 +320,18 @@ type app struct {
 	dialogsUp             int          // how many dialogs this frame built so far
 	dialogFlying          bool         // the dialog being built flies out of what opened it, dialogFlyK of the way
 	dialogFlyK            float32
-	playFlies             func(ui.Element)   // what hides the play button being built as it flies
-	pageDir               int                // the way the page last changed: 1 in, -1 back, 0 across
-	feedback              feedbackState      // the message being written, in the settings
-	roam                  *roamer            // what deals the songs of styles
-	deskWin, miniWin      *mygo.Window       // the windows that float, once opened
-	tb                    tbState            // the lyrics in the taskbar (taskbar_lyrics.go)
-	splashed              bool               // the record has come in, as the app started
-	splashAt              time.Time          // when it started to
-	appIconKey            string             // which icon the taskbar or Dock was given (syncAppIcon)
-	customIconAt          time.Time          // when the listener's own icon was last chosen, to read it again
-	miniScrub             scrubState         // the progress of the mini window
+	playFlies             func(ui.Element) // what hides the play button being built as it flies
+	pageDir               int              // the way the page last changed: 1 in, -1 back, 0 across
+	feedback              feedbackState    // the message being written, in the settings
+	roam                  *roamer          // what deals the songs of styles
+	deskWin, miniWin      *mygo.Window     // the windows that float, once opened
+	tb                    tbState          // the lyrics in the taskbar (taskbar_lyrics.go)
+	splashed              bool             // the record has come in, as the app started
+	splashAt              time.Time        // when it started to
+	appIconKey            string           // which icon the taskbar or Dock was given (syncAppIcon)
+	customIconAt          time.Time        // when the listener's own icon was last chosen, to read it again
+	miniScrub             scrubState       // the progress of the mini window
+	mini                  *live
 	morph                 floatMorph         // the player on its way to or from it
 	deskBtn               ui.Rect            // the player bar's button of the desktop lyrics, while it shows
 	deskFly               deskFlight         // the desktop lyrics on their way out of it or back
@@ -466,7 +467,7 @@ func (a *app) redraw() {
 		a.deskWin.Invalidate()
 	}
 	if a.miniWin != nil {
-		a.miniWin.Invalidate()
+		a.mini.changed()
 	}
 	if a.tb.win != nil {
 		a.tb.live.changed()

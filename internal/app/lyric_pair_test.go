@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/legacy/ui"
+	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -17,16 +18,27 @@ import (
 func TestLyricPairFollowsUnder(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	tr := fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000})
-	a.pl.Cue([]music.Track{tr})
+	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000})})
 	a.pl.SetLyrics([]lyrics.Line{
 		{At: 0, Text: "風が吹いた", Translation: "风吹过", Roman: "kaze ga fuita"},
 		{At: 5 * time.Second, Text: ""},
 		{At: 6 * time.Second, Text: "空を見た"},
 	})
-	views := map[string]func(c *ui.Context){
-		"analysis": func(c *ui.Context) { a.anLyrics(c, 1) },
-		"mini":     func(c *ui.Context) { a.miniLyric(c, &tr, 15, true) },
+	type shown interface {
+		HasText(string) bool
+		Texts() []string
+	}
+	views := map[string]func() shown{
+		"analysis": func() shown {
+			tt := ui.NewTester(func(c *ui.Context) { a.anLyrics(c, 1) }, 900, 200)
+			tt.Frame()
+			return tt
+		},
+		"mini": func() shown {
+			tt := nui.NewTester(a.miniView, 480, 220) // the card
+			tt.Advance(time.Second)
+			return tt
+		},
 	}
 	for i, want := range []string{"空を見た", "风吹过", "kaze ga fuita"} {
 		a.setLyricUnder(i)
@@ -35,8 +47,7 @@ func TestLyricPairFollowsUnder(t *testing.T) {
 			t.Errorf("%s: %q, %q, %d; want the line and %q", lyricUnderLabels[i], main, next, cur, want)
 		}
 		for name, view := range views {
-			tt := ui.NewTester(view, 900, 200)
-			tt.Frame()
+			tt := view()
 			if !tt.HasText("風が吹いた") || !tt.HasText(want) {
 				t.Errorf("%s, %s: shows %q, want the line and %q", name, lyricUnderLabels[i], tt.Texts(), want)
 			}

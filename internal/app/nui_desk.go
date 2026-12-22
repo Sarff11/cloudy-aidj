@@ -2,9 +2,12 @@ package app
 
 import (
 	"sync"
+	"time"
 
 	nui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
+
+	"github.com/nya-owo/cloudy/internal/lyrics"
 )
 
 // What the lyrics' windows of the new engine share.
@@ -23,6 +26,29 @@ func (a *app) shownCover() string {
 		return tr.Album.ImageURL
 	}
 	return ""
+}
+
+// nLyricTick changes as the next line comes to be sung: what shows the line
+// reads it.
+func (a *app) nLyricTick(l *live) func() int {
+	n, c := nui.NewSignal(0), nui.Current()
+	stop := func() {}
+	nui.Effect(func() {
+		l.rev.Get()
+		n.Get()
+		stop()
+		stop = func() {}
+		if !a.pl.Playing() {
+			return
+		}
+		lines, _ := a.shownLyrics()
+		pos, wait := a.lyricPos(), time.Second
+		if i := lyrics.Index(lines, pos); i+1 < len(lines) {
+			wait = max(lines[i+1].At-pos, 30*time.Millisecond)
+		}
+		stop = c.After(wait, func() { n.Set(n.Peek() + 1) })
+	})
+	return n.Get
 }
 
 // nEdgeFade is deskScrollEffect for the new engine: it fades what slides

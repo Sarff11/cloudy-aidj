@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/egoist/mygo/legacy/ui"
@@ -137,10 +138,15 @@ func (a *app) nScrubber(l *live, st *scrubState, ticks func() int, track, fill, 
 	return bar
 }
 
+// plus is size, more larger.
+func plus(size func() float32, more float32) func() float32 {
+	return func() float32 { return size() + more }
+}
+
 // nIconButton is iconButton: an icon size across in the color ink, on a
 // round button.
-func (a *app) nIconButton(icon func() *ui.SVG, size float32, ink func() ui.Color, label func() string, press func()) nui.Element {
-	return a.nRoundButton(size+16, ink, label, press, func() {
+func (a *app) nIconButton(icon func() *ui.SVG, size func() float32, ink func() ui.Color, label func() string, press func()) nui.Element {
+	return a.nRoundButton(plus(size, 16), ink, label, press, func() {
 		nui.Icon(func() *nui.SVG { return nIcon(icon()) }).Style(s.Width(size), s.Height(size))
 	})
 }
@@ -151,33 +157,33 @@ func (a *app) nTransport(l *live, color, dim, on func() ui.Color, size float32) 
 	pl := a.pl
 	return nui.Row().Style(s.Gap(size*0.5), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		mode := from(l, pl.Mode)
-		a.nIconButton(func() *ui.SVG { return modeIcon(mode()) }, size*0.62, func() ui.Color {
+		a.nIconButton(func() *ui.SVG { return modeIcon(mode()) }, just(size*0.62), func() ui.Color {
 			if mode() == player.ModeOrder {
 				return dim()
 			}
 			return on()
 		}, func() string { return mode().Name() }, a.did(func() { a.say("mode", pl.CycleMode().Name()) }))
-		a.nIconButton(just(iconPrev), size*0.85, color, says("上一首"), a.did(pl.Prev))
-		a.nPlayButton(l, size*1.25, color)
-		a.nIconButton(just(iconNext), size*0.85, color, says("下一首"), a.did(pl.Next))
+		a.nIconButton(just(iconPrev), just(size*0.85), color, says("上一首"), a.did(pl.Prev))
+		a.nPlayButton(l, just(size*1.25), color)
+		a.nIconButton(just(iconNext), just(size*0.85), color, says("下一首"), a.did(pl.Next))
 		// As wide as the mode's button, for play to stay in the middle.
 		nui.Box().Style(s.Width(size*0.62+16), s.Height(1))
 	})
 }
 
 // nPlayButton is playButton, which plays and pauses.
-func (a *app) nPlayButton(l *live, size float32, color func() ui.Color) nui.Element {
-	return a.nRoundButton(size+16, color, says("播放/暂停"), a.did(a.pl.TogglePlay), func() { nPlayPause(from(l, a.pl.Playing), size) })
+func (a *app) nPlayButton(l *live, size func() float32, color func() ui.Color) nui.Element {
+	return a.nRoundButton(plus(size, 16), color, says("播放/暂停"), a.did(a.pl.TogglePlay), func() { nPlayPause(from(l, a.pl.Playing), size) })
 }
 
 // nLikeButton is likeButton for the track tr is: its heart, in color until
 // it is liked, or the heart's room where it has none.
-func (a *app) nLikeButton(l *live, tr func() *music.Track, size float32, color, likedColor func() ui.Color) nui.Element {
+func (a *app) nLikeButton(l *live, tr func() *music.Track, size func() float32, color, likedColor func() ui.Color) nui.Element {
 	tr = from(l, tr)
 	liked := nui.NewMemo(func() bool { t := tr(); return t != nil && a.isLiked(t) })
 	pop := nui.NewAnimated(1, nui.Animation{Spring: nui.SpringOptions{Duration: 550 * time.Millisecond, Bounce: 0.55}})
 	// The burst goes on a wrapper, which the heart's pop does not scale.
-	wrap := nui.Box().Style(s.Width(size+16), s.Height(size+16), s.Shrink(0))
+	wrap := nui.Box().Style(s.Width(plus(size, 16)), s.Height(plus(size, 16)), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center))
 	bursting, start := false, time.Time{}
 	wrap.Children(func() {
 		nui.Show(func() bool { t := tr(); return t != nil && !heartless(t) }, func() {
@@ -228,7 +234,7 @@ func (a *app) nLikeButton(l *live, tr func() *music.Track, size float32, color, 
 		if start.IsZero() {
 			start = p.Now()
 		}
-		if bursting = drawBurst(p, r, size, p.Now().Sub(start), likedColor()); bursting {
+		if bursting = drawBurst(p, r, size(), p.Now().Sub(start), likedColor()); bursting {
 			p.AnimationFrame()
 		}
 	}))
@@ -298,4 +304,166 @@ func (a *app) nLevels(l *live, bars *barState, w, h float32, n int, minH float32
 // nScrollVolume is scrollVolume.
 func (a *app) nScrollVolume(ev nui.ScrollEvent) bool {
 	return a.scrollVolume(ui.InputEvent{Kind: ui.InputScroll, DY: ev.DY})
+}
+
+// nMarquee is marqueeLine: text on one line in the room it is given, sliding
+// when it does not fit. key is whose place it keeps as it is made anew.
+func (a *app) nMarquee(l *live, key string, text func() string, size func() float32, weight int, spacing float32) nui.Element {
+	text = from(l, text)
+	if a.more.marquees == nil {
+		a.more.marquees = map[string]*marqueeState{}
+	}
+	face := func() s.Attr { return s.Of(s.FontSize(size()), s.FontWeight(weight), s.LetterSpacing(spacing)) }
+	c, off := nui.Current(), nui.NewSignal(float32(0))
+	box := nui.Box().Style(s.Shrink(1), s.MinWidth(0), s.Overflow(s.Clip))
+	stop := func() {}
+	var loop *nui.FrameLoop
+	loop = nui.OnFrame(func(f nui.Frame) bool {
+		stop()
+		stop = func() {}
+		now, t := time.Now(), nui.Untrack(text)
+		st := a.more.marquees[key]
+		if st == nil || st.text != t {
+			st = &marqueeState{text: t, start: now}
+			a.more.marquees[key] = st
+		}
+		room := box.LayoutBounds().W
+		if room <= 0 {
+			stop = c.After(100*time.Millisecond, loop.Start) // not laid out yet
+			return false
+		}
+		run := c.ShapeText(t, s.Of(s.Font(c.Theme().Font), nui.Untrack(face)), 0).Width - room
+		at, wait, moving := a.marqueeAt(st, now, run)
+		off.Set(at)
+		if wait > 0 {
+			stop = c.After(wait, loop.Start)
+		}
+		return moving
+	})
+	size0 := c.Size()
+	nui.Watch(func() [3]any { return [3]any{text(), size(), size0.Get()} }, func(_, _ [3]any) { loop.Start() })
+	box.OnHover(func(in bool) {
+		if st := a.more.marquees[key]; in && st != nil && a.marqueeDone(st, time.Now()) {
+			st.start = time.Now()
+			loop.Start()
+		}
+	})
+	return box.Children(func() {
+		nui.Text(text).Style(s.Dynamic(face), s.NoWrap(true),
+			nui.LivePose(func() s.Transform { return s.Transform{X: -off.Get()} }))
+	})
+}
+
+// nDisc is barDisc of the track tr is: its cover, turning as a record.
+func (a *app) nDisc(l *live, tr func() *music.Track, size func() float32, frame func() time.Duration) nui.Element {
+	tr = from(l, tr)
+	art := func() *artwork {
+		t := tr()
+		if t == nil {
+			return nil
+		}
+		return a.art.get(sizedImage(t.Album.ImageURL, 120), false)
+	}
+	pic := nui.NewMemo(func() *nui.Bitmap { return art().picture() })
+	in := nArtIn(func() bool { return pic.Get() != nil })
+	box := nui.Box().Style(s.Width(size), s.Height(size), s.Radius(999), s.Shrink(0),
+		s.Background(from(l, func() s.Color {
+			if pic.Get() != nil {
+				return nc(a.pal.hover.Alpha(0))
+			}
+			return nc(a.pal.hover)
+		})))
+	box.Draw(drawn(func(p painter, r ui.Rect) { a.drawDisc(p, r, art(), in.Peek(), frame()) }))
+	nui.Effect(func() {
+		l.rev.Get()
+		pic.Get()
+		in.Get()
+		box.Repaint()
+	})
+	return box
+}
+
+// A nFlash is on for volumeShown after each touch.
+type nFlash struct {
+	on   *nui.Signal[bool]
+	c    *nui.Context
+	stop func()
+}
+
+func newFlash() *nFlash {
+	return &nFlash{on: nui.NewSignal(false), c: nui.Current(), stop: func() {}}
+}
+
+func (f *nFlash) touch() {
+	f.stop()
+	f.on.Set(true)
+	f.stop = f.c.After(volumeShown, func() { f.on.Set(false) })
+}
+
+// nMuteButton is muteButton.
+func (a *app) nMuteButton(l *live, color func() ui.Color) nui.Element {
+	return a.nIconButton(from(l, func() *ui.SVG {
+		if a.volume == 0 {
+			return iconMute
+		}
+		return iconVolume
+	}), just(float32(16)), color, says("静音"), a.did(a.toggleMute))
+}
+
+// nVolumeBar is volumeBar: a slim volume slider, its percent over it while
+// it moves and as moved says.
+func (a *app) nVolumeBar(l *live, width func() float32, color, track, digits, back func() ui.Color, moved *nFlash) nui.Element {
+	v := nui.NewSignal(a.volume)
+	nui.Watch(from(l, func() float64 { return a.volume }), func(now, _ float64) { v.Set(now) })
+	over, held := nui.NewSignal(false), nui.NewSignal(false)
+	hot := func() bool { return over.Get() || held.Get() }
+	thick := nui.AnimateTo(func() float32 {
+		if hot() {
+			return 6
+		}
+		return 4
+	}, nui.Snappy)
+	knob := nui.AnimateTo(func() float32 { return b2f(hot()) }, nui.Snappy)
+	shown := nui.AnimateTo(func() float32 { return b2f(held.Get() || moved.on.Get()) }, nui.Animation{Duration: 220 * time.Millisecond, NonMotion: true})
+	return nui.Box().Style(s.Width(width), s.Height(16)).Children(func() {
+		sl := nui.SliderBase(v, 0, 1).FocusRing(false).Label("音量").OnHover(over.Set).
+			OnPress(func(down bool) {
+				held.Set(down)
+				moved.touch()
+			}).
+			OnChange(func() {
+				a.volume = v.Peek()
+				a.pl.SetVolume(a.volume)
+				a.keepVolume()
+				moved.touch()
+				l.changed()
+			}).
+			Style(s.Width(width), s.Height(16+2*volumeTouch), s.Position(s.Absolute), s.Top(-volumeTouch), s.Left(0), s.Cursor(s.CursorPointer))
+		sl.Draw(drawn(func(p painter, r ui.Rect) {
+			a.drawVolume(p, r, float32(v.Peek()), thick.Peek(), knob.Peek(), nui.Untrack(color), nui.Untrack(track))
+		}))
+		nui.Effect(func() {
+			l.rev.Get()
+			v.Get()
+			thick.Get()
+			knob.Get()
+			sl.Repaint()
+		})
+		label := nui.Text(func() string { return fmt.Sprintf("%d%%", int(v.Get()*100+0.5)) }).PassThrough(true).Style(
+			s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(func() s.Color { return nc(digits()) }), s.TextAlign(s.Center),
+			s.Position(s.Absolute), s.Top(-17), nui.LiveOpacity(shown))
+		if back != nil {
+			label.Style(s.Left(func() float32 { return width()/2 - 22 }), s.Width(44), s.PaddingY(1), s.Radius(8),
+				s.Background(func() s.Color { return nc(back()) }))
+		} else {
+			label.Style(s.Left(0), s.Right(0))
+		}
+	})
+}
+
+// nSeekKeys is seekKeys.
+func (a *app) nSeekKeys() {
+	for key, d := range map[nui.Key]time.Duration{nui.KeyLeft: -seekStep, nui.KeyRight: seekStep} {
+		nui.Shortcut(0, key, a.did(func() { a.seekBy(d) }))
+	}
 }

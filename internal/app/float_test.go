@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/legacy/ui"
+	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -17,27 +18,25 @@ func TestMiniSeeksAndSetsVolume(t *testing.T) {
 	a.settings = defaultSettings()
 	a.volume = 0.8
 	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000})})
-	tt := ui.NewTester(a.miniView, miniW, miniH)
-	tt.Frame()
+	tt := nui.NewTester(a.miniView, miniW, miniH)
+	defer tt.Close()
+	tt.Advance(time.Second)
 
-	const y = miniH - 12
-	left, width := float32(18), float32(miniW-36)
-	tt.Press(left+width/4, y)
-	tt.Frame()
-	tt.Move(left+width*3/4, y)
-	tt.Frame()
-	tt.Release(left+width*3/4, y)
-	tt.Frame()
+	bar, ok := tt.AccessByRole(nui.RoleSlider, "播放进度")
+	if !ok {
+		t.Fatal("no progress")
+	}
+	at := func(r nui.Rect, k float32) nui.Point { return nui.Point{X: r.X + r.W*k, Y: r.Y + r.H/2} }
+	tt.Drag(at(bar.Bounds, 0.25), at(bar.Bounds, 0.75))
 	if got := a.pl.Position(); got < 140*time.Second || got > 160*time.Second {
 		t.Errorf("dragged to three quarters of 200s, at %v", got)
 	}
 
-	r, ok := tt.Find("音量")
+	vol, ok := tt.AccessByRole(nui.RoleSlider, "音量")
 	if !ok {
 		t.Fatal("no volume slider")
 	}
-	tt.ClickAt(r.X+r.W/4, r.Y+r.H/2)
-	tt.Frame()
+	tt.ClickAt(at(vol.Bounds, 0.25))
 	if a.volume < 0.15 || a.volume > 0.35 {
 		t.Errorf("clicked a quarter along, volume %v", a.volume)
 	}
@@ -61,18 +60,21 @@ func TestMiniCoverHoverAndRestore(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newTestApp()
 			a.settings = defaultSettings()
-			a.art.add("mini-cover-art", &artwork{bmp: ui.NewBitmap(coverTestImage()), used: time.Now(), size: 1})
+			a.art.add("mini-cover-art", &artwork{bmp: ui.NewBitmap(coverTestImage()), pic: nui.NewBitmap(coverTestImage()), used: time.Now(), size: 1})
 			a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "Flower of Life", Album: music.Album{ImageURL: "mini-cover-art"}, Duration: 200000})})
 
 			restored := 0
 			restoreFromMini = func(*app) { restored++ }
 
-			tt := ui.NewTester(a.miniView, tc.w, tc.h)
-			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			tt := nui.NewTester(a.miniView, float32(tc.w), float32(tc.h))
+			defer tt.Close()
+			tt.SetPreferences(nui.Preferences{ReduceMotion: true})
 			tt.Advance(time.Second)
-			tt.Frame()
 
-			cover := barElement(t, tt, "迷你窗口封面")
+			cover, ok := tt.Find("迷你窗口封面")
+			if !ok {
+				t.Fatal("no cover")
+			}
 			img := tt.Image()
 			scale := float32(img.Bounds().Dx()) / float32(tc.w)
 			// Off the middle, where the expand mark is.
@@ -80,8 +82,8 @@ func TestMiniCoverHoverAndRestore(t *testing.T) {
 			sy := int((cover.Y + cover.H*0.5) * scale)
 			before := color.RGBAModel.Convert(img.At(sx, sy)).(color.RGBA)
 
-			tt.Move(cover.X+cover.W/2, cover.Y+cover.H/2)
-			tt.Frame()
+			tt.MoveTo(cover.Center())
+			tt.Advance(100 * time.Millisecond)
 			after := color.RGBAModel.Convert(tt.Image().At(sx, sy)).(color.RGBA)
 			if after.R >= before.R || after.G >= before.G || after.B >= before.B {
 				t.Fatalf("hovered cover not dimmed: before %+v, after %+v", before, after)

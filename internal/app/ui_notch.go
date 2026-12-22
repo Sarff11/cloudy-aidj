@@ -474,7 +474,7 @@ func (n *notch) expanded(l *live, place s.Attr) {
 					a.nArtistLinks(l, pl.Current, white.Alpha(0.55), white, s.Of(s.FontSize(12.5), s.SingleLine(true)))
 				})
 			})
-			a.nLikeButton(l, pl.Current, 17, just(white.Alpha(0.6)), func() ui.Color { return a.pal.accent })
+			a.nLikeButton(l, pl.Current, just(float32(17)), just(white.Alpha(0.6)), func() ui.Color { return a.pal.accent })
 			n.levels(l, 26, 22, 5)
 		})
 		nui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {

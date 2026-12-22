@@ -81,23 +81,7 @@ func (a *app) volumeBar(c *ui.Context, key string, width float32, color, track, 
 		thick = s.AnimateTo("thick", thick, ui.Snappy)
 		knob = s.AnimateTo("knob", knob, ui.Snappy)
 		v := float32(a.volume)
-		lamp := a.settings.NpLight
-		s.Draw(func(p *ui.Painter, r ui.Rect) {
-			y := r.Y + (r.H-thick)/2
-			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
-			filled := ui.Rect{X: r.X, Y: y, W: max(thick, r.W*v), H: thick}
-			if lamp {
-				drawBarGlow(p, filled, y+thick/2, a.glowColor, a.glowGain())
-			}
-			p.Fill(filled, color, thick/2)
-			if knob > 0.01 {
-				k := 12 * knob
-				head, cy := r.X+r.W*v, r.Y+r.H/2
-				p.Shadow(ui.Rect{X: head - k/2, Y: cy - k/2, W: k, H: k}, k/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
-				// Solid, as the progress's: a knob the bar shows through looks hollow.
-				p.Fill(ui.Rect{X: head - k/2, Y: cy - k/2, W: k, H: k}, solid(color), k/2)
-			}
-		})
+		s.Draw(func(p *ui.Painter, r ui.Rect) { a.drawVolume(p, r, v, thick, knob, color, track) })
 		if pressed {
 			*at = now
 		}
@@ -117,4 +101,23 @@ func (a *app) volumeBar(c *ui.Context, key string, width float32, color, track, 
 		}
 		label.Opacity(label.AnimateTo("shown", fade, ui.Animation{Duration: 220 * time.Millisecond}))
 	})
+}
+
+// drawVolume draws the volume's slider in r, at v, thick thick, its knob so
+// far out.
+func (a *app) drawVolume(p painter, r ui.Rect, v, thick, knob float32, color, track ui.Color) {
+	y := r.Y + (r.H-thick)/2
+	p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
+	filled := ui.Rect{X: r.X, Y: y, W: max(thick, r.W*v), H: thick}
+	if a.settings.NpLight {
+		drawBarGlow(p, filled, y+thick/2, a.glowColor, a.glowGain())
+	}
+	p.Fill(filled, color, thick/2)
+	if knob > 0.01 {
+		k := 12 * knob
+		head, cy := r.X+r.W*v, r.Y+r.H/2
+		p.Shadow(ui.Rect{X: head - k/2, Y: cy - k/2, W: k, H: k}, k/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
+		// Solid, as the progress's: a knob the bar shows through looks hollow.
+		p.Fill(ui.Rect{X: head - k/2, Y: cy - k/2, W: k, H: k}, solid(color), k/2)
+	}
 }

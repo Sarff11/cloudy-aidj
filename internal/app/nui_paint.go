@@ -48,6 +48,21 @@ func drawn(fn func(p painter, r ui.Rect)) func(*nui.Painter, nui.Rect) {
 	return func(p *nui.Painter, r nui.Rect) { fn(nPainter{p}, ui.Rect(r)) }
 }
 
+// drawArt draws art over r, as opaque as in, on either engine; nothing while
+// it loads.
+func drawArt(p painter, art *artwork, r ui.Rect, in float32) {
+	switch p := p.(type) {
+	case *ui.Painter:
+		if bmp := bitmap(art); bmp != nil {
+			p.ImageRegion(bmp, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(in)})
+		}
+	case nPainter:
+		if pic := art.picture(); pic != nil {
+			p.ImageRegion(pic, nui.Rect{}, nui.Rect(r), nui.ImageOptions{Tint: nWhite(in)})
+		}
+	}
+}
+
 func (p nPainter) After(d time.Duration) { p.RepaintAfter(d) }
 
 func (p nPainter) Fill(r ui.Rect, c ui.Color, radius float32) {

@@ -436,7 +436,7 @@ func (a *app) trayNowPlaying(l *live) {
 				}
 				return "播放"
 			}
-			a.nRoundButton(40, ink, label, stay(a.pl.TogglePlay), func() { nPlayPause(playing, 18) }).
+			a.nRoundButton(just(float32(40)), ink, label, stay(a.pl.TogglePlay), func() { nPlayPause(playing, just(float32(18))) }).
 				Role(nui.RoleMenuItem).FocusRing(false).Disabled(none).
 				Style(s.Background(nc(p.hover)), s.Hover(s.Background(nc(p.press))), s.FocusVisible(s.Background(nc(p.press))))
 			a.trayButton(36, ink, says("下一首"), stay(a.pl.Next), icon(iconNext)).Disabled(none)
@@ -447,6 +447,6 @@ func (a *app) trayNowPlaying(l *live) {
 // trayButton is a round button of the tray menu's player, size across: a
 // menu's item, for the keys that go through it.
 func (a *app) trayButton(size float32, ink func() ui.Color, label func() string, press, content func()) nui.Element {
-	return a.nRoundButton(size, ink, label, press, content).Role(nui.RoleMenuItem).Tooltip(label).FocusRing(false).
+	return a.nRoundButton(just(size), ink, label, press, content).Role(nui.RoleMenuItem).Tooltip(label).FocusRing(false).
 		Style(s.FocusVisible(s.Background(nc(a.pal.press))))
 }

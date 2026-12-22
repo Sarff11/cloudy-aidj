@@ -609,31 +609,30 @@ func (a *app) spins() bool { return a.settings.BarSpin && a.motion == motionFull
 // coasts to a stop as it pauses. It is drawn alone, a few times a second, for
 // nothing else to be painted for it.
 func (a *app) barDisc(c *ui.Context, tr *music.Track, size float32, frame time.Duration) ui.Element {
-	s, now, playing := &a.spin, c.Now(), a.pl.Playing()
-	if playing != s.on {
-		s.angle, s.since, s.on = s.at(now), now, playing
-	}
-	bmp := bitmap(a.art.get(sizedImage(tr.Album.ImageURL, 120), false))
+	art := a.art.get(sizedImage(tr.Album.ImageURL, 120), false)
+	bmp := bitmap(art)
 	box := ui.Box(c.Key(tr.ID)).Size(size, size).Radius(999)
 	in := artIn(box, bmp)
 	if in < 1 {
 		box.Background(a.pal.hover)
 	}
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		now := p.Now()
-		if s.on || now.Sub(s.since) < time.Duration(4*discCoast*float64(time.Second)) {
-			p.After(frame)
-		}
-		if bmp == nil {
-			return
-		}
-		p.Clip(r, r.W/2, func() {
-			p.Transform(ui.Rotation(s.at(now)), r.X+r.W/2, r.Y+r.H/2, func() {
-				p.ImageRegion(bmp, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(in)})
-			})
-		})
-	})
+	box.Draw(func(p *ui.Painter, r ui.Rect) { a.drawDisc(p, r, art, in, frame) })
 	return box
+}
+
+// drawDisc draws art in r as a record, in so far, turned as far as it has
+// and to be drawn again a frame later while it turns.
+func (a *app) drawDisc(p painter, r ui.Rect, art *artwork, in float32, frame time.Duration) {
+	s, now, playing := &a.spin, p.Now(), a.pl.Playing()
+	if playing != s.on {
+		s.angle, s.since, s.on = s.at(now), now, playing
+	}
+	if s.on || now.Sub(s.since) < time.Duration(4*discCoast*float64(time.Second)) {
+		p.After(frame)
+	}
+	p.Clip(r, r.W/2, func() {
+		p.Transform(ui.Rotation(s.at(now)), r.X+r.W/2, r.Y+r.H/2, func() { drawArt(p, art, r, in) })
+	})
 }
 
 // pageCover fills a page's header with its cover: the card's, which a cover

@@ -54,30 +54,41 @@ func (a *app) marqueeLine(c *ui.Context, key, text string, size float32, weight 
 		})
 		return box, label
 	}
-	slide := time.Duration(float64(run) / marqueeSpeed * float64(time.Second))
-	s.slide = slide
-	off := float32(0)
-	if !a.marqueeDone(s, now) {
-		round := 2*marqueeHold + 2*slide
-		t := now.Sub(s.start) % round
-		switch {
-		case t < marqueeHold:
-			c.After(marqueeHold - t)
-		case t < marqueeHold+slide:
-			off = run * float32(easeInOut(float64(t-marqueeHold)/float64(slide)))
-			c.AnimationFrame()
-		case t < 2*marqueeHold+slide:
-			off = run
-			c.After(2*marqueeHold + slide - t)
-		default:
-			off = run * float32(1-easeInOut(float64(t-2*marqueeHold-slide)/float64(slide)))
-			c.AnimationFrame()
-		}
+	off, wait, moving := a.marqueeAt(s, now, run)
+	if wait > 0 {
+		c.After(wait)
+	}
+	if moving {
+		c.AnimationFrame()
 	}
 	box.Children(func() {
 		label = ui.Text(c, text).FontSize(size).FontWeight(weight).LetterSpacing(spacing).NoWrap().Translate(-off, 0)
 	})
 	return box, label
+}
+
+// marqueeAt is how far a title run too long for its room has slid at now,
+// and either how long until it slides on or that it is sliding.
+func (a *app) marqueeAt(s *marqueeState, now time.Time, run float32) (off float32, wait time.Duration, moving bool) {
+	if run <= 1 {
+		return 0, 0, false
+	}
+	slide := time.Duration(float64(run) / marqueeSpeed * float64(time.Second))
+	s.slide = slide
+	if a.marqueeDone(s, now) {
+		return 0, 0, false
+	}
+	round := 2*marqueeHold + 2*slide
+	t := now.Sub(s.start) % round
+	switch {
+	case t < marqueeHold:
+		return 0, marqueeHold - t, false
+	case t < marqueeHold+slide:
+		return run * float32(easeInOut(float64(t-marqueeHold)/float64(slide))), 0, true
+	case t < 2*marqueeHold+slide:
+		return run, 2*marqueeHold + slide - t, false
+	}
+	return run * float32(1-easeInOut(float64(t-2*marqueeHold-slide)/float64(slide))), 0, true
 }
 
 // marqueeDone reports whether a title has slid its rounds.
