@@ -194,6 +194,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nsis
       - name: Build
         env:
+          # Keeps what cloudy-dev drives the windows of the new engine through;
+          # the inspector itself stays off in production.
+          MYGO_INSPECTOR: "1"
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           # Small updates from the last three previews, and from the release.
           MYGO_UPDATER_DELTA_FEEDS: >-

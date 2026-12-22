@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	nui "github.com/egoist/mygo/ui"
 )
 
 // appLanguage is the language the app is written in. Text is in it, and
@@ -262,7 +263,7 @@ func (a *app) loadFontOf(id string) {
 	for _, name := range f.files {
 		b, err := readFontFile(filepath.Join(dir, "fonts", name))
 		if err == nil {
-			err = ui.RegisterFont(b, "")
+			err = registerFont(b, "")
 		}
 		if err != nil {
 			log.Printf("font %s: %v", f.id, err)
@@ -318,7 +319,16 @@ func registerImportedFont(file string) error {
 	if err != nil {
 		return err
 	}
-	return ui.RegisterFont(b, importedFamily(file))
+	return registerFont(b, importedFamily(file))
+}
+
+// registerFont registers a font with both engines: each has fonts of its
+// own.
+func registerFont(b []byte, family string) error {
+	if err := ui.RegisterFont(b, family); err != nil {
+		return err
+	}
+	return nui.RegisterFont(b, family)
 }
 
 // systemFontNames lists the families of the system, sorted, without those

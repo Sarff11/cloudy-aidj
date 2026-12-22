@@ -1,12 +1,13 @@
-// Package automation drives the windows whose content is legacy/ui's as a
-// person would, for tools that operate an app on its user's behalf (an MCP
+// Package automation drives an app's windows as a person would, for tools that operate an app on its user's behalf (an MCP
 // server, a test script): it reads the controls assistive technology sees,
 // and sends pointer, key and text input through the same handler as the
 // system's. It works on windows out of sight too, hidden or minimized,
 // drawing the frames input needs itself, and moves no real pointer. It is
 // the app's to offer: nothing reaches a window but through the app calling
-// Do. The framework's plugins/automation is the like for windows of its own
-// engine.
+// Do. It drives windows of both engines: legacy/ui's, and those of the
+// framework's own ui, in builds that keep its inspector (MYGO_INSPECTOR=1 for
+// mygo build), for which the framework's plugins/automation is the like over
+// a protocol of its own.
 package automation
 
 import (
@@ -123,7 +124,7 @@ var errNoContent = errors.New("window has no attached MyGo content")
 // the display.
 func Do(w *mygo.Window, in Input) (result Result, err error) {
 	var batches [][]platform.SurfaceEvent
-	var content ui.Automated
+	var content target
 	err = errNoContent
 	mygo.RunOnMain(func() {
 		c, ok := contentOf(w)
@@ -142,13 +143,13 @@ func Do(w *mygo.Window, in Input) (result Result, err error) {
 		}
 		gone := true
 		mygo.RunOnMain(func() {
-			if c, ok := contentOf(w); !ok || !c.Same(content) {
+			if c, ok := contentOf(w); !ok || !same(c, content) {
 				return
 			}
 			gone = false
 			for _, ev := range batch {
 				content.Event(ev)
-				if c, ok := contentOf(w); !ok || !c.Same(content) {
+				if c, ok := contentOf(w); !ok || !same(c, content) {
 					gone = true // the input closed the window
 					return
 				}
@@ -187,14 +188,40 @@ func Size(w *mygo.Window) (width, height int) {
 	return
 }
 
-func contentOf(w *mygo.Window) (ui.Automated, bool) {
-	if w == nil || w.IsDestroyed() {
-		return ui.Automated{}, false
-	}
-	return ui.AutomatedContent(w)
+// target is a window's content. Its methods run on the main thread.
+type target interface {
+	// Tree is the elements of the last frame as assistive technology reads
+	// them, in the window's DIPs.
+	Tree() *platform.AccessTree
+	// Event gives the content an event as the window would.
+	Event(platform.SurfaceEvent) bool
+	// Frame draws the frame a window out of sight holds.
+	Frame()
+	// Size is the content's size in DIPs, which it keeps while minimized.
+	Size() (width, height float32)
 }
 
-func size(c ui.Automated) (width, height int) {
+func contentOf(w *mygo.Window) (target, bool) {
+	if w == nil || w.IsDestroyed() {
+		return nil, false
+	}
+	if c, ok := ui.AutomatedContent(w); ok {
+		return c, true
+	}
+	c, ok := contents[w]
+	return c, ok
+}
+
+// same reports whether both are one content, and it still shows.
+func same(a, b target) bool {
+	if x, ok := a.(ui.Automated); ok {
+		y, ok := b.(ui.Automated)
+		return ok && x.Same(y)
+	}
+	return a == b
+}
+
+func size(c target) (width, height int) {
 	x, y := c.Size()
 	return int(math.Ceil(float64(x))), int(math.Ceil(float64(y)))
 }
@@ -202,7 +229,7 @@ func size(c ui.Automated) (width, height int) {
 // background reports whether the window is out of sight.
 func background(w *mygo.Window) bool { return w.IsMinimized() || !w.IsVisible() }
 
-func prepare(w *mygo.Window, c ui.Automated, in Input) (Result, [][]platform.SurfaceEvent, error) {
+func prepare(w *mygo.Window, c target, in Input) (Result, [][]platform.SurfaceEvent, error) {
 	out := background(w)
 	width, height := size(c)
 	if out {

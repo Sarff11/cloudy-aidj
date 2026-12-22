@@ -26,6 +26,8 @@ The app's state is read and changed on the main thread only, so it has no locks.
 
 MyGo is upstream's 1.0 with a few commits of ours, the branch `claude/cloudy-1.0` of github.com/nya-owo/mygo, pinned by the `replace` in `go.mod`. The drawing engine is ours: it is in `legacy/`, and `legacy/go.mod` pins the same commit of the framework. A branch from before the move gets its imports right with `scripts/legacy-imports.sh`. To follow upstream egoist/mygo, run `scripts/mygo-upgrade.sh` on a checkout of the framework when it has a new tag: it puts our commits on the tag, on a new branch `claude/cloudy-<tag>`, pins that and builds for the three systems. Upstream still changes what things do, so look at a test build before merging an upgrade. Keep what is Cloudy's alone in Cloudy (the taskbar thumbnail, the update mirrors, audio, automation).
 
+Windows move from `legacy/` to the framework's own engine one at a time (#676): new ones, and those moved, are written with `internal/app/nui_kit.go` (imported as `nui`, its attributes as `s`), whose views run once and follow the app's state through a `live` that `redraw` wakes. Add nothing to `legacy/` but fixes. The attributes of a state (`s.Hover`, `s.Checked`) are constants there, and panic when given a function: put what follows the state in `s.Dynamic`.
+
 ## How changes land
 
 Decided 2026-11-28: issue → a small branch → a pull request → CI → the check its level asks for → merge. A pull request is the habit, not enforced: GitHub only refuses a force push to main and its deletion. The thanks wall's supporters, a release's version commit, and small changes to docs or the README go straight to main, as does anything the owner says to push. Code goes through a pull request.

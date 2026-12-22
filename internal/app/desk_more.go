@@ -4,12 +4,17 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	nui "github.com/egoist/mygo/ui"
+
+	"github.com/nya-owo/cloudy/internal/lyrics"
 )
 
 // The desktop lyrics' more panel: what shows with the line (its
@@ -30,24 +35,14 @@ const (
 
 // deskMore is the panel's own state.
 type deskMore struct {
-	opened   time.Time
-	frames   int
-	fonts    bool // the font list is open
-	pick     bool // the color picker is open
-	h, sat   float32
-	val      float32
-	dragging bool // a color being dragged, saved as it is let go
-	// opacityDrag is the opacity being dragged, saved as it is let go.
-	opacityDrag bool
+	live  *live
+	fonts bool // the font list is open
+	pick  bool // the color picker is open
+	// The hue, saturation and value of the listener's own color.
+	h, sat, val float32
+	dragging    bool // a color or the opacity being dragged, saved as it is let go
 	names       []string
 	at          mygo.Point // where placeDeskMore put it
-	list        ui.ScrollState
-	// query is the font search; seen what the list was scrolled for.
-	query, seen string
-	// hex and rgb are the color's fields, as typed while one has the
-	// keyboard, else as the color has them.
-	hex string
-	rgb [3]string
 }
 
 // deskColors are the colors the desktop lyrics can light in, besides the
@@ -157,12 +152,12 @@ func (a *app) openDeskMore() {
 	w, h := deskMoreW+2*deskMoreEdge, deskMoreH+2*deskMoreEdge
 	var win *mygo.Window
 	if a.tray != nil {
-		win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Focusable: true, Width: w, Height: h, Content: ui.View(a.deskMoreView)})
+		win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Focusable: true, Width: w, Height: h, Content: nui.View(a.deskMoreView)})
 	} else {
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Title: mygo.App.Name() + " 桌面歌词设置", Panel: true, Hidden: true, Frameless: true, Transparent: true,
 			DisableShadow: true, DisableResize: true, AlwaysOnTop: true, SkipTaskbar: true,
-			Width: w, Height: h, Content: ui.View(a.deskMoreView),
+			Width: w, Height: h, Content: nui.View(a.deskMoreView),
 		})
 	}
 	win.OnClose(func(e *mygo.CloseEvent) {
@@ -172,7 +167,7 @@ func (a *app) openDeskMore() {
 		}
 	})
 	m := &a.desk.more
-	m.opened, m.frames, m.fonts, m.query = time.Now(), 0, false, ""
+	m.fonts = false
 	c, _ := deskColorOf(a.settings.DeskColor)
 	if strings.HasPrefix(a.settings.DeskColor, "#") {
 		m.h, m.sat, m.val = toHSV(c)
@@ -190,7 +185,7 @@ func (a *app) openDeskMore() {
 			}
 		}
 	})
-	win.Show()
+	showPanel(win)
 	a.placeDeskMore()
 	win.SetAlwaysOnTop(true)
 }
@@ -222,15 +217,15 @@ func (a *app) placeDeskMore() {
 		{cx, b.Y + b.Height - deskMoreEdge + 4},                // under it
 	}
 	best, bestIn := spots[0], -1
-	for _, s := range spots {
+	for _, at := range spots {
 		// How much of it is on the screen.
-		in := max(0, min(s.x+w, wa.X+wa.Width)-max(s.x, wa.X)) * max(0, min(s.y+h, wa.Y+wa.Height)-max(s.y, wa.Y))
+		in := max(0, min(at.x+w, wa.X+wa.Width)-max(at.x, wa.X)) * max(0, min(at.y+h, wa.Y+wa.Height)-max(at.y, wa.Y))
 		if in == w*h {
-			best = s
+			best = at
 			break
 		}
 		if in > bestIn {
-			best, bestIn = s, in
+			best, bestIn = at, in
 		}
 	}
 	a.desk.more.at = mygo.Point{X: clampX(best.x), Y: clampY(best.y)}
@@ -260,207 +255,147 @@ func (a *app) deskMoreSet(fit bool) {
 	if fit {
 		a.fitDeskSize()
 	}
+	a.deskMoreShow()
+}
+
+// deskMoreShow shows a change on the lyrics and in the panel, unsaved.
+func (a *app) deskMoreShow() {
 	if a.deskWin != nil {
 		a.deskWin.Invalidate()
 	}
+	a.desk.more.live.changed()
 }
+
+// deskLamp is the color the lyrics light in, on the dark panel.
+func (a *app) deskLamp() ui.Color { return a.deskLookOf("glass").sung }
 
 // deskMoreView is the more panel: a card of the tools' stuff, its head and
 // its groups one under another, scrolling if they don't fit.
-func (a *app) deskMoreView(c *ui.Context) {
-	a.floatTheme(c)
-	s, m := &a.settings, &a.desk.more
-	lamp := a.deskLookOf("glass").sung
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
-	lines, _ := a.shownLyrics()
-	hasTrans, hasRoman := false, false
-	for _, l := range lines {
-		hasTrans = hasTrans || l.Translation != ""
-		hasRoman = hasRoman || l.Roman != ""
-	}
-	// It comes in from a little lower and smaller, once.
-	m.frames++
-	pose := ui.Pose{}
-	if m.frames <= 1 {
-		pose = ui.Pose{Y: 10, Scale: 0.97, Fade: 1}
-		c.AnimationFrame()
-	}
-
-	ui.Box(c.Key("edge")).Fill().Padding(deskMoreEdge).Children(func() {
-		card := ui.Column(c.Key("card")).Fill().Radius(26).Background(a.miniSurface().Alpha(0.97)).
-			Border(1, white.Alpha(0.12)).Shadow(0, 12, 32, -10, ui.RGBA(0, 0, 0, 0.6)).Clip()
-		card.AnimatePose(pose, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.14}})
-		card.Children(func() {
-			// A glow of the lyrics' color at the top, faint.
-			ui.Box(c.Key("glow")).Absolute().Left(0).Right(0).Top(0).Height(120).
-				Gradient(lamp.Alpha(0.16), lamp.Alpha(0), 180).PassThrough()
-			a.deskMoreHead(c, lamp)
-			ui.Scroll(c.Key("body")).Grow(1).Padding(2, 14, 16, 14).Gap(4).Children(func() {
-				note := func(says string, has bool, what string) string {
-					if has || len(lines) == 0 {
+func (a *app) deskMoreView() {
+	l := newLive()
+	a.desk.more.live = l
+	st := &a.settings
+	a.nFloatTheme(l)
+	a.nPane(l, deskMoreEdge, func() {
+		// A glow of the lyrics' color at the top, faint.
+		nui.Box().PassThrough(true).Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(120),
+			s.Dynamic(from(l, func() s.Attr {
+				lamp := a.deskLamp()
+				return nui.GradientFill(nui.LinearGradient{From: nc(lamp.Alpha(0.16)), To: nc(lamp.Alpha(0)), Angle: 180})
+			})),
+		)
+		a.deskMoreHead(l)
+		nui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(2, 14, 16, 14), s.Gap(4)).Children(func() {
+			// What a line of the song has, or that none does.
+			note := func(says, what string, has func(lyrics.Line) bool) func() string {
+				return func() string {
+					lines, _ := a.shownLyrics()
+					if len(lines) == 0 || slices.ContainsFunc(lines, has) {
 						return says
 					}
 					return "当前歌曲没有" + what
 				}
-				a.deskGroup(c, "外语歌词", func(rule func()) {
-					a.deskToggle(c, "trans", "意译", note("中文翻译，显示在原文下方（竖排在左侧）", hasTrans, "翻译"), &s.DeskTrans, true, lamp)
-					rule()
-					a.deskToggle(c, "roman", "音译", note("按读音标在原文上方（竖排在右侧），可与意译同时显示", hasRoman, "音译"), &s.DeskRoman, true, lamp)
-				})
-				a.deskGroup(c, "显示", func(rule func()) {
-					a.deskToggle(c, "next", "下一句", "没有翻译时在下方预告下一句", &s.DeskNext, false, lamp)
-					rule()
-					a.deskToggleDo(c, "words", "整行亮起", "当前这一句整句一起亮起；关闭时唱到哪里亮到哪里", !s.DeskWords, lamp, func(on bool) {
-						s.DeskWords = !on
-						a.deskMoreSet(false)
-					})
-					rule()
-					a.deskToggleDo(c, "swap", "换句动画", "新的一句从下方浮上，上一句向上淡出", !s.DeskStill, lamp, func(on bool) {
-						s.DeskStill = !on
-						a.deskMoreSet(false)
-					})
-					rule()
-					a.deskToggle(c, "hide", "停止播放时隐藏", "继续播放时自动出现", &s.DeskHideStopped, false, lamp)
-					if runtime.GOOS == "windows" {
-						// The same switch as the settings' 全屏时也显示: off, a
-						// game or a video full screen hides them (fullscreenInFront).
-						rule()
-						a.deskToggle(c, "over-fullscreen", "全屏时也显示", "关闭时，全屏游戏或视频会自动隐藏歌词", &s.DeskOverFullscreen, false, lamp)
-					}
-				})
-				a.deskGroup(c, "窗口", func(rule func()) {
-					a.deskToggleDo(c, "down", "固定在桌面", "放在其他窗口下面，不挡住正在用的软件", s.DeskDown, lamp, func(on bool) {
-						s.DeskDown = on
-						a.deskMoreSet(false)
-						a.applyDeskLyrics()
-					})
-					rule()
-					a.deskToggleDo(c, "no-unlock", "锁定后隐藏解锁按钮", "防止误点，可从托盘菜单或快捷键解锁", s.DeskNoUnlock, lamp, func(on bool) {
-						s.DeskNoUnlock = on
-						a.deskMoreSet(false)
-					})
-				})
-				a.deskGroup(c, "排版", func(rule func()) {
-					if !s.DeskVertical {
-						a.deskAlignPicks(c, lamp)
-						rule()
-					}
-					a.deskOpacitySlider(c, lamp)
-				})
-				a.deskGroup(c, "样式", func(func()) { a.deskStylePicks(c, lamp) })
-				a.deskGroup(c, "配色", func(func()) { a.deskSwatches(c, lamp) })
-				a.deskGroup(c, "字体", func(func()) { a.deskFontSelect(c, lamp) })
-				_ = fade
+			}
+			nGroup("外语歌词", func() {
+				a.deskToggle("意译", note("中文翻译，显示在原文下方（竖排在左侧）", "翻译", func(l lyrics.Line) bool { return l.Translation != "" }), &st.DeskTrans, true)
+				nRule()
+				a.deskToggle("音译", note("按读音标在原文上方（竖排在右侧），可与意译同时显示", "音译", func(l lyrics.Line) bool { return l.Roman != "" }), &st.DeskRoman, true)
 			})
+			nGroup("显示", func() {
+				a.deskToggle("下一句", says("没有翻译时在下方预告下一句"), &st.DeskNext, false)
+				nRule()
+				a.deskToggleNot("整行亮起", says("当前这一句整句一起亮起；关闭时唱到哪里亮到哪里"), &st.DeskWords)
+				nRule()
+				a.deskToggleNot("换句动画", says("新的一句从下方浮上，上一句向上淡出"), &st.DeskStill)
+				nRule()
+				a.deskToggle("停止播放时隐藏", says("继续播放时自动出现"), &st.DeskHideStopped, false)
+				if runtime.GOOS == "windows" {
+					// The same switch as the settings' 全屏时也显示: off, a
+					// game or a video full screen hides them (fullscreenInFront).
+					nRule()
+					a.deskToggle("全屏时也显示", says("关闭时，全屏游戏或视频会自动隐藏歌词"), &st.DeskOverFullscreen, false)
+				}
+			})
+			nGroup("窗口", func() {
+				nToggle(l, "固定在桌面", says("放在其他窗口下面，不挡住正在用的软件"), func() bool { return st.DeskDown }, a.deskLamp, func() {
+					st.DeskDown = !st.DeskDown
+					a.deskMoreSet(false)
+					a.applyDeskLyrics()
+				})
+				nRule()
+				a.deskToggle("锁定后隐藏解锁按钮", says("防止误点，可从托盘菜单或快捷键解锁"), &st.DeskNoUnlock, false)
+			})
+			nGroup("排版", func() {
+				nui.Show(from(l, func() bool { return !st.DeskVertical }), func() {
+					a.deskAlignPicks(l)
+					nRule()
+				})
+				a.deskOpacitySlider(l)
+			})
+			nGroup("样式", func() { a.deskStylePicks(l) })
+			nGroup("配色", func() { a.deskSwatches(l) })
+			nGroup("字体", func() { a.deskFontSelect(l) })
 		})
 	})
 }
 
 // deskMoreHead is the panel's head: what it is, over what it does, and a
 // button that closes it.
-func (a *app) deskMoreHead(c *ui.Context, lamp ui.Color) {
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
-	ui.Row(c.Key("head")).Padding(16, 14, 10, 16).Gap(11).AlignItems(ui.Center).Children(func() {
-		ui.Box(c.Key("tile")).Size(34, 34).Radius(8).Center().Background(lamp.Alpha(0.18)).
-			Border(1, lamp.Alpha(0.3)).TextColor(lamp).Children(func() {
-			ui.Icon(c, iconLyrics).Size(17, 17)
+func (a *app) deskMoreHead(l *live) {
+	lamp := func(alpha float32) func() s.Color {
+		return from(l, func() s.Color { return nc(a.deskLamp().Alpha(alpha)) })
+	}
+	nui.Row().Style(s.Padding(16, 14, 10, 16), s.Gap(11), s.Align(s.Center)).Children(func() {
+		nui.Box().Style(
+			s.Width(34), s.Height(34), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(lamp(0.18)), s.BorderWidth(1), s.BorderColor(lamp(0.3)), s.TextColor(lamp(1)),
+		).Children(func() { nui.Icon(nIconLyrics).Style(s.Width(17), s.Height(17)) })
+		nui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+			nui.Text("桌面歌词").Style(nTitle)
+			nui.Text("改动会立刻显示在歌词上").Style(s.FontSize(11), s.TextColor(nWhite(0.5)))
 		})
-		ui.Column(c.Key("titles")).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, "桌面歌词").FontSize(15).FontWeight(700).TextColor(white)
-			ui.Text(c, "改动会立刻显示在歌词上").FontSize(11).TextColor(white.Alpha(0.5))
-		})
-		b := ui.ButtonBase(c.Key("close")).Size(28, 28).Radius(14).Center().FocusRing(false).Label("关闭")
-		bg, fg := white.Alpha(0.06), white.Alpha(0.7)
-		if b.Hovered() {
-			bg, fg = white.Alpha(0.14), white
-		}
-		b.Background(b.AnimateColor("bg", bg, fade)).TextColor(b.AnimateColor("fg", fg, fade)).Children(func() {
-			ui.Icon(c, iconX).Size(11, 11)
-		})
-		if b.Clicked() {
-			a.post(a.closeDeskMore)
-		}
-	})
-}
-
-// deskGroup is a group of the panel: its heading over a card of what it
-// holds, rule drawing a hairline between two of its rows.
-func (a *app) deskGroup(c *ui.Context, heading string, body func(rule func())) {
-	ui.Column(c.Key("group-"+heading)).Gap(7).Margin(10, 0, 0, 0).Children(func() {
-		ui.Text(c, heading).FontSize(11.5).FontWeight(700).TextColor(white.Alpha(0.5)).Margin(0, 4, 0, 4)
-		card := ui.Column(c.Key("card")).Radius(14).Background(white.Alpha(0.045)).Border(1, white.Alpha(0.07)).Padding(4)
-		card.Children(func() {
-			n := 0
-			body(func() {
-				n++
-				ui.Box(c.Key(n)).Height(1).Margin(0, 12).Background(white.Alpha(0.06))
-			})
-		})
+		nShut(func() { a.post(a.closeDeskMore) })
 	})
 }
 
 // deskToggle is a row of a group that turns a setting on or off.
-func (a *app) deskToggle(c *ui.Context, key, label, note string, on *bool, fit bool, lamp ui.Color) {
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
-	b := ui.ButtonBase(c.Key(key)).Padding(9, 10).Gap(12).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(label)
-	bg := ui.Transparent
-	if b.Hovered() {
-		bg = white.Alpha(0.05)
-	}
-	b.Background(b.AnimateColor("bg", bg, fade)).Children(func() {
-		ui.Column(c.Key("words")).Grow(1).Shrink(1).MinWidth(0).Gap(3).PassThrough().Children(func() {
-			ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(white.Alpha(0.94))
-			if note != "" {
-				ui.Text(c, note).FontSize(11).TextColor(white.Alpha(0.48))
-			}
-		})
-		a.deskSwitch(c, *on, lamp)
-	})
-	if b.Clicked() {
+func (a *app) deskToggle(label string, note func() string, on *bool, fit bool) {
+	nToggle(a.desk.more.live, label, note, func() bool { return *on }, a.deskLamp, func() {
 		*on = !*on
 		a.deskMoreSet(fit)
-	}
-}
-
-// deskSwitch is a switch, on or off, lit in lamp.
-func (a *app) deskSwitch(c *ui.Context, on bool, lamp ui.Color) {
-	fade := ui.Animation{Duration: 180 * time.Millisecond}
-	track := ui.Box(c.Key("switch")).Size(38, 22).Radius(999).Shrink(0).PassThrough()
-	bg, edge, x := white.Alpha(0.12), white.Alpha(0.1), float32(0)
-	if on {
-		bg, edge, x = lamp, lamp.Mix(white, 0.3), 16
-	}
-	track.Background(track.AnimateColor("bg", bg, fade)).Border(1, track.AnimateColor("edge", edge, fade)).Children(func() {
-		ui.Box(c.Key("knob")).Size(18, 18).Radius(999).Absolute().Left(1).Top(1).Background(white).
-			Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.35)).PassThrough().
-			AnimatePose(ui.Pose{X: x}, ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.22}})
 	})
 }
 
-// deskToggleDo is a row of a group with a switch, on, that does set with
-// what it is turned to.
-func (a *app) deskToggleDo(c *ui.Context, key, label, note string, on bool, lamp ui.Color, set func(bool)) {
-	v := on
-	a.deskToggle(c, key, label, note, &v, false, lamp)
-	if v != on {
-		set(v)
+// deskToggleNot is a row whose switch is on while the setting is off.
+func (a *app) deskToggleNot(label string, note func() string, off *bool) {
+	nToggle(a.desk.more.live, label, note, func() bool { return !*off }, a.deskLamp, func() {
+		*off = !*off
+		a.deskMoreSet(false)
+	})
+}
+
+// deskPickFill is the fill of a choice of the panel, lit while it is chosen.
+func (a *app) deskPickFill(chosen func() bool) func() s.Attr {
+	return func() s.Attr {
+		if chosen() {
+			return s.Background(nc(a.deskLamp().Alpha(0.2)))
+		}
+		return s.Background(nWhite(0.06))
 	}
 }
 
+// deskPickInk is the color of its words.
+func deskPickInk() ui.Color { return white.Alpha(0.92) }
+
 // deskAlignPicks are where lying lines line up, a capsule each (#173).
-func (a *app) deskAlignPicks(c *ui.Context, lamp ui.Color) {
-	s := &a.settings
-	deskChoiceRows(c, "aligns", len(deskAligns), func(i int) {
+func (a *app) deskAlignPicks(l *live) {
+	st := &a.settings
+	nChoiceRows(len(deskAligns), func(i int) {
 		d := deskAligns[i]
-		chosen := s.DeskAlign == d.id
-		a.deskChoice(c, "align-"+d.label, d.label, chosen, func(e ui.Element) {
-			if chosen {
-				e.Background(lamp.Alpha(0.2))
-			} else {
-				e.Background(white.Alpha(0.06))
-			}
-		}, white.Alpha(0.92), func() {
-			s.DeskAlign = d.id
+		chosen := func() bool { return st.DeskAlign == d.id }
+		a.nChoice(l, d.label, chosen, a.deskPickFill(chosen), deskPickInk, func() {
+			st.DeskAlign = d.id
 			a.deskMoreSet(false)
 		})
 	})
@@ -469,46 +404,63 @@ func (a *app) deskAlignPicks(c *ui.Context, lamp ui.Color) {
 // deskOpacitySlider sets how opaque the lyrics are, from deskOpacityMin to
 // whole, by 5 %: a track lit in lamp up to its knob, the value beside its
 // name (#173). Saved once let go, not at every step of a drag.
-func (a *app) deskOpacitySlider(c *ui.Context, lamp ui.Color) {
-	s, m := &a.settings, &a.desk.more
-	v := a.deskOpacity()
-	ui.Column(c.Key("opacity")).Gap(8).Padding(10, 10, 12, 10).Children(func() {
-		ui.Row(c.Key("head")).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "不透明度").FontSize(13).FontWeight(600).TextColor(white.Alpha(0.94)).Grow(1)
-			ui.Text(c, fmt.Sprintf("%d%%", int(math.Round(float64(v)*100)))).FontSize(12).FontFeatures("tnum").TextColor(white.Alpha(0.6))
-		})
-		bar := ui.Box(c.Key("track")).Height(20).Cursor(ui.CursorPointer).Label("歌词不透明度")
-		if bar.Pressed() {
-			x, _, _ := bar.PointerPosition()
-			if w := bar.LayoutBounds().W; w > 0 {
-				k := clamp01(x / w)
-				o := deskOpacityMin + (1-deskOpacityMin)*float64(k)
-				o = math.Round(o*20) / 20
-				if o >= 1 {
-					o = 0
-				}
-				if o != s.DeskOpacity {
-					s.DeskOpacity = o
-					if a.deskWin != nil {
-						a.deskWin.Invalidate()
-					}
-				}
-			}
-			m.opacityDrag = true
-		} else if m.opacityDrag {
-			m.opacityDrag = false
-			a.changed()
+func (a *app) deskOpacitySlider(l *live) {
+	st, m := &a.settings, &a.desk.more
+	at := nui.NewSignal(float64(a.deskOpacity()))
+	nui.Watch(from(l, a.deskOpacity), func(v, _ float32) { at.Set(math.Round(float64(v)*20) / 20) })
+	nui.Watch(at.Get, func(v, _ float64) {
+		o := math.Round(v*20) / 20
+		if o >= 1 {
+			o = 0
 		}
-		k := (v - deskOpacityMin) / (1 - deskOpacityMin)
-		bar.Draw(func(p *ui.Painter, r ui.Rect) {
-			track := ui.Rect{X: r.X, Y: r.Y + r.H/2 - 3, W: r.W, H: 6}
-			p.Fill(track, white.Alpha(0.12), 3)
-			p.Fill(ui.Rect{X: track.X, Y: track.Y, W: track.W * k, H: track.H}, lamp, 3)
-			x := r.X + k*r.W
-			x = max(r.X+9, min(x, r.X+r.W-9))
-			knob := ui.Rect{X: x - 9, Y: r.Y + r.H/2 - 9, W: 18, H: 18}
-			p.Shadow(knob, 9, 0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.35))
-			p.Fill(knob, white, 9)
+		if o == st.DeskOpacity || o == 0 && a.deskOpacity() == 1 {
+			return
+		}
+		st.DeskOpacity = o
+		if m.dragging {
+			a.deskMoreShow()
+		} else {
+			a.deskMoreSet(false)
+		}
+	})
+	nui.Column().Style(s.Gap(8), s.Padding(10, 10, 12, 10)).Children(func() {
+		nui.Row().Style(s.Align(s.Center)).Children(func() {
+			nui.Text("不透明度").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(nWhite(0.94)), s.Grow(1))
+			nui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(at.Get()*100))) }).
+				Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(nWhite(0.6)))
+		})
+		bar := nui.SliderBase(at, deskOpacityMin, 1, nui.SliderOptions{Step: 0.05}).Label("歌词不透明度").
+			Style(s.Height(20), s.Cursor(s.CursorPointer))
+		bar.OnPointer(func(e nui.PointerEvent) { a.deskDragged(e) })
+		bar.Draw(func(p *nui.Painter, r nui.Rect) {
+			k := float32((at.Peek() - deskOpacityMin) / (1 - deskOpacityMin))
+			track := nui.Rect{X: r.X, Y: r.Y + r.H/2 - 3, W: r.W, H: 6}
+			p.Fill(track, nWhite(0.12), 3)
+			p.Fill(nui.Rect{X: track.X, Y: track.Y, W: track.W * k, H: track.H}, nc(a.deskLamp()), 3)
+			x := max(r.X+9, min(r.X+k*r.W, r.X+r.W-9))
+			knob := nui.Rect{X: x - 9, Y: r.Y + r.H/2 - 9, W: 18, H: 18}
+			p.Shadow(knob, 9, 0, 1, 4, 0, s.RGBA(0, 0, 0, 0.35))
+			p.Fill(knob, nWhite(1), 9)
+		})
+		nui.Effect(func() {
+			at.Get()
+			l.rev.Get()
+			bar.Repaint()
 		})
 	})
+}
+
+// deskDragged follows a drag that changes a setting at each step, which is
+// saved as it ends.
+func (a *app) deskDragged(e nui.PointerEvent) {
+	m := &a.desk.more
+	switch e.Kind {
+	case nui.PointerPress:
+		m.dragging = e.Button == 0
+	case nui.PointerRelease, nui.PointerCancel:
+		if m.dragging {
+			m.dragging = false
+			a.changed()
+		}
+	}
 }

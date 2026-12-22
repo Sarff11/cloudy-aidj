@@ -382,17 +382,25 @@ func (st *barState) group(from, to int) float32 {
 }
 
 func drawBars(p *ui.Painter, r ui.Rect, st *barState, n int, color ui.Color, minH float32) {
+	for _, b := range barRects(r, st, n, minH) {
+		p.Fill(b, color, b.W/2)
+	}
+}
+
+// barRects are n bars of st across r, each at least minH tall.
+func barRects(r ui.Rect, st *barState, n int, minH float32) []ui.Rect {
 	gap := r.W / float32(n) * 0.38
 	w := (r.W - gap*float32(n-1)) / float32(n)
 	per := player.Bands / n
+	out := make([]ui.Rect, n)
 	for i := range n {
 		// Shape the response: low bands are loud already.
 		v := st.group(i*per, (i+1)*per)
 		v = v * v * 1.15
 		h := max(minH, min(r.H, r.H*v))
-		x := r.X + float32(i)*(w+gap)
-		p.Fill(ui.Rect{X: x, Y: r.Y + (r.H-h)/2, W: w, H: h}, color, w/2)
+		out[i] = ui.Rect{X: r.X + float32(i)*(w+gap), Y: r.Y + (r.H-h)/2, W: w, H: h}
 	}
+	return out
 }
 
 // segmented is a segmented control: segments of one width in a quiet

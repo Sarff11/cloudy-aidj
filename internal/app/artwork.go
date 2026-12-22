@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
+	nui "github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
@@ -23,7 +24,11 @@ import (
 // artwork is a cover, decoded and ready to draw, with what the player
 // derives from it: its color, and a blurred copy to fill a backdrop.
 type artwork struct {
-	bmp      *ui.Bitmap
+	bmp *ui.Bitmap
+	// data is what bmp was decoded from, which it keeps too, and pic the
+	// same picture for the windows on the new engine (picture).
+	data     []byte
+	pic      *nui.Bitmap
 	sticker  *stickerAnimation
 	backdrop *ui.Bitmap
 	tint     ui.Color // the cover's most vivid color
@@ -253,11 +258,12 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 	if _, n := pictureSize(url); n > 0 {
 		b = thumbnail(b, n)
 	}
+	b = stripPNGAlphaTransparency(stillCover(b))
 	bmp, img, err := decodeArt(b)
 	if err != nil {
 		return nil, err
 	}
-	a := &artwork{bmp: bmp, tint: dominantColor(img), size: len(b)}
+	a := &artwork{bmp: bmp, data: b, tint: dominantColor(img), size: len(b)}
 	if backdrop {
 		blurred := blurImage(img)
 		a.backdrop = ui.NewBitmap(blurred)

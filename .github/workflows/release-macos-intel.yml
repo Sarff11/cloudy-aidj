@@ -48,6 +48,9 @@ jobs:
         run: if [ -f resources/icon-mac.png ]; then cp resources/icon-mac.png resources/icon.png; fi
       - name: Build macOS apps and signed updates
         env:
+          # Keeps what cloudy-dev drives the windows of the new engine through;
+          # the inspector itself stays off in production.
+          MYGO_INSPECTOR: "1"
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build -platform "darwin/arm64,darwin/amd64"
       - name: Wait for release and upload macOS assets

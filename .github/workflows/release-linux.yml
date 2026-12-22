@@ -47,6 +47,9 @@ jobs:
       # MyGo needs no cgo: both architectures build on this runner.
       - name: Build Linux apps and signed updates
         env:
+          # Keeps what cloudy-dev drives the windows of the new engine through;
+          # the inspector itself stays off in production.
+          MYGO_INSPECTOR: "1"
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           MYGO_UPDATER_DELTA_FEEDS: >-
             https://github.com/${{ github.repository }}/releases/latest/download/update-{target}-gtk4.json

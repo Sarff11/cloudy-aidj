@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/legacy/ui"
+	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -104,9 +105,9 @@ func TestDeskLineSwaps(t *testing.T) {
 func TestDeskMoreOptions(t *testing.T) {
 	a := deskTestApp("夜空中最亮的星")
 	a.settings.DeskLyrics = true
-	tt := ui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1400)
-	tt.Frame()
-	tt.Frame()
+	tt := nui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1500)
+	defer tt.Close()
+	tt.Advance(time.Second)
 	for _, c := range []struct {
 		label string
 		got   func() bool
@@ -134,21 +135,81 @@ func TestDeskMoreOptions(t *testing.T) {
 	if !ok {
 		t.Fatal("no opacity slider")
 	}
-	tt.ClickAt(r.X+2, r.Y+r.H/2)
+	tt.ClickAt(nui.Point{X: r.X + 2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if o := a.deskOpacity(); o != deskOpacityMin {
 		t.Errorf("the slider at its start: opacity %v", o)
 	}
-	tt.ClickAt(r.X+r.W-1, r.Y+r.H/2)
+	tt.ClickAt(nui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	tt.Frame()
 	if a.settings.DeskOpacity != 0 || a.deskOpacity() != 1 {
 		t.Errorf("the slider at its end: opacity %v (%v)", a.deskOpacity(), a.settings.DeskOpacity)
 	}
 	// Standing, the lines don't line up.
 	a.settings.DeskVertical = true
+	a.desk.more.live.changed()
 	tt.Frame()
 	if tt.HasText("靠右") {
 		t.Error("offers lining up standing lyrics")
+	}
+	for name, got := range map[string][]string{"read once": tt.Untracked(), "never run again": tt.StaticEffects(), "memos gone": tt.DisposedMemos()} {
+		if len(got) > 0 {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// The panel picks one of the colors, and a color of one's own by its hex or
+// its red, green and blue, whose fields show what the others made of it; and
+// a font by its name.
+func TestDeskMoreColorAndFont(t *testing.T) {
+	a := deskTestApp("夜空中最亮的星")
+	a.settings.DeskLyrics = true
+	a.desk.more.h, a.desk.more.sat, a.desk.more.val = 0.92, 0.45, 1
+	tt := nui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1900)
+	defer tt.Close()
+	tt.Advance(time.Second)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	fill := func(field, text string) {
+		t.Helper()
+		// By its role: the word beside it has the same name.
+		in, ok := tt.AccessByRole(nui.RoleTextField, field)
+		if !ok {
+			t.Fatalf("no field %s among %q", field, tt.Texts())
+		}
+		tt.ClickAt(in.Bounds.Center())
+		tt.Command("selectAll")
+		tt.Type(text)
+		tt.Frame()
+	}
+	click("薄荷绿")
+	if a.settings.DeskColor != "mint" {
+		t.Errorf("clicked 薄荷绿: %q", a.settings.DeskColor)
+	}
+	click("自定义")
+	fill("HEX", "3366CC")
+	if a.settings.DeskColor != "#3366CC" {
+		t.Errorf("typed 3366CC: %q", a.settings.DeskColor)
+	}
+	fill("R", "255")
+	if a.settings.DeskColor != "#FF66CC" {
+		t.Errorf("typed a red of 255: %q", a.settings.DeskColor)
+	}
+	click("桌面歌词字体")
+	fill("搜索字体", "默认")
+	click("默认")
+	if a.settings.DeskFont != deskDefaultFont {
+		t.Errorf("chose the default font: %q", a.settings.DeskFont)
+	}
+	fill("搜索字体", "没有这个字体")
+	if !tt.HasText("没有找到匹配的字体") {
+		t.Error("finds a font there is none of")
 	}
 }
 
@@ -217,7 +278,8 @@ func TestDeskOptionsFrames(t *testing.T) {
 
 	a := deskTestApp("夜空中最亮的星")
 	a.settings.DeskLyrics = true
-	panel := ui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1300)
+	panel := nui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1300)
+	defer panel.Close()
 	panel.Frame()
 	panel.Advance(time.Second)
 	panel.Frame()

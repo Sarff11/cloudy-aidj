@@ -61,6 +61,16 @@ func automationQuiet() bool {
 	return automationDriving.Load() > 0 || time.Since(time.Unix(0, automationLast.Load())) < 2*time.Second
 }
 
+// showPanel shows win, a panel that takes the keyboard, opened from a small
+// window. The AI's in an isolated profile, a test beside the listener's own
+// work, stays hidden: it is driven and captured all the same.
+func showPanel(win *mygo.Window) {
+	if isolatedProfile && automationQuiet() {
+		return
+	}
+	win.Show()
+}
+
 func init() {
 	// Input sent here moves no cursor on the screen, yet Now Playing calms
 	// while the screen's cursor stands still (np_calm.go): the pointer is
@@ -487,6 +497,8 @@ func (a *app) automationWindow(name string) (*mygo.Window, error) {
 		w = a.deskWin
 	case "mini-panel":
 		w = a.more.miniMore.win
+	case "lyrics-panel":
+		w = a.desk.moreWin
 	default:
 		return nil, fmt.Errorf("unknown window %q", name)
 	}
@@ -847,16 +859,11 @@ func (a *app) automationState() automationState {
 			out.Together.Partner = m.Name
 		}
 	}
-	for _, name := range []string{"main", "mini", "lyrics"} {
+	for _, name := range []string{"main", "mini", "lyrics", "mini-panel", "lyrics-panel"} {
 		if w, err := a.automationWindow(name); err == nil {
 			x, y := automation.Size(w)
 			out.Windows = append(out.Windows, automationWindow{Name: name, Title: w.Title(), Width: x, Height: y, Visible: w.IsVisible(), Minimized: w.IsMinimized()})
 		}
-	}
-	// The mini window's panel, while it is open (mini_more.go).
-	if w, err := a.automationWindow("mini-panel"); err == nil {
-		x, y := automation.Size(w)
-		out.Windows = append(out.Windows, automationWindow{Name: "mini-panel", Title: w.Title(), Width: x, Height: y, Visible: w.IsVisible(), Minimized: w.IsMinimized()})
 	}
 	return out
 }
