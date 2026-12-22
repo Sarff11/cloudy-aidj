@@ -339,16 +339,18 @@ type app struct {
 	quitting         bool
 
 	settings     settings
-	settingsView settingsView    // the settings panel
-	shownLines   shownCache      // the lyrics shown, without credits if hidden
-	update       updateState     // the update pane, and the update it found
-	whatsNew     whatsNewState   // what the version updated to brought, said once
-	support      supportState    // the support page (支持 Cloudy), under 关于
-	cacheUsed    int64           // the bytes the song cache takes, -1 until measured
-	otherUsed    int64           // and the pictures' (art_disk.go)
-	updates      bool            // the update plugin is used (useUpdater)
-	fontList     []uiFont        // the fonts on offer here (fontChoices)
-	fontsLoaded  map[string]bool // the fonts of files registered, by id (loadFont)
+	settingsView settingsView        // the settings panel
+	shownLines   shownCache          // the lyrics shown, without credits if hidden
+	update       updateState         // the update pane, and the update it found
+	whatsNew     whatsNewState       // what the version updated to brought, said once
+	support      supportState        // the support page (支持 Cloudy), under 关于
+	cacheUsed    int64               // the bytes the song cache takes, -1 until measured
+	otherUsed    int64               // and the pictures' (art_disk.go)
+	updates      bool                // the update plugin is used (useUpdater)
+	fontList     []uiFont            // the fonts on offer here (fontChoices)
+	fontsLoaded  map[string]bool     // the fonts of files registered, by id (loadFont)
+	fontGets     map[string]*fontGet // the fonts downloading, or that failed to, by id
+	fontsAway    map[string]bool     // the fonts on offer that would download first, by id (fontChoices)
 
 	// The songs saved to disk, the ones on their way there, and where both
 	// are kept.

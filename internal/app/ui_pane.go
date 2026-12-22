@@ -581,6 +581,9 @@ type choice struct {
 	// membership it takes, marked.
 	family func(option string) string
 	needs  func(option string) *music.Needs
+	// note, if given, is said faintly after an option, "" for nothing: one
+	// with a note can be picked again.
+	note func(option string) string
 }
 
 // valueSelect is a select as the settings' rows have it: the value and its
@@ -597,6 +600,12 @@ func (a *app) valueSelect(o choice) ui.Element {
 		}
 		if o.needs != nil {
 			ui.DynamicOn(option, func(v string) { needsTag(o.needs(v)) })
+		}
+		if o.note != nil {
+			note := now(func() string { return o.note(option()) })
+			ui.Show(func() bool { return note() != "" }, func() {
+				ui.Text(note).Style(s.SingleLine(true), s.Shrink(0), s.FontSize(11.5), s.TextColor(ink.faint))
+			})
 		}
 	}
 	key := "select:" + o.label
@@ -659,7 +668,7 @@ func (a *app) valueSelect(o choice) ui.Element {
 						}
 					}).OnPress(held.Set).OnClick(func() {
 						open.Set(false)
-						if v != o.at() {
+						if v != o.at() || o.note != nil && o.note(v) != "" {
 							o.pick(v)
 						}
 					})

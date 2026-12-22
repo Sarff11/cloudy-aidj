@@ -83,7 +83,15 @@ func (a *app) fontSelect(key, label string, lyric bool, lang int) {
 			}
 			return defaultFontFamily()
 		}
-		a.valueSelect(choice{label: label, at: just(chosen), options: func() []string { return labels }, family: own, pick: func(chosen string) {
+		note := func(label string) string {
+			for _, f := range fonts {
+				if f.label == label {
+					return a.fontNote(f)
+				}
+			}
+			return ""
+		}
+		a.valueSelect(choice{label: label, at: just(chosen), options: func() []string { return labels }, family: own, note: note, pick: func(chosen string) {
 			switch chosen {
 			case moreFonts:
 				a.openFontPicker(lyric, lang)

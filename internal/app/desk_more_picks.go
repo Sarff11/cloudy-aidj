@@ -308,6 +308,7 @@ func (a *app) deskFontSelect(l *live) {
 // A deskFontItem is a font of the list: a heading, or a font to choose.
 type deskFontItem struct {
 	id, label, family, heading string
+	note                       string // said after the label (fontNote)
 }
 
 // deskFontItems are the fonts that query finds: those on offer, then the
@@ -323,7 +324,7 @@ func (a *app) deskFontItems(query string) []deskFontItem {
 		if !finds(f.label) {
 			continue
 		}
-		it := deskFontItem{id: f.id, label: f.label}
+		it := deskFontItem{id: f.id, label: f.label, note: a.fontNote(f)}
 		if f.id == "" {
 			it.id = deskDefaultFont
 		}
@@ -399,10 +400,8 @@ func (a *app) deskFontRowOf(l *live, it deskFontItem, lamp func(float32) func() 
 	}
 	chosen := from(l, func() bool { return st.DeskFont == it.id })
 	ui.ButtonBase().Label(it.label).Checked(chosen).OnClick(func() {
-		if f := fontOf(it.id); f.id != "" {
-			a.loadFontOf(f.id)
-		}
 		st.DeskFont = it.id
+		a.loadFont()
 		a.deskMoreSet(false)
 	}).Style(
 		s.Width(s.Fill), s.Height(deskFontRow), s.PaddingX(10), s.Gap(8), s.Radius(8), s.Align(s.Center), s.Justify(s.Start),
@@ -416,6 +415,9 @@ func (a *app) deskFontRowOf(l *live, it deskFontItem, lamp func(float32) func() 
 		name := ui.Text(it.label).Style(s.FontSize(13.5), s.TextColor(nWhite(0.92)), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true))
 		if it.family != "" {
 			name.Style(s.Font(it.family))
+		}
+		if it.note != "" {
+			ui.Text(it.note).Style(s.FontSize(11), s.TextColor(nWhite(0.45)), s.Shrink(0), s.SingleLine(true))
 		}
 		ui.Show(chosen, func() { ui.Icon(iconCheck).Style(s.Width(12), s.Height(12), s.TextColor(lamp(1))) })
 	})
