@@ -1,6 +1,6 @@
 package ui
 
-// ListRow gives a row its shared context, index, selection and list focus.
+// ListRow gives a row its shared context, index and selection.
 type ListRow struct {
 	Context  *Context
 	Index    int
@@ -8,8 +8,7 @@ type ListRow struct {
 	selected bool
 }
 
-func (r ListRow) Selected() bool    { return r.owner.Valid() && r.selected }
-func (r ListRow) ListFocused() bool { return r.owner.FocusWithin() }
+func (r ListRow) Selected() bool { return r.owner.Valid() && r.selected }
 
 type listSpec struct {
 	state *ListState
@@ -84,7 +83,7 @@ func (e Element) Rows(row func(ListRow)) Element {
 			selected = n.c.row.chosen
 		}
 		row(ListRow{Context: makeContext(n.c), Index: i, owner: e, selected: selected})
-	}, plainList)
+	})
 	n.c.rt.endBuild()
 	return e
 }

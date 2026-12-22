@@ -4,7 +4,6 @@ import (
 	"math"
 	"strings"
 
-	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/text"
 	transfer "github.com/egoist/mygo/transfer"
@@ -127,11 +126,8 @@ const (
 	// flagInert marks what shows but takes neither the pointer nor the
 	// focus, hidden from assistive technology, as a page going away.
 	flagInert
-	// flagPage marks a page of a Router: the elements inside keep their
-	// state while the page is in the history, shown or not.
-	flagPage
 	// flagFocusTarget marks an element the focus goes to but Tab does not
-	// stop at, as a Router's page.
+	// stop at.
 	flagFocusTarget
 	// flagDividers marks an element drawing lines between its children,
 	// listed in Context.dividers.
@@ -394,9 +390,6 @@ type node struct {
 	accValue    string
 	accRange    [3]float64
 	hasRange    bool
-	// accFill describes the element to assistive technology further, as
-	// a code editor its text and selection.
-	accFill func(n *platform.AccessNode)
 	// accStep is how far the keys move the value of a range.
 	accStep float64
 
@@ -413,7 +406,7 @@ type node struct {
 	// list is the List the element is, while it builds and lays out, and
 	// listRow is set on the elements holding its rows, rowIndex their row.
 	// rowsOf is the list whose rows the element holds for assistive
-	// technology, and takes the keys for: the list, or its Table.
+	// technology, and takes the keys for: the list.
 	// popover is the anchor of the panel of a popover.
 	popover  *node
 	list     *listFrame
@@ -427,10 +420,7 @@ type node struct {
 	// placeOn is a sibling, laid out in the parent's flow, whose box an
 	// absolute element's insets are measured from instead of the parent's.
 	// A split uses it to keep its handle on the divider.
-	placeOn *node
-	// overflow is set on a toolbar, whose layout notes there the controls
-	// it had no room for, and takes them out of the flow, collapsed.
-	overflow  *[]toolbarItem
+	placeOn   *node
 	collapsed bool
 	// segment marks a segment of a segmented control or a group of
 	// toggles.
@@ -453,14 +443,8 @@ type node struct {
 	setPos, setSize int
 	choosesItems    bool
 	search          bool
-	// description tells assistive technology more than the name, and
-	// invalid marks a value that is not valid (Description, Error).
+	// description tells assistive technology more than the name.
 	description string
-	invalid     bool
-	// field is set on a Field, form on a Form, whose layout makes its
-	// labels as wide as the widest.
-	field *fieldParts
-	form  *formBuild
 	// rowMinW is the least width of the rows of a list scrolling sideways,
 	// as a table's; followX is the scroll container whose horizontal
 	// offset the element's content follows, as a table's header follows
@@ -469,16 +453,10 @@ type node struct {
 	rowMinW float32
 	followX *node
 	sort    int8
-	// colFit fits a column of a table to its cells as it lays out.
-	colFit *tableFit
 	// level is how deep an item of a tree is, from 1, and expandable
 	// marks one with children.
 	level      int
 	expandable bool
-	// chooseMany marks a GridView choosing several items, and gridFit is
-	// how many columns its items took.
-	chooseMany bool
-	gridFit    *gridFit
 	tl         *text.Layout
 	measured
 	// lay says what the layout cache may do with the element
@@ -796,9 +774,8 @@ func (e *node) MinHeight(v float32) *node { e.minH = px(v); return e }
 func (e *node) MaxWidth(v float32) *node  { e.maxW = px(v); return e }
 func (e *node) MaxHeight(v float32) *node { e.maxH = px(v); return e }
 
-// MinWidthPercent, MinHeightPercent, MaxWidthPercent and MaxHeightPercent
+// MinHeightPercent, MaxWidthPercent and MaxHeightPercent
 // bound the size by a percentage of the parent's.
-func (e *node) MinWidthPercent(p float32) *node  { e.minW = percent(p); return e }
 func (e *node) MinHeightPercent(p float32) *node { e.minH = percent(p); return e }
 func (e *node) MaxWidthPercent(p float32) *node  { e.maxW = percent(p); return e }
 func (e *node) MaxHeightPercent(p float32) *node { e.maxH = percent(p); return e }
@@ -860,13 +837,12 @@ func (e *node) Right(v float32) *node  { e.inset[1] = px(v); e.unlog(1, logInset
 func (e *node) Bottom(v float32) *node { e.inset[2] = px(v); return e }
 func (e *node) Left(v float32) *node   { e.inset[3] = px(v); e.unlog(3, logInset); return e }
 
-// TopPercent, RightPercent, BottomPercent and LeftPercent place the
+// TopPercent, RightPercent and LeftPercent place the
 // element as Top, Right, Bottom and Left do, by a percentage of the
 // parent's height or width.
-func (e *node) TopPercent(p float32) *node    { e.inset[0] = percent(p); return e }
-func (e *node) RightPercent(p float32) *node  { e.inset[1] = percent(p); e.unlog(1, logInset); return e }
-func (e *node) BottomPercent(p float32) *node { e.inset[2] = percent(p); return e }
-func (e *node) LeftPercent(p float32) *node   { e.inset[3] = percent(p); e.unlog(3, logInset); return e }
+func (e *node) TopPercent(p float32) *node   { e.inset[0] = percent(p); return e }
+func (e *node) RightPercent(p float32) *node { e.inset[1] = percent(p); e.unlog(1, logInset); return e }
+func (e *node) LeftPercent(p float32) *node  { e.inset[3] = percent(p); e.unlog(3, logInset); return e }
 
 // Anchor is a point of a box: a corner, the middle of a side, or the
 // center.
@@ -964,13 +940,6 @@ func (e *node) AttachTo(target *node, at, self Anchor) *node {
 // keeps typing while the user picks in them, as a combobox's options or a
 // code editor's completions and find buttons.
 func (e *node) KeepFocus() *node { e.flags |= flagKeepFocus; return e }
-
-// Access has fn describe the element further to assistive technology,
-// as it builds the element's node, only while assistive technology reads
-// the window: what costs too much to give every frame, as the text of a
-// large document. The node is a type internal to this module, so only
-// its packages describe elements so, as package ui/editor does.
-func (e *node) Access(fn func(n *platform.AccessNode)) *node { e.accFill = fn; return e }
 
 // AspectRatio makes the height the width divided by r.
 func (e *node) AspectRatio(r float32) *node { e.aspect = r; return e }

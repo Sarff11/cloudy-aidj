@@ -1,12 +1,11 @@
 package ui
 
-// buttonStyle is how the buttons being built look: as on their own, in a
-// toolbar, or as the segments of a ToggleGroup or Segmented.
+// buttonStyle is how the buttons being built look: as on their own, or as
+// the segments of a ToggleGroup or Segmented.
 type buttonStyle uint8
 
 const (
 	ownButtons buttonStyle = iota
-	toolbarButtons
 	segmentButtons
 )
 

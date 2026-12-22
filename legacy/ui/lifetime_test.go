@@ -115,17 +115,12 @@ func TestListStateFocusAndShortcutsFollowCurrentBuild(t *testing.T) {
 	}
 }
 
-// Table's inner scroll element is not its focus owner. Resolve the owner
-// before row building so List, Table and Outline share the API.
+// Resolve the focus owner before row building.
 func TestListStateFocusDuringRowBuild(t *testing.T) {
-	for _, name := range []string{"list", "table", "outline"} {
+	for _, name := range []string{"list"} {
 		t.Run(name, func(t *testing.T) {
 			var list ListState
-			var outline OutlineState[string]
 			s := &list
-			if name == "outline" {
-				s = &outline.List
-			}
 			var id uint64
 			keys := 0
 			nested, within := false, false
@@ -148,10 +143,6 @@ func TestListStateFocusDuringRowBuild(t *testing.T) {
 				switch name {
 				case "list":
 					e = coreList(c, s, 1, func(int) { row() })
-				case "table":
-					e = coreTable(c, s, []TableColumn{{Title: "Name"}}, 1, func(int, int) { row() })
-				case "outline":
-					e = coreOutline(c, &outline, []string{"file"}, func(string) []string { return nil }, func(string) { row() })
 				}
 				e.Grow(1)
 				id = e.ID()

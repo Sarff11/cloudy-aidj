@@ -217,36 +217,18 @@ func TestRTLRangeSlider(t *testing.T) {
 	}
 }
 
-// TestRTLArrows moves along rows with the arrows the way they point: tabs,
-// ratings, steppers and toolbars go to their next with Left right to
+// TestRTLArrows moves along rows with the arrows the way they point:
+// ratings and steppers go to their next with Left right to
 // left.
 func TestRTLArrows(t *testing.T) {
-	tab, stars := 0, 2
+	stars := 2
 	step := 5.0
 	tt := rtlTester(func(c *context) {
 		coreColumn(c).Gap(10).Children(func() {
-			coreTabs(c, &tab, "One", "Two", "Three")
 			coreRating(c, &stars, 5).Label("Stars")
 			coreStepper(c, &step, 0, 10, 1).Label("Step")
-			coreToolbar(c, func() {
-				coreButton(c, "Cut")
-				coreButton(c, "Copy")
-			}).Label("Edit")
 		})
 	}, 400, 300)
-	one, two := at(t, tt, "One"), at(t, tt, "Two")
-	if two.X >= one.X {
-		t.Errorf("right to left, the second tab is at %v, right of the first at %v", two.X, one.X)
-	}
-	tt.Click("One")
-	tt.Key(0, KeyLeft)
-	if tab != 1 {
-		t.Errorf("Left chose tab %d, want 1", tab)
-	}
-	tt.Key(0, KeyRight)
-	if tab != 0 {
-		t.Errorf("Right chose tab %d, want 0", tab)
-	}
 	tt.Key(0, KeyTab)
 	tt.Key(0, KeyLeft)
 	if stars != 3 {
@@ -256,43 +238,6 @@ func TestRTLArrows(t *testing.T) {
 	tt.Key(0, KeyLeft)
 	if step != 6 {
 		t.Errorf("Left stepped to %v, want 6", step)
-	}
-	tt.Key(0, KeyTab)
-	if !tt.Focused("Cut") {
-		t.Fatal("Tab did not go into the toolbar")
-	}
-	tt.Key(0, KeyLeft)
-	if !tt.Focused("Copy") {
-		t.Errorf("Left in the toolbar did not go to Copy")
-	}
-	if cut, copy := at(t, tt, "Cut"), at(t, tt, "Copy"); copy.X >= cut.X {
-		t.Errorf("right to left, Copy is at %v, right of Cut at %v", copy.X, cut.X)
-	}
-}
-
-// TestRTLTree opens an item of a tree with Left right to left and closes
-// it with Right, its arrow before its label at the right.
-func TestRTLTree(t *testing.T) {
-	open := false
-	tt := rtlTester(func(c *context) {
-		coreTree(c, func() {
-			coreTreeItem(c, "Folder", &open, func() {
-				coreTreeItem(c, "File", nil, nil)
-			})
-		}).Width(200).Label("Files")
-	}, 200, 200)
-	tt.Click("Folder")
-	tt.Key(0, KeyLeft)
-	if !open {
-		t.Fatal("Left did not open the item")
-	}
-	folder, file := at(t, tt, "Folder"), at(t, tt, "File")
-	if file.X+file.W >= folder.X+folder.W {
-		t.Errorf("right to left, the child ends at %v, not indented left of its parent ending at %v", file.X+file.W, folder.X+folder.W)
-	}
-	tt.Key(0, KeyRight)
-	if open {
-		t.Error("Right did not close the item")
 	}
 }
 
@@ -318,29 +263,6 @@ func TestRTLSplit(t *testing.T) {
 	tt.Key(0, KeyLeft)
 	if size <= 130 {
 		t.Errorf("Left made the pane %v wide, want wider", size)
-	}
-}
-
-// TestRTLTable lays a table's columns out from the right, resizing them
-// from their left edges.
-func TestRTLTable(t *testing.T) {
-	var s ListState
-	cols := []TableColumn{{Title: "Name", Width: 100}, {Title: "Size", Width: 80}}
-	tt := rtlTester(func(c *context) {
-		coreTable(c, &s, cols, 3, func(row, col int) {
-			coreText(c, []string{"file", "1 KB"}[col])
-		}).Fill()
-	}, 400, 200)
-	name, size := at(t, tt, "Name"), at(t, tt, "Size")
-	if name.X < size.X || name.X < 300 {
-		t.Fatalf("right to left, Name is at %v and Size at %v", name.X, size.X)
-	}
-	// Name's column spans 300 to 400: its end edge is at 300.
-	tt.Press(301, 10)
-	tt.Move(281, 10)
-	tt.Release(281, 10)
-	if w, ok := s.Columns.width(&cols[0]); !ok || w != 120 {
-		t.Errorf("dragging Name's edge 20 to the left made it %v wide (%v), want 120", w, ok)
 	}
 }
 

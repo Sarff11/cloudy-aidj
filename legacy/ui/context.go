@@ -32,30 +32,16 @@ type context struct {
 	overlay  *node
 	nextKey  any
 	keySet   bool
-	// tree is the Tree being built, for its items.
-	tree *treeBuild
-	// buttons is how the buttons being built look, in a toolbar or a
+	// buttons is how the buttons being built look, in a
 	// group of toggles.
-	buttons buttonStyle
-	// form and accordion are the Form and the Accordion being built, for
-	// their fields and sections.
-	form      *formBuild
+	buttons   buttonStyle
 	accordion *accordionBuild
 	// checks is the CheckboxGroup being built.
 	checks *checkGroup
-	// row is the row of a List or a Table being built, and sidebar the
-	// Sidebar.
-	row     *rowBuild
-	sidebar *sidebarBuild
+	// row is the row of a List being built.
+	row *rowBuild
 	// reveal lists the elements to scroll into view (ScrollIntoView).
 	reveal []*node
-	// router is the Router whose page is being built, for Links; routers
-	// counts the Routers built, the first of which takes the window's
-	// keys for going back and forward. inert is set while a page going
-	// away is built, whose shortcuts wait.
-	router  *Router
-	routers int
-	inert   bool
 	// spare are the chunks of the frame before, which the engine keeps
 	// while elements of that frame may leave with an exit transition, to
 	// copy them (engine.exitsBuilt).
@@ -119,7 +105,6 @@ func (c *context) reset(now time.Time, w, h float32) {
 	c.w, c.h = w, h
 	c.theme = c.rt.defaultTheme()
 	c.rt.lang = c.rt.host.locale()
-	c.tree = nil
 	clear(c.reveal)
 	c.reveal = c.reveal[:0]
 	clear(c.transitions)
@@ -128,7 +113,6 @@ func (c *context) reset(now time.Time, w, h float32) {
 	c.sortedUses = c.sortedUses[:0]
 	clear(c.dividers)
 	c.dividers = c.dividers[:0]
-	c.router, c.routers, c.inert = nil, 0, false
 	root := c.alloc()
 	root.c = c
 	root.id = 1
@@ -395,12 +379,11 @@ func (c *context) Invalidate() { c.rt.host.invalidate() }
 func (c *context) AnimationFrame() { c.rt.animating = true }
 
 // DisableAnimations makes the values that animate in this frame
-// (AnimateTo, Animate, Spring), the element transitions and the pages of
-// routers go to their targets at once, as SwiftUI's disablesAnimations:
+// (AnimateTo, Animate, Spring) and the element transitions go to their targets at once, as SwiftUI's disablesAnimations:
 // for a change that should not show as motion, as restoring a window's
 // state or jumping to a search result. Call it before building what
-// changes. Keyframes and timelines, which play on their own rather than
-// towards a target, go on as they were: Seek a Timeline to jump it.
+// changes. Keyframes, which play on their own rather than
+// towards a target, go on as they were.
 func (c *context) DisableAnimations() { c.rt.instantFrame = c.rt.frame }
 
 // instant reports whether this frame shows changes at once
@@ -419,11 +402,11 @@ func (c *context) WriteClipboard(s string) { c.rt.host.writeClipboard(s) }
 
 // Announce asks screen readers to read text out once, after what they
 // are reading, for news the keyboard focus does not bring, as a search
-// done or a file saved: a Router announces the title of a page it shows,
-// and a toast its text. It does nothing while no assistive technology
+// done or a file saved: a toast announces
+// its text. It does nothing while no assistive technology
 // reads the window.
 func (c *context) Announce(text string) {
-	if text != "" && !c.inert {
+	if text != "" {
 		c.rt.announcements = append(c.rt.announcements, text)
 	}
 }
@@ -460,8 +443,8 @@ func (c *context) OpenURLThen(url string, done func(err error)) {
 // check box, switch or radio button Space, so that Enter can press a
 // dialog's default button.
 func (c *context) Shortcut(mods Modifiers, key Key) bool {
-	if !c.insideModal() || c.inert {
-		return false // behind a dialog, or in a page going away
+	if !c.insideModal() {
+		return false // behind a dialog
 	}
 	return c.rt.shortcut(0, mods, key)
 }
@@ -491,11 +474,6 @@ type state struct {
 	pendingSubmit bool
 	pendingChange bool
 	noticeQueued  bool
-
-	// rowPressed marks a row of a list the pointer pressed, until the
-	// release; pressChose, that the press chose it, so that its click does
-	// not choose again.
-	rowPressed, pressChose bool
 
 	world scene.Affine
 	clips bool
@@ -626,7 +604,6 @@ type state struct {
 	crec         *contentRec
 	pose         *poseRec
 	sequences    map[any]*sequence
-	timelines    map[any]*timelineState
 	shortcuts    []shortcut
 	delivered    []shortcut
 
@@ -644,8 +621,6 @@ type state struct {
 	// scope is the dialog the element was in, 0 for none, and anchor the
 	// element it was a popover of (AttachTo, PopoverBase).
 	scope, anchor uint64
-	// page is the Router's page the element was in, 0 for none.
-	page uint64
 	// trec is what the element's Transition keeps, by the engine's
 	// transitions, when it has one.
 	trec *transition
@@ -709,6 +684,3 @@ func (rt *engine) unlook(s *state) {
 
 // textSystem is the shared text system.
 func textSystem() *text.System { return text.Shared() }
-
-// sceneColor converts a color for the scene.
-func sceneColor(c Color) scene.Color { return c.scene() }

@@ -16,7 +16,7 @@ import (
 )
 
 var parts = map[string]string{
-	"TabsParts": "tabsParts", "SelectParts": "selectParts", "ComboboxParts": "comboboxParts",
+	"SelectParts": "selectParts", "ComboboxParts": "comboboxParts",
 	"CollapsibleParts": "collapsibleParts", "SegmentedParts": "segmentedParts", "ToastParts": "toastParts",
 }
 
@@ -463,7 +463,7 @@ func generate(out *bytes.Buffer, fs *token.FileSet, fn *ast.FuncDecl) {
 	// A constructor, which builds controls in the frame of its context:
 	// their input applies as it returns (see ui/value_input.go).
 	constructor := false
-	if r == "" || r == "Router" || r == "Route" || r == "ListState" {
+	if r == "" || r == "ListState" {
 		frameParam := ""
 		if fn.Type.Params != nil {
 			for _, p := range fn.Type.Params.List {

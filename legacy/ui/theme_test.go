@@ -6,7 +6,7 @@ import (
 )
 
 func TestSpacingScalesWidgets(t *testing.T) {
-	type sizes struct{ button, check, tab Rect }
+	type sizes struct{ button, check Rect }
 	measure := func(spacing float32) sizes {
 		tt := coreNewTester(func(c *context) {
 			th := *c.Theme()
@@ -14,15 +14,13 @@ func TestSpacingScalesWidgets(t *testing.T) {
 			c.SetTheme(&th)
 			coreColumn(c).AlignItems(Start).Children(func() {
 				coreButton(c, "OK").Label("button")
-				on, tab := false, 0
+				on := false
 				coreCheckbox(c, &on, "").Label("check")
-				coreTabs(c, &tab, "One", "Two")
 			})
 		}, 400, 300)
 		var s sizes
 		s.button, _ = tt.Find("button")
 		s.check, _ = tt.Find("check")
-		s.tab, _ = tt.Find("One")
 		return s
 	}
 	compact, normal, roomy, unset := measure(3), measure(4), measure(5), measure(0)
@@ -39,15 +37,6 @@ func TestSpacingScalesWidgets(t *testing.T) {
 		if !(got[0].W < got[1].W && got[1].W < got[2].W && got[0].H < got[1].H && got[1].H < got[2].H) {
 			t.Errorf("the %s does not grow with the spacing: %v", name, got)
 		}
-	}
-	// The text of a tab sits in its padding: 3 units to the left.
-	for _, s := range []sizes{compact, normal, roomy} {
-		if s.tab.W <= 0 {
-			t.Fatal("no tab")
-		}
-	}
-	if !(compact.tab.X < normal.tab.X && normal.tab.X < roomy.tab.X) {
-		t.Errorf("the tabs' padding does not follow the spacing: %v, %v, %v", compact.tab.X, normal.tab.X, roomy.tab.X)
 	}
 }
 

@@ -94,26 +94,6 @@ func (r *Handle) Focus(window ...*Context) {
 // RequestFocus is an alias for Focus.
 func (r *Handle) RequestFocus(window ...*Context) { r.Focus(window...) }
 
-// CancelFocus cancels pending focus in the selected window, or every binding.
-func (r *Handle) CancelFocus(window ...*Context) {
-	if r == nil || r.state == nil {
-		return
-	}
-	if len(window) > 1 {
-		panic("ui: Handle.CancelFocus accepts one Context")
-	}
-	if len(window) == 1 {
-		if b := r.binding(window[0].runtime(), false); b != nil {
-			b.requested = false
-		}
-		return
-	}
-	r.state.pending = false
-	for _, b := range r.state.bindings {
-		b.requested = false
-	}
-}
-
 // Bind gives the handle this control's identity in the current window.
 func (e Element) Bind(r *Handle) Element {
 	n := e.node()

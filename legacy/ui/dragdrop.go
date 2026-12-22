@@ -12,7 +12,7 @@ import (
 // with a copy of the element following the pointer; Drop and DragOver make
 // an element take values of a type, the innermost under the pointer taking
 // them. Escape gives up a drag. Lists and grids reorder their rows by
-// dragging them (ListState.Reorder, GridState.Reorder).
+// dragging them (ListState.Reorder).
 
 // dragStart is how far the pointer moves pressing a source before it
 // drags it.

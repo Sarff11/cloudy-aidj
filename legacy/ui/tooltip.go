@@ -76,7 +76,7 @@ func tooltipBase(c *context, anchor *node, fn func(tip *node)) (*node, bool) {
 	if anchor.st.clicks > 0 || slices.ContainsFunc(rt.downs, func(id uint64) bool { return rt.pressedWithin(id, anchor) }) {
 		rt.tips.dismissed = anchor.id
 	}
-	if c.inert || rt.showTooltip(c) != anchor.id || rt.tips.dismissed == anchor.id {
+	if rt.showTooltip(c) != anchor.id || rt.tips.dismissed == anchor.id {
 		return nil, false
 	}
 	var tip *node

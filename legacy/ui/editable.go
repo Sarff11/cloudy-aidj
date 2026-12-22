@@ -24,13 +24,13 @@ const renameDelay = 500 * time.Millisecond
 // selected. Enter keeps what was typed, as moving the focus away does, and
 // Escape goes back; Changed reports a new value.
 //
-// In a List's or a Table's rows, the list keeps the focus and the text
+// In a List's rows, the list keeps the focus and the text
 // takes none: Enter on macOS, and F2, edit the text of the row chosen,
 // while a double click on the row is Submitted; a click on the text of a
 // row already chosen edits it, once a second click would no longer make a
 // double click.
 //
-//	ui.Table(c, &app.files, cols, len(app.names), func(row, col int) {
+//	ui.List(c, &app.files, len(app.names), func(row int) {
 //		if ui.EditableText(c, &app.names[row]).Changed() {
 //			app.rename(row)
 //		}

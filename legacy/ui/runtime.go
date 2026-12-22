@@ -197,12 +197,9 @@ type engine struct {
 	// The focus groups of the frame, the group of each element of the
 	// focus order in one, and the element of each that had the focus
 	// last.
-	// clickLater are the elements the view clicked, as a toolbar's
-	// overflow menu does, whose clicks the next pass sees.
-	clickLater []uint64
-	groups     map[uint64]groupInfo
-	memberOf   map[uint64]uint64
-	groupLast  map[uint64]uint64
+	groups    map[uint64]groupInfo
+	memberOf  map[uint64]uint64
+	groupLast map[uint64]uint64
 	// openers are the elements that had the focus as overlays opened, by
 	// overlay; downs the elements the pointer went down on since the last
 	// pass (0 for none), for PressedOutside.
@@ -264,17 +261,9 @@ type engine struct {
 	// downing counts the presses pointerDown is handling, and ups holds the
 	// releases (button, clicks) that came meanwhile, through a main loop
 	// a handler ran nested, for it to apply once the press is recorded.
-	downing int
-	ups     [][2]int
-	// listMenu and listDrag are the parts of lists a right-click and a
-	// drag reach, set as the first list builds, and cellClick and
-	// cellInBlock the parts of tables choosing cells a click and a press
-	// reach, set as the first of those builds, so apps without them do not
-	// link them.
-	listMenu    func(rt *engine, chain []uint64, x, y float32)
-	listDrag    func(rt *engine)
-	cellClick   func(f *listFrame, x, y float32, mods Modifiers)
-	cellInBlock func(f *listFrame, x, y float32) bool
+	downing  int
+	ups      [][2]int
+	listMenu func(rt *engine, chain []uint64)
 	// pressDragger is the element around the one pressed that drags a
 	// value, which takes the press as it moves (dragMove), or 0.
 	pressDragger uint64
@@ -393,10 +382,6 @@ type engine struct {
 	closing      bool // the window closed during a frame, which closes the engine as it ends
 	dropFormats  []transfer.Format
 	dropScratch  []transfer.Format
-	// kept are the pages of the history that Routers keep, and commitPage
-	// the page around the elements being committed.
-	kept       map[uint64]bool
-	commitPage uint64
 	// commitHidden is set while commit is inside a Hidden element.
 	commitHidden bool
 	// announcements are the texts for assistive technology to read out
@@ -418,16 +403,8 @@ type engine struct {
 	prefs      Preferences
 	prefsKnown bool
 	// lang is the language the app shows, read as each frame starts.
-	lang string
-	// fmtRegion and fmtLocale are the formats the controls write dates
-	// in, worked out of the language and the system's formats, fmtSys
-	// (context.formats); fmtCache keeps what they wrote.
-	fmtKnown  bool
-	fmtLang   string
-	fmtSys    i18n.Region
-	fmtRegion i18n.Region
-	fmtLocale string
-	fmtCache  map[fmtKey]string
+	lang     string
+	fmtCache map[fmtKey]string
 	// theme is the default theme, which follows the appearance and the
 	// preferences, made once until they change (themeOK); each pass
 	// starts from a copy, passTheme, which the view may change.
@@ -568,9 +545,6 @@ func (rt *engine) runFrame() {
 	}
 	rt.dragScroll()
 	rt.scrollTextSelection()
-	if rt.listDrag != nil {
-		rt.listDrag(rt)
-	}
 
 	if rt.exitsBuilt {
 		// The last frame's elements stay as they are while this one builds,
@@ -595,7 +569,6 @@ func (rt *engine) runFrame() {
 			rt.painted = [3]float32{w, h, scale}
 		}
 		rt.nextRegs = rt.nextRegs[:0]
-		clear(rt.kept)
 		rt.c.reset(now, appW, h)
 		rt.view(&rt.c)
 		if rt.closing {
@@ -947,14 +920,6 @@ func (rt *engine) endText() {
 // endPass forgets the input the pass handled.
 func (rt *engine) endPass() {
 	rt.forgetInput()
-	// Clicks the view gave its elements, which the next pass sees.
-	for _, id := range rt.clickLater {
-		if s := rt.states[id]; s != nil {
-			s.clicks++
-			s.clickMods = 0
-		}
-	}
-	rt.clickLater = rt.clickLater[:0]
 	rt.menu.chosen = 0
 	// A shortcut the view did not ask for again, as it changed: what
 	// this frame built may take the key (settleKeys).
@@ -986,8 +951,7 @@ func (rt *engine) forgetInput() {
 	}
 }
 
-// prune forgets the elements the frame did not build, but those of the
-// pages Routers keep.
+// prune forgets the elements the frame did not build.
 func (rt *engine) prune() {
 	if d := rt.drag; d != nil && d.native {
 		if s := rt.states[d.src]; s == nil || s.seen != rt.frame || s.pass != rt.pass {
@@ -999,50 +963,26 @@ func (rt *engine) prune() {
 			if rt.pressed == s {
 				rt.pressed = nil
 			}
-			if !rt.keptAlive(s) {
-				if s.textAdapter != nil {
-					s.textAdapter.release()
-				}
-				delete(rt.states, id)
-				if rt.scrollDrag.st == s {
-					rt.scrollDrag.st = nil
-				}
-				// Recycle the state itself, without keeping the editor,
-				// local resources or callbacks of the element that went.
-				*s = state{text: s.text.emptied()}
-				if len(rt.free) < maxFree {
-					rt.free = append(rt.free, s)
-				}
+			if s.textAdapter != nil {
+				s.textAdapter.release()
+			}
+			delete(rt.states, id)
+			if rt.scrollDrag.st == s {
+				rt.scrollDrag.st = nil
+			}
+			// Recycle the state itself, without keeping the editor,
+			// local resources or callbacks of the element that went.
+			*s = state{text: s.text.emptied()}
+			if len(rt.free) < maxFree {
+				rt.free = append(rt.free, s)
 			}
 		}
 	}
 	rt.restoreFocus()
-	// The focus does not stay in a page kept out of sight.
-	if s := rt.states[rt.focused]; s != nil && (s.seen != rt.frame || s.pass != rt.pass) {
-		rt.focused = 0
-	}
 }
 
 // maxFree is how many pruned states the engine keeps for new elements.
 const maxFree = 256
-
-// keptAlive reports whether a state the frame did not build is in a page
-// that a Router keeps: one of its history, or inside one.
-func (rt *engine) keptAlive(s *state) bool {
-	if len(rt.kept) == 0 {
-		return false
-	}
-	for n := 0; s != nil && n < 64; n++ {
-		if rt.kept[s.id] {
-			return true
-		}
-		if s.page == 0 {
-			return false
-		}
-		s = rt.states[s.page]
-	}
-	return false
-}
 
 // requestFrame asks the host for a frame built anew, unless one is being
 // built. It comes in place of one Painter.After has due.
@@ -1144,7 +1084,7 @@ func (rt *engine) commit(root *node, w, h float32) {
 	rt.webPlaces = rt.webPlaces[:0]
 	rt.maxButton = Rect{}
 	rt.focusOrder, rt.focusScopes = rt.focusOrder[:0], rt.focusScopes[:0]
-	rt.modal, rt.modalLayer, rt.commitScope, rt.commitPage = 0, 0, focusScope{}, 0
+	rt.modal, rt.modalLayer, rt.commitScope = 0, 0, focusScope{}
 	if rt.groups == nil {
 		rt.groups = map[uint64]groupInfo{}
 	}
@@ -1165,13 +1105,9 @@ func (rt *engine) commitElement(e *node, clip Rect, hidden bool) {
 	}
 	savedHidden := rt.commitHidden
 	rt.commitHidden = savedHidden || e.hidden
-	saved, savedPage := rt.enterScope(e), rt.commitPage
-	defer func() { rt.commitScope, rt.commitPage, rt.commitHidden = saved, savedPage, savedHidden }()
+	saved := rt.enterScope(e)
+	defer func() { rt.commitScope, rt.commitHidden = saved, savedHidden }()
 	s := e.st
-	s.page = rt.commitPage
-	if e.flags&flagPage != 0 {
-		rt.commitPage = e.id
-	}
 	if e.poseSet {
 		rt.samplePose(e)
 	}
@@ -1198,7 +1134,7 @@ func (rt *engine) commitElement(e *node, clip Rect, hidden bool) {
 	}
 	if e.parent != nil && e.parent.st.flags&flagDisabled != 0 {
 		// Disabled with the element around it, which may have been
-		// disabled after building it, as a Fieldset.
+		// disabled after building it.
 		s.flags |= flagDisabled
 	}
 	s.cursor, s.tip = e.cursor, e.tip

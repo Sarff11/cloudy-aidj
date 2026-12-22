@@ -37,9 +37,7 @@ import (
 // the children that are the same at once.
 //
 // Some elements lay out by more than what they are built with: a List
-// builds its rows as it lays out, by its scroll offset; a Form aligns its
-// labels, a Table fits its columns and a toolbar collapses its controls,
-// changing elements inside them; an input lays out its text by its
+// builds its rows as it lays out, by its scroll offset; an input lays out its text by its
 // editor; an element attached to another is placed by that one's box.
 // Those are never the same (volatile), nor anything around them, nor
 // anything inside those that change what is inside them. Transforms, as
@@ -178,8 +176,7 @@ func sameLayout(e *node, parent uint64, index int, changed bool) bool {
 	// keep nothing: the next layout finds their states not seen by this
 	// one.
 	self := e.kind == kindInput || e.attach != 0 || e.ghosts
-	tree := e.list != nil || e.form != nil || e.colFit != nil || e.overflow != nil ||
-		e.gridFit != nil || e.leaving != 0 || e.kind == kindText && e.first != nil
+	tree := e.list != nil || e.leaving != 0 || e.kind == kindText && e.first != nil
 	if tree {
 		keepNoLayout(e)
 	} else {

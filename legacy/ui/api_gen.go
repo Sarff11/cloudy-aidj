@@ -4,7 +4,6 @@ package ui
 
 import (
 	i18n "github.com/egoist/mygo/i18n"
-	platform "github.com/egoist/mygo/internal/platform"
 	transfer "github.com/egoist/mygo/transfer"
 	image "image"
 	time "time"
@@ -38,7 +37,7 @@ func (_handle *ListState) FocusWithin(c *Context) bool {
 	return _handle.coreFocusWithin(_ctx)
 }
 
-// Focused reports whether the List, Table or Outline using s has
+// Focused reports whether the List using s has
 // the keyboard focus. Call it from the view, after building the list or
 // while building its rows. It returns false when s was not built in the
 // current pass of c, including when the list is hidden.
@@ -61,63 +60,6 @@ func (_handle *ListState) Shortcut(c *Context, mods Modifiers, key Key) bool {
 	}
 	_ctx.rt.applyInputs()
 	return _handle.coreShortcut(_ctx, mods, key)
-}
-
-// Page returns the element holding the page, a column filling the router,
-// for its style.
-func (_handle *Route) Page() Element {
-	_ctx := _handle.router.rtContext()
-	if _ctx == nil {
-		return Element{}
-	}
-	return wrapElement(_handle.corePage())
-}
-
-// View builds the pages of the rest of the path, which the {name...}
-// wildcard of the pattern Match matched last took, with fn, in a column
-// taking the room it is given, and returns the column: the page holding
-// it is a layout, as a page of settings with a list of its sections
-// around the section shown. The layout stays as the pages inside change,
-// keeping its state, and they slide or fade in its place, keep their state
-// in the history and take the focus as the router's pages do. Their
-// patterns match the rest of the path, and Param returns the wildcards of
-// the layout's pattern too:
-//
-//	case r.Match("/settings/{section...}"):
-//		app.settingsSidebar(c)
-//		r.View(c, func(r *ui.Route) {
-//			switch {
-//			case r.Match("/general"):
-//				app.general(c)
-//			case r.Match("/fonts"):
-//				app.fonts(c)
-//			}
-//		})
-//
-// View panics when the pattern Match matched last has no {name...}.
-func (_handle *Route) View(c *Context, fn func(r *Route)) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := _handle.coreView(_ctx, fn)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// View builds the page shown with fn, in a column taking the room it is
-// given, and returns the column. As a page slides in, it builds the one
-// going away too, which takes neither the pointer nor the keyboard.
-func (_handle *Router) View(c *Context, fn func(r *Route)) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := _handle.coreView(_ctx, fn)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
 }
 
 // Panel builds fn in the panel of the collapsible while it is open, and as
@@ -273,8 +215,8 @@ func (_handle *Context) AnimationFrame() {
 
 // Announce asks screen readers to read text out once, after what they
 // are reading, for news the keyboard focus does not bring, as a search
-// done or a file saved: a Router announces the title of a page it shows,
-// and a toast its text. It does nothing while no assistive technology
+// done or a file saved: a toast announces
+// its text. It does nothing while no assistive technology
 // reads the window.
 func (_handle *Context) Announce(text string) {
 	_ctx := _handle.build()
@@ -311,12 +253,11 @@ func (_handle *Context) Direction() Direction {
 }
 
 // DisableAnimations makes the values that animate in this frame
-// (AnimateTo, Animate, Spring), the element transitions and the pages of
-// routers go to their targets at once, as SwiftUI's disablesAnimations:
+// (AnimateTo, Animate, Spring) and the element transitions go to their targets at once, as SwiftUI's disablesAnimations:
 // for a change that should not show as motion, as restoring a window's
 // state or jumping to a search result. Call it before building what
-// changes. Keyframes and timelines, which play on their own rather than
-// towards a target, go on as they were: Seek a Timeline to jump it.
+// changes. Keyframes, which play on their own rather than
+// towards a target, go on as they were.
 func (_handle *Context) DisableAnimations() {
 	_ctx := _handle.build()
 	if _ctx == nil {
@@ -436,18 +377,6 @@ func (_handle *Context) Root() Element {
 		return Element{}
 	}
 	return wrapElement(_ctx.Root())
-}
-
-// isPath reports whether a link's target is a path within the app, as
-// "/notes/42", "edit" or "?tab=info", rather than a URL with a scheme.
-// Router returns the router whose page is being built, which a Link to a
-// path without a scheme goes through, or nil outside one.
-func (_handle *Context) Router() *Router {
-	_ctx := _handle.build()
-	if _ctx == nil {
-		return nil
-	}
-	return _ctx.Router()
 }
 
 // SetTheme makes the frame use t, for the window's root and the widgets
@@ -710,33 +639,6 @@ func Avatar(c *Context, name string, image *Bitmap) Element {
 	return wrapElement(_e)
 }
 
-// BackButton creates a button going back in r's history, disabled at its
-// start, as in the toolbar of Finder or a browser; a right click lists
-// the pages before, to go back several. ForwardButton goes forward again.
-func BackButton(c *Context, r *Router) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreBackButton(_ctx, r)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// Badge creates a short text in a pill, as a count of unread messages
-// beside a sidebar's item.
-func Badge(c *Context, text string) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreBadge(_ctx, text)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // Box creates a container that lays its children out in a column.
 func Box(c *Context) Element {
 	_ctx := c.build()
@@ -794,24 +696,6 @@ func ButtonBase(c *Context) Element {
 	}
 	_ctx.rt.beginBuild()
 	_e := coreButtonBase(_ctx)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// Calendar creates a month's calendar choosing *date, as SwiftUI's
-// graphical date picker, in the window's language, its weeks starting on
-// the first day of the user's regional formats (Context.Region): a click chooses a day, as the arrows do while the
-// calendar has the focus, Page Up and Page Down or its buttons move by
-// months, and Home and End go to the first and the last day of the month.
-// Changed reports a new date, which keeps the time of day and location of
-// *date. Assistive technology reads the day chosen as the arrows move.
-func Calendar(c *Context, date *time.Time) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreCalendar(_ctx, date)
 	_ctx.rt.endBuild()
 	return wrapElement(_e)
 }
@@ -1014,22 +898,6 @@ func DataDragOver(e Element, options transfer.DropOptions) (transfer.Offer, bool
 	return coreDataDragOver(e.nodeFor(_ctx.rt), options)
 }
 
-// DateInput creates a field showing *date in the user's regional formats,
-// as 1/5/2026 in the United States, which a calendar below it changes. A click, Enter or Space opens the calendar, where a
-// click chooses a day, as do the arrows and Enter; Page Up and Page Down,
-// or its buttons, move by months, and Escape closes it. Changed reports a
-// new date, which keeps the time of day and location of *date.
-func DateInput(c *Context, date *time.Time) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreDateInput(_ctx, date)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // DialogBase shows a dialog without a look over the window while *open is
 // true: fn styles the backdrop covering the window, which centers the
 // panel, and the panel, and builds the panel's content. Clicking the
@@ -1107,13 +975,13 @@ func DropData(e Element, options transfer.DropOptions) (transfer.Drop, bool) {
 // selected. Enter keeps what was typed, as moving the focus away does, and
 // Escape goes back; Changed reports a new value.
 //
-// In a List's or a Table's rows, the list keeps the focus and the text
+// In a List's rows, the list keeps the focus and the text
 // takes none: Enter on macOS, and F2, edit the text of the row chosen,
 // while a double click on the row is Submitted; a click on the text of a
 // row already chosen edits it, once a second click would no longer make a
 // double click.
 //
-//	ui.Table(c, &app.files, cols, len(app.names), func(row, col int) {
+//	ui.List(c, &app.files, len(app.names), func(row int) {
 //		if ui.EditableText(c, &app.names[row]).Changed() {
 //			app.rename(row)
 //		}
@@ -1125,48 +993,6 @@ func EditableText(c *Context, value *string) Element {
 	}
 	_ctx.rt.beginBuild()
 	_e := coreEditableText(_ctx, value)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// Field creates a field: label, above the control that fn builds, or
-// beside it in a Form. The label names the control for assistive
-// technology, unless the control names itself, as a check box with its own
-// text does, when it names the field around it; a click on the label
-// focuses the control, or clicks a check box, a switch or a radio button.
-// Description and Error add texts below the control, which describe it:
-//
-//	ui.Field(c, "Email", func() {
-//		ui.TextInput(c, &app.email)
-//	}).Description("For receipts.").Error(app.emailError)
-//
-// The control is the first element fn builds that takes the focus, or a
-// group of them, such as a RadioGroup.
-func Field(c *Context, label string, fn func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreField(_ctx, label, fn)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// Fieldset creates a group of the fields that fn builds, under legend,
-// which names the group for assistive technology. Disabled disables them
-// all. In a Form, their labels line up with those of the other fields.
-//
-//	ui.Fieldset(c, "Shipping", func() {
-//		ui.Field(c, "Address", func() { ui.TextInput(c, &app.address) })
-//	})
-func Fieldset(c *Context, legend string, fn func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreFieldset(_ctx, legend, fn)
 	_ctx.rt.endBuild()
 	return wrapElement(_e)
 }
@@ -1192,39 +1018,6 @@ func FindBar(c *Context, open *bool, query *string, matches int, current *int) E
 	return wrapElement(_e)
 }
 
-// Form creates a column of the fields that fn builds (Field, Fieldset),
-// whose labels sit in a column of their own, beside the controls, as in
-// macOS's forms: aligned to the right, as wide as the widest, and level
-// with the first line of their control.
-//
-//	ui.Form(c, func() {
-//		ui.Field(c, "Name", func() { ui.TextInput(c, &app.name) })
-//		ui.Field(c, "Size", func() { ui.Select(c, &app.size, sizes) })
-//	})
-func Form(c *Context, fn func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreForm(_ctx, fn)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// ForwardButton creates a button going forward in r's history, as
-// BackButton goes back.
-func ForwardButton(c *Context, r *Router) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreForwardButton(_ctx, r)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // Grid creates a grid: its children fill its cells row by row, or go where
 // ColumnStart and RowStart put them, spanning ColumnSpan columns and
 // RowSpan rows. Columns and ColumnTracks set its columns; it adds rows as
@@ -1242,32 +1035,6 @@ func Grid(c *Context) Element {
 	}
 	_ctx.rt.beginBuild()
 	_e := coreGrid(_ctx)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// GridView creates a scroll container of n items in a grid, as Photos'
-// library and Finder's icon view, built with item(i): as many columns as
-// fit items at least minWidth wide, which share the width left, and rows
-// height high, built only as they show, so grids of millions of items are
-// as fast as small ones. Gap spaces the items.
-//
-// s keeps the place and says how items are chosen, or nil: with
-// s.Selected, a click chooses an item, as the arrow keys do in two
-// dimensions while the grid has the keyboard focus, with Home, End and the
-// first letters of an item's Label.
-//
-//	app.photos.Selected = &app.photo
-//	ui.GridView(c, &app.photos, len(photos), 140, 120, func(i int) {
-//		ui.Image(c, thumbs[i]).Fit(ui.Contain).Grow(1)
-//	}).Grow(1)
-func GridView(c *Context, s *GridState, n int, minWidth float32, height float32, item func(i int)) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreGridView(_ctx, s, n, minWidth, height, item)
 	_ctx.rt.endBuild()
 	return wrapElement(_e)
 }
@@ -1309,8 +1076,7 @@ func Image(c *Context, src ImageSource) Element {
 }
 
 // Link creates a text that opens url in the browser when clicked, or
-// Enter while it has the focus. In a page of a Router, a path without a
-// scheme, as "/notes/42" or "edit", goes there in the router (Push).
+// Enter while it has the focus.
 // Inside a RichText it is a link within the paragraph; give it an empty
 // label and Children to style parts of its text.
 func Link(c *Context, label string, url string) Element {
@@ -1395,79 +1161,6 @@ func Modal(c *Context, open *bool, fn func()) Element {
 // was given, as apps only log it.
 func NewTester(view func(c *Context), width int, height int) *Tester {
 	return coreNewTester(func(c *context) { view(makeContext(c)) }, width, height)
-}
-
-// NumberInput creates a text input editing *value as a number between lo
-// and hi, which the arrows Up and Down, and the buttons beside it, step
-// by step. What is typed applies as soon as it is a number in range, and
-// shows rounded to the decimals of step once the input loses the focus.
-// Changed reports a new value.
-//
-//	ui.NumberInput(c, &app.copies, 1, 99, 1)
-func NumberInput(c *Context, value *float64, lo float64, hi float64, step float64) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreNumberInput(_ctx, value, lo, hi, step)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// Outline creates a list of items in a tree, as AppKit's outline view and
-// SwiftUI's List of children: roots at the top, and below each item open
-// its children, indented, which children returns, nil for an item without
-// any. A click on an item's arrow opens or closes it, with all its
-// children's children with Option (Alt). row builds the content of an
-// item's row, after its arrow; Gap, Padding and the rest are a List's.
-//
-// The outline builds only the rows in view, as a List does, so trees of
-// any size are as fast as small ones. With s.List.Selected or Selection,
-// rows are chosen as a List's, and while the outline has the focus, Right
-// opens the item chosen or goes to its first child, and Left closes it or
-// goes to its parent, with Option on macOS and Shift elsewhere, as in GTK,
-// opening and closing all inside.
-//
-//	app.files.List.Selected = &app.file
-//	ui.Outline(c, &app.files, []string{"/"}, func(dir string) []string {
-//		return app.children[dir] // nil for files
-//	}, func(path string) {
-//		ui.Text(c, filepath.Base(path))
-//	}).Grow(1)
-func Outline[K comparable](c *Context, s *OutlineState[K], roots []K, children func(arg0 K) []K, row func(item K)) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreOutline[K](_ctx, s, roots, children, row)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// OutlineTable creates an outline whose rows are a Table's, as AppKit's
-// outline view with columns: the first of columns shows the items' arrows,
-// indented as they are deep, before what cell builds. It takes the
-// columns, the sort and the keys of a Table, and those of an Outline.
-//
-//	ui.OutlineTable(c, &app.files, cols, roots, children, func(path string, col int) {
-//		switch col {
-//		case 0:
-//			ui.Text(c, filepath.Base(path)).SingleLine()
-//		case 1:
-//			ui.Text(c, app.size(path))
-//		}
-//	})
-func OutlineTable[K comparable](c *Context, s *OutlineState[K], columns []TableColumn, roots []K, children func(arg0 K) []K, cell func(item K, col int)) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreOutlineTable[K](_ctx, s, columns, roots, children, cell)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
 }
 
 // Overlay builds fn's elements above the rest of the window. Place them
@@ -1827,62 +1520,6 @@ func SelectBase[T comparable](c *Context, selected *T) SelectParts[T] {
 	return wrapSelectParts[T](_p)
 }
 
-// Sidebar creates a sidebar of the sections and the items that fn builds
-// (SidebarSection, SidebarItem), as Finder's and Mail's, scrolling when
-// they do not fit: a click chooses an item, whose ID *selected holds, and
-// while the sidebar has the focus, Up and Down choose among its items, as
-// do Home, End and typing the first letters of an item. It is one stop of
-// Tab, and Changed reports a new choice. Give it a width:
-//
-//	ui.Sidebar(c, &app.mailbox, func() {
-//		ui.SidebarSection(c, "Mailboxes", &app.mailboxes, func() {
-//			ui.SidebarItem(c, "inbox", inboxIcon, "Inbox").Children(func() {
-//				ui.Badge(c, "12")
-//			})
-//			ui.SidebarItem(c, "sent", sentIcon, "Sent")
-//		})
-//	}).Width(220)
-//
-// Assistive technology sees a tree, whose sections hold their items.
-func Sidebar(c *Context, selected *string, fn func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreSidebar(_ctx, selected, fn)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// SidebarItem creates an item of a Sidebar choosing id, showing label
-// after icon, nil for none. Add to it with Children, as a Badge.
-func SidebarItem(c *Context, id string, icon *SVG, label string) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreSidebarItem(_ctx, id, icon, label)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// SidebarSection creates a section of a Sidebar under title, holding the
-// items fn builds while *open is true, as Finder's: a click on the title
-// shows and hides them, as does its arrow, which shows as the pointer
-// rests on the title. A nil open keeps the section open.
-func SidebarSection(c *Context, title string, open *bool, fn func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreSidebarSection(_ctx, title, open, fn)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // Slider creates a slider setting *value between lo and hi.
 func Slider(c *Context, value *float64, lo float64, hi float64) Element {
 	_ctx := c.build()
@@ -1973,22 +1610,6 @@ func Split(c *Context, size *float32, first func(), second func()) Element {
 	return wrapElement(_e)
 }
 
-// SplitPercent is Split with *p the percentage of the room first takes,
-// from 0 to 100, so that both panes grow and shrink with the room, in
-// proportion.
-//
-//	ui.SplitPercent(c, &app.sidebarPercent, app.files, app.editor).Fill()
-func SplitPercent(c *Context, p *float32, first func(), second func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreSplitPercent(_ctx, p, first, second)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // SplitVertical is Split with first above second, *size its height.
 func SplitVertical(c *Context, size *float32, first func(), second func()) Element {
 	_ctx := c.build()
@@ -1997,18 +1618,6 @@ func SplitVertical(c *Context, size *float32, first func(), second func()) Eleme
 	}
 	_ctx.rt.beginBuild()
 	_e := coreSplitVertical(_ctx, size, first, second)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// SplitVerticalPercent is SplitPercent with first above second.
-func SplitVerticalPercent(c *Context, p *float32, first func(), second func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreSplitVerticalPercent(_ctx, p, first, second)
 	_ctx.rt.endBuild()
 	return wrapElement(_e)
 }
@@ -2069,102 +1678,6 @@ func SwitchBase(c *Context, on *bool) Element {
 	return wrapElement(_e)
 }
 
-// Table creates a table of n rows under a header of columns, whose rows
-// are a List's: it builds only those in view, cell building the content
-// of a row's column, usually a Text. Rows are as high as their tallest
-// cell, and at least as high as the header.
-//
-// s keeps the place of the rows and says how they behave, as a List's, or
-// nil: with s.Selected, a click chooses a row, as Up, Down, Home and End
-// do while the table has the keyboard focus, Changed reports a new choice,
-// and Submitted a double click or Enter on it; with s.Selection, the user
-// chooses several. A row s.Header names spans
-// every column, cell building it as column 0, and stays at the top while
-// the rows of its section scroll under it.
-//
-// The user resizes columns by dragging the edges of their headers, and
-// moves them by dragging the headers, which s.Columns keeps; columns wider
-// than the table scroll sideways, the header with them. With s.Sort, a
-// click on the header of a Sortable column sorts the rows by it; with
-// s.SortBy, a Cmd-click or a Shift-click sorts by it after the others;
-// with s.HeaderMenu, the header has a context menu.
-//
-//	cols := []ui.TableColumn{{Title: "Name", Sortable: true}, {Title: "Size", Width: 90, Align: ui.End, Sortable: true}}
-//	app.files.Selected, app.files.Sort = &app.file, &app.sort
-//	if ui.Table(c, &app.files, cols, len(files), func(row, col int) {
-//		f := files[row]
-//		switch col {
-//		case 0:
-//			ui.Text(c, f.Name).SingleLine()
-//		case 1:
-//			ui.Text(c, f.Size())
-//		}
-//	}).Grow(1).Submitted() {
-//		app.open(files[app.file])
-//	}
-func Table(c *Context, s *ListState, columns []TableColumn, n int, cell func(row int, col int)) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreTable(_ctx, s, columns, n, cell)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// Tabs creates a row of tabs showing labels, of which *selected is the
-// index of the one chosen. A click chooses a tab, as do the arrows, Home
-// and End while one has the keyboard focus, which follows the choice:
-//
-//	ui.Tabs(c, &app.tab, "General", "Appearance", "Advanced")
-//	switch app.tab {
-//	case 0:
-//		app.general(c)
-//	…
-//	}
-//
-// Changed reports a new choice.
-func Tabs(c *Context, selected *int, labels ...string) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreTabs(_ctx, selected, labels...)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// TabsBase creates a list of n tabs without a look, of which *selected is
-// the index of the one chosen. A click chooses a tab, as do the arrows,
-// Home and End while one has the keyboard focus, which follows the
-// choice; List's Changed reports a new choice. Build the tabs in List
-// with Tab:
-//
-//	tabs := ui.TabsBase(c, &app.tab, len(names))
-//	tabs.List.Gap(4).Children(func() {
-//		for i, name := range names {
-//			tab := tabs.Tab(i).Padding(6, 12).Radius(6)
-//			if i == app.tab {
-//				tab.Background(c.Theme().Surface)
-//			}
-//			tab.Children(func() { ui.Text(c, name) })
-//		}
-//	})
-//
-// Tabs is TabsBase with the theme's look.
-func TabsBase(c *Context, selected *int, n int) TabsParts {
-	_ctx := c.build()
-	if _ctx == nil {
-		return TabsParts{}
-	}
-	_ctx.rt.beginBuild()
-	_p := coreTabsBase(_ctx, selected, n)
-	_ctx.rt.endBuild()
-	return wrapTabsParts(_p)
-}
-
 // Text creates a text, which wraps at the width it gets.
 func Text(c *Context, s string) Element {
 	_ctx := c.build()
@@ -2216,17 +1729,6 @@ func TextAreaBuffer(c *Context, value *TextBuffer) Element {
 	return wrapElement(_e)
 }
 
-func TextAreaBufferBase(c *Context, value *TextBuffer) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreTextAreaBufferBase(_ctx, value)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // TextInput creates a single-line text input editing *value.
 func TextInput(c *Context, value *string) Element {
 	_ctx := c.build()
@@ -2266,18 +1768,6 @@ func TextInputBuffer(c *Context, value *TextBuffer) Element {
 	return wrapElement(_e)
 }
 
-// TextInputBufferBase and TextAreaBufferBase are the unstyled buffer controls.
-func TextInputBufferBase(c *Context, value *TextBuffer) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreTextInputBufferBase(_ctx, value)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // Textf creates a text formatted with fmt.Sprintf.
 func Textf(c *Context, format string, args ...any) Element {
 	_ctx := c.build()
@@ -2286,32 +1776,6 @@ func Textf(c *Context, format string, args ...any) Element {
 	}
 	_ctx.rt.beginBuild()
 	_e := coreTextf(_ctx, format, args...)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// TimeInput creates a field of the time of day of *tm, in the hour cycle
-// of the user's regional formats (Context.Region): 15:04, or 3:04 PM with
-// the window's language's names of the halves of the day, before the
-// hours where the language writes them so (下午3:04). Its hours, minutes
-// and half of the day each take the focus, as the segments of AppKit's
-// date picker: Up and Down step the one with the focus round the clock,
-// digits typed set it, going on to the minutes once the hours are typed,
-// the first letter of a half of the day chooses it, and Left and Right
-// move between them. Changed reports a new time, which keeps the date and
-// the location of *tm. Assistive technology sees spin buttons, named
-// after the field's Label and "hours", "minutes" and "AM/PM". It reads
-// left to right in an interface laid out right to left too, as times are
-// written there.
-//
-//	ui.TimeInput(c, &app.alarm).Label("Alarm")
-func TimeInput(c *Context, tm *time.Time) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreTimeInput(_ctx, tm)
 	_ctx.rt.endBuild()
 	return wrapElement(_e)
 }
@@ -2436,36 +1900,6 @@ func TokenField(c *Context, tokens *[]string, suggestions []string) Element {
 	return wrapElement(_e)
 }
 
-// Toolbar creates a row of the controls that fn builds, as along the top
-// of a window: buttons, toggles, toggle groups, segmented controls and
-// menu buttons, which take no face of their own until hovered. It is one
-// stop of Tab, and Left and Right move the focus among its controls, Home
-// and End to the first and the last; assistive technology sees a toolbar,
-// which Label names. Controls that do not fit go, from the last, into a
-// menu at its end, where choosing one clicks it. Spacer pushes those after
-// it to the end.
-//
-//	ui.Toolbar(c, func() {
-//		ui.ToggleGroup(c, func() {
-//			ui.Toggle(c, &app.bold, "Bold")
-//			ui.Toggle(c, &app.italic, "Italic")
-//		})
-//		ui.Spacer(c)
-//		if ui.Button(c, "Share").Clicked() {
-//			app.share()
-//		}
-//	}).Label("Format")
-func Toolbar(c *Context, fn func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreToolbar(_ctx, fn)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // TooltipBase shows a tip without a look by anchor: fn styles the tip and
 // builds its content. It shows once the pointer has rested on anchor for
 // 0.6 seconds, at once as anchor gets the keyboard focus from the
@@ -2495,44 +1929,6 @@ func TooltipBase(c *Context, anchor Element, fn func(tip Element)) Element {
 	}
 	_ctx.rt.beginBuild()
 	_e := coreTooltipBase(_ctx, anchor.nodeFor(_ctx.rt), func(tip *node) { fn(wrapElement(tip)) })
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// Tree creates a tree, whose items TreeItem builds in fn. While an item
-// has the keyboard focus, Up and Down move it to the items around, Right
-// opens the item or moves to its first child, and Left closes it or moves
-// to its parent.
-//
-//	ui.Tree(c, func() {
-//		ui.TreeItem(c, "src", &app.srcOpen, func() {
-//			ui.TreeItem(c, "main.go", nil, nil)
-//		})
-//		ui.TreeItem(c, "go.mod", nil, nil)
-//	})
-func Tree(c *Context, fn func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreTree(_ctx, fn)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
-// TreeItem creates an item of a Tree showing label, inside the item it is
-// built in. children builds the items inside it, which show while *open
-// is true; nil children, or a nil open, makes a leaf. A click on its arrow
-// opens or closes it; Clicked reports a click elsewhere on it, or Enter,
-// for choosing it, which Selected shows.
-func TreeItem(c *Context, label string, open *bool, children func()) Element {
-	_ctx := c.build()
-	if _ctx == nil {
-		return Element{}
-	}
-	_ctx.rt.beginBuild()
-	_e := coreTreeItem(_ctx, label, open, children)
 	_ctx.rt.endBuild()
 	return wrapElement(_e)
 }
@@ -2595,21 +1991,6 @@ func (_handle Element) Absolute() Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.Absolute())
-}
-
-// Access has fn describe the element further to assistive technology,
-// as it builds the element's node, only while assistive technology reads
-// the window: what costs too much to give every frame, as the text of a
-// large document. The node is a type internal to this module, so only
-// its packages describe elements so, as package ui/editor does.
-func (_handle Element) Access(fn func(n *platform.AccessNode)) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.Access(fn))
 }
 
 // ActiveDescendant tells assistive technology that d has the keyboard
@@ -2940,16 +2321,6 @@ func (_handle Element) BorderConicGradient(g ConicGradient) Element {
 	return wrapElement(_node.BorderConicGradient(g))
 }
 
-func (_handle Element) BorderEndWidth(v float32) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.BorderEndWidth(v))
-}
-
 // BorderLinearGradient paints the element's border (Border, BorderWidth)
 // with a linear gradient across the element, in place of its color.
 func (_handle Element) BorderLinearGradient(g LinearGradient) Element {
@@ -2962,9 +2333,7 @@ func (_handle Element) BorderLinearGradient(g LinearGradient) Element {
 	return wrapElement(_node.BorderLinearGradient(g))
 }
 
-// BorderStartWidth and BorderEndWidth set the width of the border on the
-// side lines start and on the other, as PaddingStart does: a line
-// between a sidebar and the content is BorderEndWidth(1) on the sidebar.
+// BorderStartWidth sets the border width on the side lines start.
 func (_handle Element) BorderStartWidth(v float32) Element {
 	_node := _handle.node()
 	if _node == nil {
@@ -3009,16 +2378,6 @@ func (_handle Element) Bottom(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.Bottom(v))
-}
-
-func (_handle Element) BottomPercent(p float32) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.BottomPercent(p))
 }
 
 // Bounds returns the previous frame's transformed bounding rectangle in
@@ -3327,7 +2686,7 @@ func (_handle Element) ContextMenu(build func(m *Menu)) Element {
 
 // CopyData sets what Copy, its shortcut and the context menu's put on
 // the clipboard for the selection of a Selectable container: fn gets its
-// parts, as SelectedTexts returns them, and returns the data, as a
+// parts and returns the data, as a
 // document copies its paragraphs with blank lines between them as text
 // (transfer.TextData), and as HTML too to keep their formatting.
 func (_handle Element) CopyData(fn func(parts []SelectedText) transfer.Data) Element {
@@ -3385,19 +2744,6 @@ func (_handle Element) DecorationThickness(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.DecorationThickness(v))
-}
-
-// Description tells assistive technology more about the element than its
-// name, as help text it reads after it. On a Field, the text shows below
-// the control, and describes it.
-func (_handle Element) Description(s string) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.Description(s))
 }
 
 // Direction lays the element and what is inside it out in d, whatever the
@@ -3732,30 +3078,6 @@ func (_handle Element) End(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.End(v))
-}
-
-func (_handle Element) EndPercent(p float32) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.EndPercent(p))
-}
-
-// Error marks the element's value as not valid, for msg, which assistive
-// technology reads with it; an empty msg leaves it valid. On a Field, the
-// message shows below the control in the theme's Danger color, and marks
-// the control, whose border text inputs draw in that color.
-func (_handle Element) Error(msg string) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.Error(msg))
 }
 
 // Expanded tells assistive technology whether what the element opens
@@ -4678,6 +4000,8 @@ func (_handle Element) MinHeight(v float32) Element {
 	return wrapElement(_node.MinHeight(v))
 }
 
+// MinHeightPercent, MaxWidthPercent and MaxHeightPercent
+// bound the size by a percentage of the parent's.
 func (_handle Element) MinHeightPercent(p float32) Element {
 	_node := _handle.node()
 	if _node == nil {
@@ -4697,18 +4021,6 @@ func (_handle Element) MinWidth(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.MinWidth(v))
-}
-
-// MinWidthPercent, MinHeightPercent, MaxWidthPercent and MaxHeightPercent
-// bound the size by a percentage of the parent's.
-func (_handle Element) MinWidthPercent(p float32) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.MinWidthPercent(p))
 }
 
 // Mixed tells assistive technology that the element, a check box, is
@@ -5145,17 +4457,10 @@ func (_handle Element) Row() Element {
 	return wrapElement(_node.Row())
 }
 
-// RowDoubleClicked reports, while a row of a List or a Table builds, that
+// RowDoubleClicked reports, while a row of a List builds, that
 // the row was double-clicked since the last frame with the pointer over the
 // element: a cell sees its row's double click this way and leaves the click
 // to the row, which chooses, where DoubleClicked would take it.
-//
-//	ui.Table(c, &app.list, cols, len(app.rows), func(row, col int) {
-//		cell := ui.Box(c).FillWidth().Children(func() { ui.Text(c, app.rows[row][col]) })
-//		if cell.RowDoubleClicked() {
-//			app.edit(row, col)
-//		}
-//	})
 func (_handle Element) RowDoubleClicked() bool {
 	_node := _handle.node()
 	if _node == nil {
@@ -5322,20 +4627,6 @@ func (_handle Element) Selected(on bool) Element {
 	return wrapElement(_node.Selected(on))
 }
 
-// SelectedTexts returns the parts of the paragraphs that the selection of
-// a Selectable container holds, in the order they were built, or none,
-// as of the last frame: to copy them otherwise, as a context menu's item
-// does.
-func (_handle Element) SelectedTexts() []SelectedText {
-	_node := _handle.node()
-	if _node == nil {
-		return nil
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return _node.SelectedTexts()
-}
-
 // SelectionColor sets the highlight of selected text in the element and
 // the text inside it, as text on a colored bubble needs one that shows
 // on it; the theme's Selection is the highlight elsewhere.
@@ -5347,19 +4638,6 @@ func (_handle Element) SelectionColor(c Color) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.SelectionColor(c))
-}
-
-// SetChanged reports the element's value as changed in this build pass,
-// as a widget of your own whose input changed what it edits: Changed
-// returns true for it, as for the widgets' own.
-func (_handle Element) SetChanged() Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.SetChanged())
 }
 
 // SetTextSelection selects the runes of a text input from start to end, or
@@ -5450,18 +4728,6 @@ func (_handle Element) Size(w float32, h float32) Element {
 	return wrapElement(_node.Size(w, h))
 }
 
-// Skew slants the element after its existing transform, around its
-// origin, by x degrees along the horizontal axis and y along the vertical.
-func (_handle Element) Skew(x float32, y float32) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.Skew(x, y))
-}
-
 // Spring returns a value following target with a spring, as AnimateTo
 // does with Animation{Spring: options}: Smooth's spring without options.
 func (_handle Element) Spring(key any, target float32, options ...SpringOptions) float32 {
@@ -5489,7 +4755,7 @@ func (_handle Element) Start(v float32) Element {
 	return wrapElement(_node.Start(v))
 }
 
-// StartPercent and EndPercent place the element as Start and End do, by
+// StartPercent places the element as Start does, by
 // a percentage of the parent's width.
 func (_handle Element) StartPercent(p float32) Element {
 	_node := _handle.node()
@@ -5642,35 +4908,6 @@ func (_handle Element) TextSelection() (int, int) {
 	return _node.TextSelection()
 }
 
-// Timeline returns the timeline the element keeps under key, playing it
-// as o says. Every tween added to it shares one playhead, and returns the
-// value it shows in this frame.
-//
-//	card := ui.Column(c)
-//	tl := card.Timeline("intro", ui.TimelineOptions{Run: app.opened})
-//	x := tl.Tween(ui.Tween{From: -200, To: 0, Duration: 400 * time.Millisecond})
-//	card.Translate(x, 0)
-//
-// Key tells apart the timelines of the element, as it does its Keyframes,
-// and an element asks for each of its timelines once per build. Play the
-// timeline again, or a changed one, by changing o.Run. The *Timeline is
-// valid while the view builds this frame.
-//
-// While the desktop asks for less motion (Preferences.ReduceMotion), a
-// timeline that would play is at once where it would come to rest, but
-// Seek, Progress and Paused still put and hold its playhead, as a drag
-// still moves a Draggable element. DisableAnimations does not change a
-// timeline, which plays on its own, as Keyframes do: jump it with Seek.
-func (_handle Element) Timeline(key any, o TimelineOptions) *Timeline {
-	_node := _handle.node()
-	if _node == nil {
-		return nil
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return _node.Timeline(key, o)
-}
-
 // Tooltip shows s by the element when the pointer rests on it, or the
 // keyboard focus comes to it, as TooltipBase does: above the element,
 // centered, or below it where there is no room above. It describes the
@@ -5714,7 +4951,7 @@ func (_handle Element) Top(v float32) Element {
 	return wrapElement(_node.Top(v))
 }
 
-// TopPercent, RightPercent, BottomPercent and LeftPercent place the
+// TopPercent, RightPercent and LeftPercent place the
 // element as Top, Right, Bottom and Left do, by a percentage of the
 // parent's height or width.
 func (_handle Element) TopPercent(p float32) Element {
@@ -6040,21 +5277,6 @@ func (_handle SelectParts[T]) Popup(fn func(panel Element)) Element {
 	return wrapElement(_e)
 }
 
-// Tab creates tab i of the list: a row that takes the focus and chooses
-// i when clicked. Style it from whether i is the one chosen.
-func (_handle TabsParts) Tab(i int) Element {
-	_parts := _handle.resolve()
-	if _parts == nil {
-		return Element{}
-	}
-	_ctx := _parts.c
-	_ = _ctx
-	_ctx.rt.beginBuild()
-	_e := _parts.Tab(i)
-	_ctx.rt.endBuild()
-	return wrapElement(_e)
-}
-
 // ActionButton creates a button without a look, as ButtonBase does, that
 // runs the toast's OnAction and closes it. Give it children, as the
 // toast's Action.
@@ -6204,31 +5426,6 @@ func (p SelectParts[T]) resolve() *selectParts[T] {
 		return nil
 	}
 	return n.c.rt.parts[p.part].(*selectParts[T])
-}
-
-// TabsParts contains checked handles for the parts of a custom widget.
-type TabsParts struct {
-	List Element
-	part uint32
-}
-
-func wrapTabsParts(p tabsParts) TabsParts {
-	c := p.c
-	if c == nil {
-		return TabsParts{}
-	}
-	_slot := c.rt.keepPart(&p)
-	return TabsParts{part: _slot, List: wrapElement(p.List)}
-}
-func (p TabsParts) resolve() *tabsParts {
-	n := p.List.node()
-	if n == nil {
-		return nil
-	}
-	if int(p.part) >= len(n.c.rt.parts) {
-		return nil
-	}
-	return n.c.rt.parts[p.part].(*tabsParts)
 }
 
 // ToastParts contains checked handles for the parts of a custom widget.

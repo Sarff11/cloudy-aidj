@@ -55,7 +55,7 @@ const (
 	RoleListItem
 	// RoleMenuButton is a button opening a menu (Element.Menu).
 	RoleMenuButton
-	// RoleToolbar holds controls (Toolbar), RoleRadioGroup radio buttons
+	// RoleToolbar holds controls, RoleRadioGroup radio buttons
 	// (RadioGroup, Segmented), and RoleToggleButton is a button that stays
 	// pressed (Toggle).
 	RoleToolbar
@@ -380,9 +380,6 @@ func (rt *engine) accessDetails(e *node, n *platform.AccessNode) {
 	if e.search {
 		n.States |= platform.AccessSearch
 	}
-	if e.invalid {
-		n.States |= platform.AccessInvalid
-	}
 	switch e.sort {
 	case 1:
 		n.States |= platform.AccessSortAscending
@@ -403,9 +400,6 @@ func (rt *engine) accessDetails(e *node, n *platform.AccessNode) {
 	}
 	if e.choosesItems {
 		n.States |= platform.AccessSelectable
-	}
-	if e.chooseMany {
-		n.States |= platform.AccessMultiselectable
 	}
 	// Rows and items of lists, and statuses, are named by their content,
 	// as leaves are, but show what is inside them too, as a toast's button.
@@ -484,9 +478,6 @@ func (rt *engine) accessDetails(e *node, n *platform.AccessNode) {
 			n.Value = ed.buf.string()
 			n.SelStart, n.SelEnd = ed.selection()
 		}
-	}
-	if e.accFill != nil {
-		e.accFill(n)
 	}
 }
 

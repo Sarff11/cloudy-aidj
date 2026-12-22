@@ -34,7 +34,7 @@ func TestFocusGroupIsOneTabStop(t *testing.T) {
 	tt := coreNewTester(func(c *context) {
 		coreColumn(c).Padding(10).Gap(8).Children(func() {
 			coreButton(c, "Before")
-			coreToolbar(c, func() {
+			coreRow(c).FocusGroup(Horizontal).Children(func() {
 				coreButton(c, "Cut")
 				coreToggle(c, &bold, "Bold")
 				coreButton(c, "Paste")
@@ -45,7 +45,7 @@ func TestFocusGroupIsOneTabStop(t *testing.T) {
 	if got := tabs(tt, 0, 4, labels...); !slices.Equal(got, []string{"Before", "Cut", "After", "Before"}) {
 		t.Fatalf("Tab went %q", got)
 	}
-	tt.Key(0, KeyTab) // into the toolbar
+	tt.Key(0, KeyTab) // into the group
 	var arrows []string
 	for _, k := range []Key{KeyRight, KeyRight, KeyRight, KeyLeft, KeyEnd, KeyHome, KeyEnd} {
 		tt.Key(0, k)
@@ -54,22 +54,22 @@ func TestFocusGroupIsOneTabStop(t *testing.T) {
 	if want := []string{"Bold", "Paste", "Cut", "Paste", "Paste", "Cut", "Paste"}; !slices.Equal(arrows, want) {
 		t.Fatalf("the arrows went %q, not %q", arrows, want)
 	}
-	// Tab leaves the toolbar, and comes back where it left it.
+	// Tab leaves the group, and comes back where it left it.
 	if got := tabs(tt, 0, 1, labels...); got[0] != "After" {
-		t.Fatalf("Tab from the toolbar went to %q", got[0])
+		t.Fatalf("Tab from the group went to %q", got[0])
 	}
 	if got := tabs(tt, Shift, 1, labels...); got[0] != "Paste" {
-		t.Errorf("Shift+Tab back into the toolbar went to %q", got[0])
+		t.Errorf("Shift+Tab back into the group went to %q", got[0])
 	}
 	if got := tabs(tt, Shift, 1, labels...); got[0] != "Before" {
-		t.Errorf("Shift+Tab out of the toolbar went to %q", got[0])
+		t.Errorf("Shift+Tab out of the group went to %q", got[0])
 	}
 }
 
 func TestFocusGroupLeavesKeysToWhatTakesThem(t *testing.T) {
 	name, volume := "abc", 0.5
 	tt := coreNewTester(func(c *context) {
-		coreToolbar(c, func() {
+		coreRow(c).FocusGroup(Horizontal).Children(func() {
 			coreButton(c, "Cut")
 			coreTextInput(c, &name).Label("Name").Width(100)
 			coreSlider(c, &volume, 0, 1).Label("Volume").Width(100)
@@ -178,116 +178,5 @@ func TestSegmented(t *testing.T) {
 	accessNode(t, tt.h.access, platform.RoleRadioGroup, "View")
 	if n := accessNode(t, tt.h.access, platform.RoleRadio, "Columns"); n.States&platform.AccessChecked == 0 {
 		t.Errorf("Columns reads %+v", n)
-	}
-}
-
-func TestTabsAreOneTabStop(t *testing.T) {
-	tab := 1
-	labels := []string{"Before", "One", "Two", "Three", "After"}
-	tt := coreNewTester(func(c *context) {
-		coreColumn(c).Gap(8).Children(func() {
-			coreButton(c, "Before")
-			coreTabs(c, &tab, "One", "Two", "Three")
-			coreButton(c, "After")
-		})
-	}, 400, 200)
-	if got := tabs(tt, 0, 3, labels...); !slices.Equal(got, []string{"Before", "Two", "After"}) {
-		t.Errorf("Tab went %q", got)
-	}
-}
-
-func TestToolbarOverflows(t *testing.T) {
-	clicked := ""
-	italic := false
-	names := []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo"}
-	tt := coreNewTester(func(c *context) {
-		coreToolbar(c, func() {
-			for _, n := range names {
-				if coreButton(c, n).Clicked() {
-					clicked = n
-				}
-			}
-			coreToggle(c, &italic, "Italic")
-		}).Fill()
-	}, 260, 100)
-	// What does not fit goes into the menu, from the last.
-	shown := []string{}
-	for _, n := range append(names, "Italic") {
-		if tt.HasText(n) {
-			shown = append(shown, n)
-		}
-	}
-	if len(shown) == 0 || len(shown) == 6 || shown[0] != "Alpha" {
-		t.Fatalf("shows %q", shown)
-	}
-	if _, ok := tt.Find("More"); !ok {
-		t.Fatal("no overflow button")
-	}
-	tt.Click("More")
-	menu := tt.Menu()
-	if len(menu) == 0 || menu[len(menu)-1] != "Italic" || slices.Contains(menu, shown[0]) {
-		t.Fatalf("the menu has %q", menu)
-	}
-	if err := tt.ChooseMenuItem("Echo"); err != nil {
-		t.Fatal(err)
-	}
-	if clicked != "Echo" {
-		t.Errorf("choosing Echo clicked %q", clicked)
-	}
-	tt.Click("More")
-	tt.ChooseMenuItem("Italic")
-	if !italic {
-		t.Error("choosing Italic did not press it")
-	}
-	tt.Click("More")
-	if !tt.h.menu.Items[len(tt.h.menu.Items)-1].Checked {
-		t.Error("Italic is not checked in the menu once pressed")
-	}
-	tt.CloseMenu()
-	// With room, all show and the button goes.
-	tt.SetSize(900, 100)
-	for _, n := range names {
-		if !tt.HasText(n) {
-			t.Errorf("%s does not show with room", n)
-		}
-	}
-	if r, ok := tt.Find("More"); ok && r.W > 0 {
-		t.Error("the overflow button shows with room")
-	}
-}
-
-func TestToolbarAccessibility(t *testing.T) {
-	bold := true
-	tt := coreNewTester(func(c *context) {
-		coreToolbar(c, func() {
-			coreToggleGroup(c, func() {
-				coreToggle(c, &bold, "Bold")
-			}).Label("Style")
-		}).Label("Format")
-	}, 400, 100)
-	tt.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
-	tb := accessNode(t, tt.h.access, platform.RoleToolbar, "Format")
-	b := accessNode(t, tt.h.access, platform.RoleToggleButton, "Bold")
-	if b.States&platform.AccessChecked == 0 {
-		t.Errorf("Bold reads %+v", b)
-	}
-	// The toolbar holds the group, which holds the toggle.
-	group := tt.h.access.Nodes[b.Parent]
-	if group.Label != "Style" || tt.h.access.Nodes[group.Parent].ID != tb.ID {
-		t.Errorf("the toggle is in %+v", group)
-	}
-}
-
-func TestToolbarEntersAtItsFirst(t *testing.T) {
-	bold := true
-	tt := coreNewTester(func(c *context) {
-		coreToolbar(c, func() {
-			coreButton(c, "Cut")
-			coreToggle(c, &bold, "Bold")
-		})
-	}, 400, 100)
-	tt.Key(0, KeyTab)
-	if !tt.Focused("Cut") {
-		t.Error("Tab went to the toggle that is on, not to the first control")
 	}
 }

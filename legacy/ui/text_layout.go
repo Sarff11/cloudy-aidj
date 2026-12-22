@@ -219,16 +219,9 @@ func (t *TextLayout) Caret(index int) Rect {
 	return Rect{x, y, 1, h}
 }
 
-// PreviousBoundary and NextBoundary find neighboring whole-grapheme offsets
+// NextBoundary finds neighboring whole-grapheme offsets
 // for logical deletion and navigation. Visual selection policy remains with
 // the application, which can keep multiple ranges and caret affinity.
-func (t *TextLayout) PreviousBoundary(index int) int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	i := t.runeAt(index, false)
-	b, _ := slices.BinarySearch(t.boundaries, i)
-	return t.units[t.boundaries[max(0, b-1)]]
-}
 func (t *TextLayout) NextBoundary(index int) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()

@@ -9,31 +9,17 @@ package ui
 //
 //	ui.Split(c, &app.sidebar, app.files, app.editor).Fill()
 func coreSplit(c *context, size *float32, first, second func()) *node {
-	return split(c, size, first, second, false, false)
+	return split(c, size, first, second, false)
 }
 
 // SplitVertical is Split with first above second, *size its height.
 func coreSplitVertical(c *context, size *float32, first, second func()) *node {
-	return split(c, size, first, second, true, false)
-}
-
-// SplitPercent is Split with *p the percentage of the room first takes,
-// from 0 to 100, so that both panes grow and shrink with the room, in
-// proportion.
-//
-//	ui.SplitPercent(c, &app.sidebarPercent, app.files, app.editor).Fill()
-func coreSplitPercent(c *context, p *float32, first, second func()) *node {
-	return split(c, p, first, second, false, true)
-}
-
-// SplitVerticalPercent is SplitPercent with first above second.
-func coreSplitVerticalPercent(c *context, p *float32, first, second func()) *node {
-	return split(c, p, first, second, true, true)
+	return split(c, size, first, second, true)
 }
 
 // split shares the room between first and second: *size is first's size
-// in DIPs, or with inPercent its percentage of the room.
-func split(c *context, size *float32, first, second func(), vertical, inPercent bool) *node {
+// in DIPs.
+func split(c *context, size *float32, first, second func(), vertical bool) *node {
 	t := c.theme
 	minPane, grip := t.Space(10), t.Space(1.5)
 	stack := func() *node {
@@ -71,25 +57,15 @@ func split(c *context, size *float32, first, second func(), vertical, inPercent 
 		if vertical {
 			total = in.st.h
 		}
-		share := min(max(*size, 0), 100) / 100
 		// shown is first's size as the last frame laid it out. Drags and
 		// keys move the divider from there, not from *size, which a split
 		// too small for it does not show.
 		shown := *size
-		switch {
-		case inPercent && total > 0:
-			shown = fitSplit(share*(total-1), total, minPane)
-		case !inPercent && total > 0 && *size > minPane:
+		if total > 0 && *size > minPane {
 			shown = fitSplit(*size, total, minPane)
 		}
 		set := func(v float32) {
 			v = fitSplit(v, total, minPane)
-			if inPercent {
-				if total <= 1 {
-					return
-				}
-				v = v * 100 / (total - 1)
-			}
 			if v != *size {
 				*size = v
 				e.st.markChanged()
@@ -100,13 +76,8 @@ func split(c *context, size *float32, first, second func(), vertical, inPercent 
 			// The layout sizes the panes, not shown: shown uses the last
 			// frame's room, and the layout uses this frame's.
 			a := coreBox(c).Shrink(1).Clip()
-			if inPercent {
-				a.Grow(share)
-				minLength(a, minPane)
-			} else {
-				length(a, *size)
-				minLength(a, min(*size, minPane))
-			}
+			length(a, *size)
+			minLength(a, min(*size, minPane))
 			a.Children(first)
 
 			// The line takes the focus between the panes, in their order.
@@ -131,9 +102,6 @@ func split(c *context, size *float32, first, second func(), vertical, inPercent 
 			div.accStep = float64(t.Space(2.5))
 
 			b := coreBox(c).Grow(1).Shrink(1).Clip()
-			if inPercent {
-				b.Grow(1 - share)
-			}
 			minLength(b, minPane)
 			b.Children(second)
 

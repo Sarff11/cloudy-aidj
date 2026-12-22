@@ -12,14 +12,17 @@ func TestCellSeesRowDoubleClick(t *testing.T) {
 	var s ListState
 	var sel Selection[int]
 	s.Selection = &sel
-	cols := []TableColumn{{Title: "A"}, {Title: "B"}}
 	doubleCol, doubles := -1, 0
 	tt := NewTester(func(c *Context) {
-		Table(c, &s, cols, 6, func(row, col int) {
-			cell := Box(c).FillWidth().Children(func() { Textf(c, "r%dc%d", row, col) })
-			if cell.RowDoubleClicked() {
-				doubleCol, doubles = col, doubles+1
-			}
+		List(c, &s, 6, func(row int) {
+			Row(c).FillWidth().Children(func() {
+				for col := range 2 {
+					cell := Box(c).Grow(1).Children(func() { Textf(c, "r%dc%d", row, col) })
+					if cell.RowDoubleClicked() {
+						doubleCol, doubles = col, doubles+1
+					}
+				}
+			})
 		}).Grow(1)
 	}, 400, 300)
 	tt.Frame()

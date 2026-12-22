@@ -207,47 +207,6 @@ func TestAccessibilityScrollsToARowNoLongerBuilt(t *testing.T) {
 	}
 }
 
-func TestAccessibilityOfTables(t *testing.T) {
-	sel := 2
-	s := ListState{Selected: &sel}
-	cols := []TableColumn{{Title: "Name"}, {Title: "Size", Width: 80}}
-	tt := coreNewTester(func(c *context) {
-		coreTable(c, &s, cols, 500, func(row, col int) { coreTextf(c, "Cell %d %d", row, col) }).Grow(1)
-	}, 400, 300)
-	tt.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
-	tree := tt.h.access
-	rows := 0
-	for _, n := range tree.Nodes {
-		if n.Role != platform.RoleRow {
-			continue
-		}
-		if rows++; rows == 1 {
-			if n.PosInSet != 0 {
-				t.Errorf("the header is row %d", n.PosInSet)
-			}
-			continue
-		}
-		if n.SetSize != 500 || n.States&platform.AccessSelectable == 0 {
-			t.Errorf("a row: %+v", n)
-		}
-		// A row holds its cells, not another row.
-		for _, m := range tree.Nodes {
-			if m.Parent >= 0 && tree.Nodes[m.Parent].ID == n.ID && m.Role != platform.RoleCell {
-				t.Errorf("row %d holds a node of role %d", n.PosInSet, m.Role)
-			}
-		}
-	}
-	if rows < 5 {
-		t.Errorf("%d rows", rows)
-	}
-	// The table has the focus for its rows.
-	tt.Click("Cell 4 0")
-	tree = tt.h.access
-	if n, ok := byID(tree, tree.Focus); !ok || n.Role != platform.RoleRow || n.PosInSet != 5 {
-		t.Errorf("clicked row 4: the focus is on %+v", n)
-	}
-}
-
 func TestAccessibilityOfOverlays(t *testing.T) {
 	open := true
 	tt := coreNewTester(func(c *context) {

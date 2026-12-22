@@ -4,7 +4,9 @@ The drawing engine Cloudy's views are written for: package `ui` of our fork of
 MyGo from before 1.0, where a view is a function run for every frame. It was
 moved here from nya-owo/mygo at `0a07874a` (MIT, see LICENSE), so that the
 framework under it can follow upstream, whose 1.0 has another engine. The plan
-is nya-owo/cloudy#676; this directory goes once every window is on the new one.
+is nya-owo/cloudy#676. Every window but the main one is on the new engine. The
+main window is one of its windows too, in which this engine is an element that
+fills it; this directory goes once its pages are written for the new engine.
 
 - `ui`: views, input, layout, motion. `plugins/glass`: Liquid Glass.
 - What draws them is the framework's, for both engines: its text, scenes,
@@ -16,9 +18,11 @@ is nya-owo/cloudy#676; this directory goes once every window is on the new one.
 - `automation`: what Cloudy's automation (`internal/app/automation.go`) reads
   and drives its windows with. The framework's own is for its new engine.
 - Windows, the tray, menus and the rest of the system are the framework's,
-  which is 1.0 now: `ui/window.go` and `ui/input.go` take its events.
-- `ui/chart`, `ui/editor`, `ui/markdown` and `ui/richtext` were left behind, as
-  Cloudy uses none of them.
+  which is 1.0 now. `ui/window.go` puts the engine in a window of the new one,
+  which paces and draws the frames; input goes to this engine as it is.
+- What Cloudy uses none of is gone: `ui/chart`, `ui/editor`, `ui/markdown`,
+  `ui/richtext`, and in `ui` the tables, trees, grid views, tabs, forms, date,
+  time and number inputs, sidebars, toolbars, timelines and routers.
 
 It is a module of its own, named `github.com/egoist/mygo/legacy`: Go lets only
 packages under `github.com/egoist/mygo` import the framework's `internal`

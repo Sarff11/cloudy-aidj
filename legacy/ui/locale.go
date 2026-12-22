@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/internal/l10n"
 )
@@ -23,30 +21,6 @@ func (c *context) Region() i18n.Region { return c.rt.host.region() }
 // catalogs. Saying one again allocates nothing.
 func (c *context) texts() l10n.Messages { return l10n.In(c.rt.lang) }
 
-// formats returns the regional formats the controls write dates and times
-// in, and the locale that puts them together with the window's language
-// (Region.FormatLocale). Where the system says nothing of them, as for
-// the zero Region of a Tester, they are those CLDR gives the language.
-func (c *context) formats() (i18n.Region, string) {
-	rt := c.rt
-	sys := c.Region()
-	if rt.fmtKnown && rt.fmtLang == rt.lang && rt.fmtSys == sys {
-		return rt.fmtRegion, rt.fmtLocale
-	}
-	lang := rt.lang
-	if lang == "" {
-		lang = "en"
-	}
-	r := sys
-	if r.HourCycle != 12 && r.HourCycle != 24 {
-		r = i18n.RegionFor(lang)
-		r.Locale = ""
-	}
-	rt.fmtKnown, rt.fmtLang, rt.fmtSys = true, rt.lang, sys
-	rt.fmtRegion, rt.fmtLocale = r, r.FormatLocale(lang)
-	return rt.fmtRegion, rt.fmtLocale
-}
-
 // fmtKey is a string the controls format, by locale, kind and value.
 type fmtKey struct {
 	locale string
@@ -56,18 +30,12 @@ type fmtKey struct {
 
 // The kinds of fmtKey.
 const (
-	fmtMonthYear  uint8 = iota // a calendar's title: the month v of year*12
-	fmtDay                     // a calendar's day: v days after 1970-01-01
-	fmtDayNumber               // the number of a day of the month
-	fmtShortDate               // a date field's date: as fmtDay
-	fmtTwoDigits               // a number of two digits at least
-	fmtNumber                  // a number
-	fmtColorValue              // a color picker's saturation*1000+brightness, in percents
+	fmtColorValue uint8 = iota // a color picker's saturation*1000+brightness, in percents
 	fmtColorName               // the name of a color picker's swatch v
 )
 
 // formatted returns the string of key, formatting it with make once: the
-// controls write the same dates and numbers frame after frame.
+// controls write the same numbers frame after frame.
 func (c *context) formatted(key fmtKey, make func() string) string {
 	rt := c.rt
 	if s, ok := rt.fmtCache[key]; ok {
@@ -79,22 +47,4 @@ func (c *context) formatted(key fmtKey, make func() string) string {
 	s := make()
 	rt.fmtCache[key] = s
 	return s
-}
-
-// dayNumber returns the days from 1970-01-01 to the date of t.
-func dayNumber(t time.Time) int64 {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() / 86400
-}
-
-// formatNumber returns n in the locale's digits, with min digits at
-// least and without grouping.
-func (c *context) formatNumber(locale string, n, min int) string {
-	kind := fmtNumber
-	if min == 2 {
-		kind = fmtTwoDigits
-	}
-	return c.formatted(fmtKey{locale, kind, int64(n)}, func() string {
-		return i18n.FormatNumber(locale, n, i18n.NumberOptions{NoGrouping: true, MinIntegerDigits: min})
-	})
 }

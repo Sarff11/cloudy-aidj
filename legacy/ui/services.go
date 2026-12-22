@@ -3,8 +3,6 @@ package ui
 import (
 	"strings"
 	"weak"
-
-	"github.com/egoist/mygo/transfer"
 )
 
 // Services provides persistent window services for custom controls and
@@ -36,36 +34,6 @@ func (s Services) ReadClipboard() string {
 func (s Services) WriteClipboard(text string) {
 	if rt := s.owner.Value(); rt != nil && !rt.closed {
 		rt.host.writeClipboard(text)
-	}
-}
-
-// ReadClipboardData reads the clipboard's representations of formats, as
-// a rich text editor reads its own format, HTML and plain text to paste
-// the richest it understands; nil formats read all. A clipboard without
-// them gives an empty Data.
-func (s Services) ReadClipboardData(formats ...transfer.Format) transfer.Data {
-	if rt := s.owner.Value(); rt != nil && !rt.closed {
-		return rt.host.readClipboardData(formats)
-	}
-	return transfer.Data{}
-}
-
-// ClipboardFormats lists the formats on the clipboard without reading
-// them, as a paste decides what to read: an image comes as transfer.PNG
-// whatever the system's format, which ReadClipboardData converts.
-func (s Services) ClipboardFormats() []transfer.Format {
-	if rt := s.owner.Value(); rt != nil && !rt.closed {
-		return rt.host.clipboardFormats()
-	}
-	return nil
-}
-
-// WriteClipboardData puts data on the clipboard, each representation of
-// its items in the system's formats, as a rich text editor copies its own
-// format, HTML and plain text.
-func (s Services) WriteClipboardData(data transfer.Data) {
-	if rt := s.owner.Value(); rt != nil && !rt.closed {
-		rt.host.writeClipboardData(data)
 	}
 }
 

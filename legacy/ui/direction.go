@@ -195,18 +195,10 @@ func (e *node) MarginEnd(v float32) *node {
 	return e
 }
 
-// BorderStartWidth and BorderEndWidth set the width of the border on the
-// side lines start and on the other, as PaddingStart does: a line
-// between a sidebar and the content is BorderEndWidth(1) on the sidebar.
+// BorderStartWidth sets the border width on the side lines start.
 func (e *node) BorderStartWidth(v float32) *node {
 	e.border[e.startSide()] = v
 	e.logical |= logBorderStart
-	return e
-}
-
-func (e *node) BorderEndWidth(v float32) *node {
-	e.border[e.endSide()] = v
-	e.logical |= logBorderEnd
 	return e
 }
 
@@ -227,17 +219,11 @@ func (e *node) End(v float32) *node {
 	return e
 }
 
-// StartPercent and EndPercent place the element as Start and End do, by
+// StartPercent places the element as Start does, by
 // a percentage of the parent's width.
 func (e *node) StartPercent(p float32) *node {
 	e.inset[e.startSide()] = percent(p)
 	e.logical |= logInsetStart
-	return e
-}
-
-func (e *node) EndPercent(p float32) *node {
-	e.inset[e.endSide()] = percent(p)
-	e.logical |= logInsetEnd
 	return e
 }
 

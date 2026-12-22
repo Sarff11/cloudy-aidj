@@ -242,12 +242,6 @@ func (a *area) firstLine(b *buffer) *text.Line {
 	return &a.line
 }
 
-// indexAt returns the rune of the caret position closest to (x, y) in the
-// content.
-func (a *area) indexAt(ed *editor, x float32, y float64) int {
-	return a.positionAt(ed, x, y).Index
-}
-
 func (a *area) positionAt(ed *editor, x float32, y float64) text.CaretPosition {
 	return a.hitPosition(ed, x, y, false)
 }

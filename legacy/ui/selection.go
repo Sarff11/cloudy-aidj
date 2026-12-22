@@ -5,7 +5,7 @@ import (
 	"iter"
 )
 
-// A Selection is the rows chosen in a List or a Table that lets the user
+// A Selection is the rows chosen in a List that lets the user
 // choose several (ListState.Selection), held by the keys of their items
 // (ListState.Key), of type K: the choice stays with its items as rows come,
 // go and move. Without a Key, rows are their indices, of type int. Its

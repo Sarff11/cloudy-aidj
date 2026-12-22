@@ -290,17 +290,9 @@ type SelectedText struct {
 	Start, End int
 }
 
-// SelectedTexts returns the parts of the paragraphs that the selection of
-// a Selectable container holds, in the order they were built, or none,
-// as of the last frame: to copy them otherwise, as a context menu's item
-// does.
-func (e *node) SelectedTexts() []SelectedText {
-	return e.c.rt.selectedTexts(e.id)
-}
-
 // CopyData sets what Copy, its shortcut and the context menu's put on
 // the clipboard for the selection of a Selectable container: fn gets its
-// parts, as SelectedTexts returns them, and returns the data, as a
+// parts and returns the data, as a
 // document copies its paragraphs with blank lines between them as text
 // (transfer.TextData), and as HTML too to keep their formatting.
 func (e *node) CopyData(fn func(parts []SelectedText) transfer.Data) *node {

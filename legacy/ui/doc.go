@@ -43,8 +43,8 @@
 // Input queries such as Clicked remain available.
 //
 // Widgets take the theme's look, whose Spacing sizes them all. Each is
-// built on a base without a look, such as ButtonBase, CheckboxBase,
-// TabsBase or SelectBase, which handles the pointer, the keyboard, the
+// built on a base without a look, such as ButtonBase, CheckboxBase
+// or SelectBase, which handles the pointer, the keyboard, the
 // focus and accessibility: style its elements for a design of your own.
 //
 // Tester runs views in tests, without a window.

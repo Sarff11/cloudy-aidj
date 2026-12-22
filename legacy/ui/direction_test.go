@@ -257,25 +257,3 @@ func TestDirectionTextArea(t *testing.T) {
 		t.Errorf("right to left, an empty text area's caret is at %v of %v+%v, want at its right", caret.X, area.X, area.W)
 	}
 }
-
-// TestDirectionGridView places a grid view's items from the right, which
-// Left goes forward among.
-func TestDirectionGridView(t *testing.T) {
-	sel := 0
-	s := ui.GridState{Selected: &sel}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.GridView(c, &s, 6, 90, 40, func(i int) {
-			ui.Text(c, []string{"zero", "one", "two", "three", "four", "five"}[i])
-		}).Size(300, 200).Label("Items")
-	}, 300, 200)
-	tt.SetDirection(ui.RightToLeft)
-	zero, one := at(t, tt, "zero"), at(t, tt, "one")
-	if one.X >= zero.X || zero.X < 200 {
-		t.Fatalf("right to left, zero is at %v and one at %v", zero.X, one.X)
-	}
-	tt.Click("zero")
-	tt.Key(0, ui.KeyLeft)
-	if sel != 1 {
-		t.Errorf("Left chose item %d, want 1", sel)
-	}
-}

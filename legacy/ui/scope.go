@@ -194,7 +194,7 @@ func (e *node) Modal() *node {
 //		app.open = false
 //	}
 func (e *node) OverlayShortcut(mods Modifiers, key Key) bool {
-	if !e.hasState() || e.c.inert {
+	if !e.hasState() {
 		return false
 	}
 	return e.c.rt.overlayShortcut(e, mods, key)

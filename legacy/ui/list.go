@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"math"
 	"math/bits"
 	"runtime"
 	"slices"
@@ -82,8 +81,7 @@ type ListState struct {
 	Selection Selector
 	// MenuKeepsSelection leaves the rows chosen as they are when a
 	// right-click opens a row's context menu: without it, a list with
-	// Selection chooses the row clicked unless it is chosen, and in a Table
-	// choosing cells the cell too, unless it is in the block. A list with
+	// Selection chooses the row clicked unless it is chosen. A list with
 	// Selected alone never chooses on a right-click.
 	MenuKeepsSelection bool
 	// Label returns the text of row i: typing the first letters of a
@@ -112,73 +110,6 @@ type ListState struct {
 	// list's edges and past them, and drops wherever the pointer lets go,
 	// Reorder hearing of rows dropped where they were too.
 	Lift bool
-	// DragSelect, with Selection, chooses rows as the pointer drags over
-	// them from the row it pressed: those from that row to the one under
-	// the pointer, as a Shift-click on it would, and with Cmd (Ctrl on
-	// Linux and Windows) held as the press began, those besides the rows
-	// chosen. Held near the list's top or bottom, or past them, the drag
-	// scrolls the list. A press on a row not chosen chooses it as the
-	// pointer goes down, as a click would, and a press on a row chosen
-	// waits for the release, so that a drag of the choice keeps it; this
-	// is so in a Table choosing cells too. A list cannot both DragSelect
-	// and Reorder.
-	DragSelect bool
-	// CellSelect, with Selection, makes a Table choose a block of cells:
-	// the rows chosen, times the columns from Cells.Anchor to Cells.Cursor
-	// in the order shown. A click on a cell chooses its row as a click on
-	// the row does and its column; a Shift-click extends the rows and the
-	// columns to it, and a Cmd-click adds its row or takes it out, keeping
-	// the columns. Dragging over cells chooses those it goes over, as
-	// DragSelect does the rows, scrolling sideways too. Left and Right
-	// move Cells.Cursor, and Shift with them extends the columns, except in
-	// an OutlineTable, where they open and close the rows as they do
-	// without CellSelect; the keys that move the rows leave one column,
-	// unless with Shift. The cells
-	// of the block show as a chosen row does, as do the RowHeader cells of
-	// whole rows chosen, and the one at Cells.Cursor in the row the keys
-	// move from has a border while the table has the focus. A RowHeader
-	// column chooses whole rows. A table cannot both CellSelect and
-	// Reorder.
-	CellSelect bool
-	// Cells are the columns of the block CellSelect chooses.
-	Cells ColumnRange
-	// Sort, when set, is the column a Table's rows are sorted by: a click
-	// on the header of a Sortable column sorts by it, ascending, and
-	// another reverses the order, which the header shows. Sort the rows as
-	// it says, when it changes. SortBy sorts by several columns, which
-	// Sort, set with it, follows.
-	Sort *SortOrder
-	// SortBy sorts a Table's rows by several columns, the first first. A
-	// click on a Sortable column's header sorts by it alone, as with Sort,
-	// and reverses it when it was first; a Cmd-click (Ctrl-click on Linux
-	// and Windows) or a Shift-click adds it after the others, ascending,
-	// another makes it descending, and a third takes it out. The headers
-	// show their direction and, when there are several, their place. It
-	// gets a new slice as it changes, so one the app kept stays as it was.
-	// When Sort is set too, the table keeps it the first of SortBy, the
-	// zero SortOrder when SortBy is empty, for the app to read the column
-	// that sorts first.
-	SortBy *[]SortOrder
-	// Columns keeps the order and the widths the user gave a Table's
-	// columns, by ID: restore it from saved settings, and save it as it
-	// changes.
-	Columns TableLayout
-	// RoundRows rounds the corners of a Table's chosen and hovered rows at
-	// the theme's Radius, as a List's are, rather than leaving them square
-	// from edge to edge.
-	RoundRows bool
-	// HeaderMenu, when set, gives a Table's header a context menu, built
-	// as ContextMenu's is: col is the index of the column clicked in the
-	// columns given to Table, not in the order the user moved them into,
-	// or -1 for the part of the header past the columns, as AppKit's
-	// clickedColumn. A menu built without items does not open.
-	HeaderMenu func(m *Menu, col int)
-	// CellMenu, when set, gives a Table's cells a context menu, built as
-	// ContextMenu's is, over the whole cell with its padding: row and col
-	// are as the cell builder receives them. A menu built without items
-	// does not open. A context menu of what a cell holds takes the
-	// right-click over it instead.
-	CellMenu func(m *Menu, row, col int)
 
 	// The place: the first row in view, and how far the list is scrolled
 	// past its top: the row's top is that far above where the content
@@ -246,29 +177,15 @@ type ListState struct {
 	editAsked               bool
 	// menuPick is a right-click on a row between frames (chooseRowAt),
 	// which the next frame's build chooses: the state of the row's
-	// element, the window's point, and the frame it came after.
+	// element and the frame it came after.
 	menuPick struct {
 		set   bool
 		id    uint64
-		x, y  float32
 		frame uint64
 	}
 	// lifted is the drag of rows the app shows (Lift), while lifting.
 	lifted  RowDrag
 	lifting bool
-	// dragSel is the drag choosing rows (DragSelect): the row pressed, the
-	// state of its element, and whether it adds to the rows chosen.
-	dragSel struct {
-		on, add bool
-		from    int
-		id      uint64
-		// fromCol is the column of the cell pressed (CellSelect), by ID,
-		// or "" for a RowHeader cell.
-		fromCol string
-	}
-	// tableCols are the columns of the Table choosing cells (CellSelect)
-	// in the order shown, in this frame.
-	tableCols []tableCol
 }
 
 // listRequest is where the app or the user asked the list to go: to row
@@ -345,7 +262,7 @@ func (s *ListState) AtEnd() bool {
 	return s.atEnd
 }
 
-// Focused reports whether the List, Table or Outline using s has
+// Focused reports whether the List using s has
 // the keyboard focus. Call it from the view, after building the list or
 // while building its rows. It returns false when s was not built in the
 // current pass of c, including when the list is hidden.
@@ -399,19 +316,13 @@ func (s *ListState) current(c *context) *node {
 type listFrame struct {
 	c *context
 	e *node
-	// owner takes the focus and reports choices: the list, or its Table.
+	// owner takes the focus and reports choices: the list.
 	owner *node
 	s     *ListState
 	n     int
 	row   func(i int)
 	frame uint64
 	pass  int
-	// flat leaves the corners of chosen rows square, as a Table's unless
-	// ListState.RoundRows; tree makes the rows items of a tree, as an
-	// Outline's.
-	flat, tree bool
-	// grid makes the rows those of a GridView, which holds its items.
-	grid bool
 	// theme is the theme the rows are built with, laying out as well.
 	theme *Theme
 	rows  []listRow
@@ -461,40 +372,23 @@ func coreList(c *context, s *ListState, n int, row func(i int)) *node {
 	if s == nil {
 		s = coreLocal(e, "list", func() ListState { return ListState{} })
 	}
-	buildList(c, e, e, s, n, row, plainList)
+	buildList(c, e, e, s, n, row)
 	return e
 }
 
 // buildList builds the rows of list e that its place shows, with owner
 // taking the focus and reporting choices.
-// listKind is what a list's rows are: a List's, a Table's, an
-// Outline's, or an OutlineTable's.
-type listKind uint8
-
-const (
-	plainList listKind = iota
-	tableList
-	treeList
-	treeTableList
-	// gridList's rows hold the items of a GridView.
-	gridList
-)
-
-func buildList(c *context, e, owner *node, s *ListState, n int, row func(i int), kind listKind) {
-	flat, tree := kind == tableList || kind == treeTableList, kind == treeList || kind == treeTableList
+func buildList(c *context, e, owner *node, s *ListState, n int, row func(i int)) {
 	rt := c.rt
 	f := &s.frame
 	if f.e != nil && f.frame == rt.frame && f.pass == rt.pass {
 		panic("ui: a ListState shown by two Lists")
 	}
 	if rt.listMenu == nil {
-		rt.listMenu, rt.listDrag = (*engine).chooseRowAt, (*engine).scrollDragSelect
-	}
-	if (s.DragSelect || s.CellSelect && flat) && s.Reorder != nil {
-		panic("ui: a list cannot both DragSelect (or CellSelect) and Reorder")
+		rt.listMenu = (*engine).chooseRowAt
 	}
 	n = max(n, 0)
-	*f = listFrame{c: c, e: e, owner: owner, s: s, n: n, row: row, frame: rt.frame, pass: rt.pass, flat: flat, tree: tree, grid: kind == gridList, theme: c.theme, rows: f.rows[:0], at: f.at}
+	*f = listFrame{c: c, e: e, owner: owner, s: s, n: n, row: row, frame: rt.frame, pass: rt.pass, theme: c.theme, rows: f.rows[:0], at: f.at}
 	if rt.pass == 0 {
 		s.editables, s.editablesNow = s.editablesNow, false
 	}
@@ -516,11 +410,6 @@ func buildList(c *context, e, owner *node, s *ListState, n int, row func(i int),
 		focus, ok := s.focusedRow(e, n)
 		if ok && (focus < first || focus >= last) {
 			f.build(focus)
-		}
-		// So does the row a drag choosing rows began on, which holds the
-		// press as the list scrolls it away.
-		if d := &s.dragSel; d.on && d.from < n && (d.from < first || d.from >= last) && (!ok || d.from != focus) {
-			f.build(d.from)
 		}
 		// And the row grabbed of those being dragged to another place.
 		if rt.drag != nil {
@@ -692,43 +581,19 @@ func (f *listFrame) build(i int) *node {
 	if s.Label != nil {
 		w.Label(s.Label(i))
 	}
-	// Assistive technology sees a row of a table, an item of a tree or of
-	// a list.
-	switch {
-	case f.grid:
-		w.Role(RoleNone)
-	case f.tree:
-		w.Role(RoleTreeItem)
-	case f.flat:
-		w.Role(RoleRow)
-	default:
-		w.Role(RoleListItem)
-	}
-	if d := &s.dragSel; d.on && d.id == w.id && !w.st.pressed {
-		// The drag ended on its own row: not a click on it.
-		d.on, w.st.clicks, w.st.doubleClicks = false, 0, 0
-	}
+	w.Role(RoleListItem)
 	prev := f.rb
 	f.rb = rowBuild{f: f, i: i, key: key, clicked: w.st.clicks > 0 && w.st.clickMods == 0, double: w.st.doubleClicks > 0}
 	rb := &f.rb
 	if sel := s.cursor(); sel != nil && !f.isHeader(i) {
 		t := c.theme
 		w.flags |= flagClickable | flagHover | flagChoosable
-		if f.dragSelects() {
-			w.flags |= flagDraggable // the moves of a press come as frames
-		}
 		rb.chosen = f.chosen(i, key)
 		*valueBinding[listRowInput](w) = listRowInput{f: f, i: i}
 		w.onValueInput(listRowValueInput)
 		on := f.chosen(i, key)
-		if f.choosesCells() {
-			// Its cells in the block show the choice (Table).
-			w.checked = 1 + int8(b2f(on))
-		} else {
-			w.Selected(on)
-		}
+		w.Selected(on)
 		switch r := t.Radius; {
-		case f.flat && !s.RoundRows:
 		case s.Selection != nil && s.gap == 0 && on:
 			// Rows chosen together make one block, as in Finder.
 			above := i > 0 && !f.isHeader(i-1) && f.chosen(i-1, f.key(i-1))
@@ -748,7 +613,7 @@ func (f *listFrame) build(i int) *node {
 				w.bg = t.SurfaceHover
 			}
 		}
-		if owner := f.owner; s.Selection != nil && *sel == i && !on && !f.choosesCells() {
+		if owner := f.owner; s.Selection != nil && *sel == i && !on {
 			// Where the keys moved without choosing.
 			w.DrawOver(func(p *Painter, r Rect) {
 				if owner.FocusVisible() {
@@ -1090,7 +955,7 @@ func (s *ListState) ExtendTo(row int) {
 // choose it (pickForMenu), before it builds the row's menu. It runs
 // between frames, where the app's rows may have changed since the last
 // one: its Key is called only once the build has their number.
-func (rt *engine) chooseRowAt(chain []uint64, x, y float32) {
+func (rt *engine) chooseRowAt(chain []uint64) {
 	for _, id := range chain {
 		s := rt.states[id]
 		if s == nil || s.flags&flagChoosable == 0 || s.flags&flagDisabled != 0 {
@@ -1101,7 +966,7 @@ func (rt *engine) chooseRowAt(chain []uint64, x, y float32) {
 			return
 		}
 		p := &b.f.s.menuPick
-		p.set, p.id, p.x, p.y, p.frame = true, id, x, y, rt.frame
+		p.set, p.id, p.frame = true, id, rt.frame
 		rt.requestFrame()
 		return
 	}
@@ -1109,9 +974,8 @@ func (rt *engine) chooseRowAt(chain []uint64, x, y float32) {
 
 // pickForMenu chooses the row a right-click was on since the last frame
 // (chooseRowAt) unless it is chosen: a right-click acts on the row it is
-// on, as in Finder, and on all those chosen when it is one of them. In a
-// Table choosing cells, it chooses the cell at the window's x, unless
-// that is in the block. The row is where its item went since, or gone.
+// on, as in Finder, and on all those chosen when it is one of them.
+// The row is where its item went since, or gone.
 func (f *listFrame) pickForMenu() {
 	s := f.s
 	p := s.menuPick
@@ -1129,31 +993,10 @@ func (f *listFrame) pickForMenu() {
 			return
 		}
 	}
-	if i < 0 || i >= f.n || f.isHeader(i) || f.chosenAt(i, p.x, p.y) {
+	if i < 0 || i >= f.n || f.isHeader(i) || f.chosen(i, f.key(i)) {
 		return
 	}
-	f.clickAt(i, p.x, p.y, 0)
-}
-
-// chosenAt reports whether row i is chosen and, in a table choosing
-// cells, the cell at the window's point (x, y) is in the block.
-func (f *listFrame) chosenAt(i int, x, y float32) bool {
-	if !f.chosen(i, f.key(i)) {
-		return false
-	}
-	if in := f.c.rt.cellInBlock; f.choosesCells() && in != nil {
-		return in(f, x, y)
-	}
-	return true
-}
-
-// clickAt chooses row i as a click on it with mods does, and in a table
-// choosing cells the cell at the window's point (x, y).
-func (f *listFrame) clickAt(i int, x, y float32, mods Modifiers) {
-	f.click(i, mods)
-	if f.choosesCells() && f.c.rt.cellClick != nil {
-		f.c.rt.cellClick(f, x, y, mods)
-	}
+	f.click(i, 0)
 }
 
 // chooseAll chooses every row, as Cmd+A does.
@@ -1281,9 +1124,6 @@ func (f *listFrame) navigate() {
 	case how == cursor:
 		f.lead(to, false)
 	}
-	if f.choosesCells() {
-		f.cellKeys(how == move || how == cursor, all)
-	}
 	if all {
 		f.chooseAll()
 	}
@@ -1362,11 +1202,6 @@ func (e *node) layoutList(w, h float32) {
 		// Rows at least as wide as they ask, as a table's columns, which
 		// scroll sideways.
 		cw = max(cw, e.rowMinW)
-	}
-	if g := e.gridFit; g != nil && max(1, int(math.Floor(float64((cw+g.gap)/(g.minW+g.gap))))) != g.cols {
-		// The items of a grid take other columns: the next frame builds
-		// them so.
-		e.c.rt.animating = true
 	}
 	if cw != s.width {
 		// The rows wrap anew: heights measured at another width are gone.

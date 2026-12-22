@@ -765,13 +765,7 @@ func (rt *engine) claimedBy(k keyEvent, window bool) bool {
 	return false
 }
 
-// keyDown handles a key pressed, and reports whether an element took it as
-// it came (HandleInput).
-func (rt *engine) keyDown(mods Modifiers, key Key, repeat bool) bool {
-	return rt.keyDownPhysical(mods, key, KeyUnknown, repeat)
-}
-
-// keyDownPhysical is keyDown with the key by position (InputEvent.PhysicalKey).
+// keyDownPhysical handles a key pressed with the key by position (InputEvent.PhysicalKey).
 // A chord of a key the layout does not type as a US key, as S on a Cyrillic
 // layout, matches shortcuts by that position; plain typing is untouched.
 func (rt *engine) keyDownPhysical(mods Modifiers, key, physical Key, repeat bool) bool {
@@ -1465,13 +1459,6 @@ func (d *dragTrack) move(now time.Time, dx, dy, wdx, wdy float32) {
 func (d *dragTrack) velocity(now time.Time) (float32, float32) {
 	v := d.velocities(now)
 	return v[0], v[1]
-}
-
-// windowVelocity returns how fast the press went, as velocity does, in
-// the window's axes.
-func (d *dragTrack) windowVelocity(now time.Time) (float32, float32) {
-	v := d.velocities(now)
-	return v[2], v[3]
 }
 
 // velocities returns how fast the press went in the element's axes and

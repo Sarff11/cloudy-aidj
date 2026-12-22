@@ -324,27 +324,8 @@ func listRowValueInput(n *node) {
 	if n.disabled() || f.owner.disabled() {
 		return
 	}
-	rt, st := n.c.rt, n.st
-	if st.pressPending {
-		// A pointer press began on the row. Where a drag chooses, one on a
-		// row or a cell not chosen chooses it as the pointer goes down, as
-		// spreadsheets do; one chosen waits for the release, which keeps a
-		// drag of the choice.
-		st.rowPressed, st.pressChose = true, false
-		if st.pressed && rt.pressButton == 0 && f.dragSelects() && !f.chosenAt(b.i, st.drag.ox, st.drag.oy) {
-			f.clickAt(b.i, st.drag.ox, st.drag.oy, st.pressMods)
-			st.pressChose = true
-		}
-	}
 	if n.Clicked() {
-		switch {
-		case st.pressChose:
-		case st.rowPressed:
-			f.clickAt(b.i, st.drag.ox, st.drag.oy, n.ClickModifiers()) // where it pressed
-		default:
-			// The keyboard or assistive technology: the row, and no column.
-			f.click(b.i, n.ClickModifiers())
-		}
+		f.click(b.i, n.ClickModifiers())
 		if !f.owner.FocusWithin() {
 			// Leave the focus on a control inside a row, such as an editor
 			// a double click opened.
@@ -353,9 +334,6 @@ func listRowValueInput(n *node) {
 	}
 	if n.DoubleClicked() {
 		f.owner.st.markSubmitted()
-	}
-	if !st.pressed {
-		st.rowPressed, st.pressChose = false, false
 	}
 }
 func listInput(n *node) {
@@ -366,7 +344,6 @@ func listInput(n *node) {
 	if f.s.cursor() != nil {
 		f.navigate()
 	}
-	f.dragSelect()
 	f.reorder()
 }
 
@@ -406,14 +383,4 @@ type inputAction struct {
 
 func (n *node) afterInput(fn func()) {
 	n.c.rt.afterInputs = append(n.c.rt.afterInputs, inputAction{node: n, fn: fn, building: n.c.rt.building})
-}
-
-// SetChanged reports the element's value as changed in this build pass,
-// as a widget of your own whose input changed what it edits: Changed
-// returns true for it, as for the widgets' own.
-func (e *node) SetChanged() *node {
-	if e.hasState() {
-		e.st.markChanged()
-	}
-	return e
 }

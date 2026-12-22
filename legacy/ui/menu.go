@@ -319,7 +319,7 @@ func (rt *engine) menuPress(chain []uint64, x, y float32) bool {
 		return false
 	}
 	if rt.listMenu != nil {
-		rt.listMenu(rt, chain, x, y)
+		rt.listMenu(rt, chain)
 	}
 	if s.flags&flagSelectable != 0 && s.editor == nil {
 		if p := rt.textSelectionAt(s.id, x, y); p.id != 0 {

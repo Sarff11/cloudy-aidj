@@ -308,12 +308,6 @@ func (e *node) leafWidths() (maxW, minW float32) {
 // intrinsic returns the element's max-content or min-content width, its
 // border box.
 func intrinsic(e *node, maxContent bool) float32 {
-	if e.form != nil {
-		e.form.alignLabels()
-	}
-	if e.colFit != nil {
-		e.colFit.apply()
-	}
 	if v, ok := e.width.resolve(-1); ok {
 		return e.clampW(v, inf)
 	}
@@ -324,12 +318,6 @@ func intrinsic(e *node, maxContent bool) float32 {
 // element's content and padding, before its minimum and maximum widths:
 // its flex base size in a row.
 func contentWidth(e *node, maxContent bool) float32 {
-	if e.form != nil {
-		e.form.alignLabels()
-	}
-	if e.colFit != nil {
-		e.colFit.apply()
-	}
 	// Measured once a frame: each container measures its children, and
 	// measuring them again for every container around them would take
 	// as long as the tree is deep.
@@ -345,7 +333,7 @@ func contentWidth(e *node, maxContent bool) float32 {
 
 // forgetIntrinsic forgets the widths intrinsic measured of the element and
 // of those around it, whose content it is, as what layout changes in it
-// changes them: the rows a List builds, the labels a Form aligns.
+// changes them: the rows a List builds.
 func (e *node) forgetIntrinsic() {
 	for p := e; p != nil && p.intrOK != 0; p = p.parent {
 		p.intrOK = 0
@@ -371,19 +359,8 @@ func measureIntrinsic(e *node, maxContent bool) float32 {
 		}
 	default:
 		n := 0
-		// A toolbar's overflow button is chrome, not content: it shows only
-		// when controls overflow, so it must not widen the toolbar when
-		// everything fits. Skipping it here (rather than relying on its
-		// collapsed state) also keeps the measured width stable across
-		// frames, as the button collapses and reappears during layout.
-		var more *node
-		if e.overflow != nil {
-			for ch := e.first; ch != nil; ch = ch.next {
-				more = ch
-			}
-		}
 		for ch := e.first; ch != nil; ch = ch.next {
-			if ch == more || ch.flags&flagAbsolute != 0 || ch.hidden {
+			if ch.flags&flagAbsolute != 0 || ch.hidden {
 				continue
 			}
 			cw := intrinsic(ch, maxContent)
@@ -514,12 +491,6 @@ func contentHeight(e *node, cw float32) float32 {
 
 // boxLayout lays out the children of a box, with flexbox or as a grid.
 func boxLayout(e *node, cw, ch float32, commit bool) (usedW, usedH float32) {
-	if e.form != nil {
-		e.form.alignLabels()
-	}
-	if e.colFit != nil {
-		e.colFit.apply()
-	}
 	if e.grid {
 		return gridLayout(e, cw, ch, commit)
 	}
@@ -570,9 +541,6 @@ func computeBox(e *node, w, h float32) {
 	if e.list != nil {
 		e.layoutList(w, h)
 		return
-	}
-	if e.overflow != nil {
-		e.layoutToolbar(cw)
 	}
 	lw, lh := cw, ch
 	if e.flags&flagScrollX != 0 {

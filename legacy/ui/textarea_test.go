@@ -593,22 +593,6 @@ func TestTextAreaPassword(t *testing.T) {
 	}
 }
 
-// TestTextAreaInForm checks that a field lines its label up with the first
-// line of its text area.
-func TestTextAreaInForm(t *testing.T) {
-	bio := "The first line"
-	tt := coreNewTester(func(c *context) {
-		coreForm(c, func() {
-			coreField(c, "About you", func() { coreTextArea(c, &bio).Height(110) })
-		})
-	}, 500, 300)
-	label, _ := tt.Find("About you")
-	st := textAreaState(tt)
-	if y := st.y + st.editor.originY; abs32(label.Y-y) > 0.5 {
-		t.Errorf("the label is at %v, the first line of the text area at %v", label.Y, y)
-	}
-}
-
 // A text area with Lines is as high as its text wraps at its width, from its
 // least lines up to its most, past which it scrolls.
 func TestTextAreaLinesFollowWrappedText(t *testing.T) {

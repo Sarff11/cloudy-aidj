@@ -156,9 +156,6 @@ func styleButton(c *context, b *node, primary bool) {
 	switch {
 	case primary:
 		base, hover, pressed, fg, border = t.Accent, t.AccentHover, t.AccentPressed, t.AccentText, Color{}
-	case c.buttons == toolbarButtons:
-		b.Padding(t.Space(1.5), t.Space(2.5))
-		base, border = Color{}, Color{}
 	case c.buttons == segmentButtons:
 		b.Padding(t.Space(1), t.Space(3)).Radius(max(t.Radius-t.Space(0.5), 0))
 		base, border = Color{}, Color{}
@@ -181,22 +178,16 @@ func styleButton(c *context, b *node, primary bool) {
 }
 
 // Link creates a text that opens url in the browser when clicked, or
-// Enter while it has the focus. In a page of a Router, a path without a
-// scheme, as "/notes/42" or "edit", goes there in the router (Push).
+// Enter while it has the focus.
 // Inside a RichText it is a link within the paragraph; give it an empty
 // label and Children to style parts of its text.
 func coreLink(c *context, label, url string) *node {
 	t := c.theme
 	e := coreText(c, label).TextColor(t.Accent).Cursor(CursorPointer).Focusable()
 	e.widget, e.role = "Link", RoleLink
-	router := c.router
 	e.afterInput(func() {
 		if e.Clicked() && url != "" {
-			if r := router; r != nil && isPath(url) {
-				r.Push(url)
-			} else {
-				c.rt.host.openURL(url, nil)
-			}
+			c.rt.host.openURL(url, nil)
 		}
 		if e.Hovered() {
 			e.Underline()
@@ -580,9 +571,6 @@ func coreOverlay(c *context, fn func()) {
 	first := o.first
 	if last != nil {
 		first = last.next
-	}
-	if c.inert {
-		return
 	}
 	for e := first; e != nil; e = e.next {
 		c.rt.openOverlay(e)

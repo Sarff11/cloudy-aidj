@@ -302,29 +302,6 @@ func TestAccessibilityOfListsChoosingSeveral(t *testing.T) {
 	}
 }
 
-func TestTableChoosesSeveral(t *testing.T) {
-	var sel Selection[int]
-	s := ListState{Selection: &sel}
-	cols := []TableColumn{{Title: "Name"}, {Title: "Size", Width: 80}}
-	tt := coreNewTester(func(c *context) {
-		coreTable(c, &s, cols, 50, func(row, col int) {
-			if col == 0 {
-				coreTextf(c, "File %d", row)
-			} else {
-				coreTextf(c, "%d KB", row)
-			}
-		}).Grow(1)
-	}, 400, 400)
-	tt.Click("File 1")
-	tt.ClickWith(Shift, "File 3")
-	tt.ClickWith(Cmd, "File 6")
-	expectChosen(t, &sel, 1, 2, 3, 6)
-	tt.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
-	if n := accessNode(t, tt.h.access, platform.RoleTable, ""); n.States&platform.AccessMultiselectable == 0 {
-		t.Errorf("the table: %+v", n)
-	}
-}
-
 func TestSelectionOfAnotherKeyPanics(t *testing.T) {
 	var sel Selection[string]
 	defer func() {

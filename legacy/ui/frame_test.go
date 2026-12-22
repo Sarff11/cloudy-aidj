@@ -661,16 +661,11 @@ func TestResponseQueriesProcessLaterControls(t *testing.T) {
 }
 
 func TestChangedCommitsLocalCompositeValues(t *testing.T) {
-	choice, number, changes := 0, 1.0, 0
+	choice, changes := 0, 0
 	tt := NewTester(func(c *Context) {
 		selected := choice
 		if Segmented(c.Key("choice"), &selected, "List", "Grid").Changed() {
 			choice = selected
-			changes++
-		}
-		value := number
-		if NumberInput(c.Key("number"), &value, 0, 10, 1).Changed() {
-			number = value
 			changes++
 		}
 	}, 300, 150)
@@ -678,12 +673,8 @@ func TestChangedCommitsLocalCompositeValues(t *testing.T) {
 	if choice != 1 || changes != 1 {
 		t.Fatalf("segment: choice %d, changes %d", choice, changes)
 	}
-	tt.Click("Increase")
-	if number != 2 || changes != 2 {
-		t.Fatalf("number: value %v, changes %d", number, changes)
-	}
 	tt.Frame()
-	if changes != 2 {
+	if changes != 1 {
 		t.Fatal("composite changes repeated on rebuild")
 	}
 }

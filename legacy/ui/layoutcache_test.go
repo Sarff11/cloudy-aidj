@@ -33,8 +33,6 @@ const (
 	// holding their children as boxes do.
 	lcInput
 	lcList
-	lcForm
-	lcToolbar
 	lcPopover
 	lcParagraph
 	lcRich
@@ -244,24 +242,6 @@ func (m *lcModel) build(c *context, tester int) {
 			e = coreList(c, &n.lists[tester], 2+n.text, func(i int) {
 				coreText(c, lcTexts[(i+n.text)%len(lcTexts)])
 			})
-		case lcForm:
-			// Its labels as wide as the widest.
-			e = coreForm(c, func() {
-				coreField(c, lcTexts[n.text], func() {
-					for _, ch := range n.children {
-						build(ch)
-					}
-				})
-				coreField(c, lcTexts[int(n.styles[1])%len(lcTexts)], func() {
-					coreText(c, "value")
-				})
-			})
-		case lcToolbar:
-			e = coreToolbar(c, func() {
-				for _, ch := range n.children {
-					build(ch)
-				}
-			})
 		case lcPopover:
 			e = coreBox(c)
 			target := e
@@ -444,18 +424,18 @@ func TestLayoutCacheReuses(t *testing.T) {
 func TestLayoutInputs(t *testing.T) {
 	// Fields of node that the layout reads besides layoutStyle, compared
 	// or made volatile by sameLayout, and those it writes.
-	read := "flags ts cols rows spans image svg placeOn list form colFit overflow gridFit leaving ghosts attach popover " +
+	read := "flags ts cols rows spans image svg placeOn list leaving ghosts attach popover " +
 		"first last next nchild parent st c measured tl lay laid x y w h contentW contentH frags runes paragraph " +
-		"ownText merged spansKey collapsed rowMinW field hidden"
+		"ownText merged spansKey collapsed rowMinW hidden"
 	// Fields the layout never reads.
 	other := "epoch key valueInput id depth track transform originX originY originSet world content contentSet " +
 		"pose poseAnim poseSet poseM poseFade reposed ink noCull backface bg fill grad stripes borderC borderStyle radius " +
 		"shadows material effect effecting cache grads blur opacity opacitySet cursor paintFn objectFn styleFn paintAfterFn " +
 		"inputFn textClient caret takesText noIME copyData webView maximizeButton fit gray dismissed rotate label widget role " +
-		"checked expanded vertical tip highlighted accValue accRange hasRange accFill accStep barInset scrollBase " +
+		"checked expanded vertical tip highlighted accValue accRange hasRange accStep barInset scrollBase " +
 		"listRow rowIndex rowsOf focusGroup groupSelects segment activeDescendant nameFrom nameJoin focusTo " +
-		"setPos setSize choosesItems search description invalid followX sort level expandable " +
-		"chooseMany serial"
+		"setPos setSize choosesItems search description followX sort level expandable " +
+		"serial"
 	known := map[string]bool{}
 	for _, f := range strings.Fields(read + " " + other) {
 		known[f] = true

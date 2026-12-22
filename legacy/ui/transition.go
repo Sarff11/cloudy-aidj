@@ -787,13 +787,13 @@ func ghostOf(e *node) *node {
 	g.st = &st
 	g.parent, g.first, g.last, g.next, g.nchild = nil, nil, nil, nil, 0
 	g.shadows, g.cols, g.rows, g.frags = slices.Clone(e.shadows), slices.Clone(e.cols), slices.Clone(e.rows), slices.Clone(e.frags)
-	g.track, g.popover, g.list, g.rowsOf, g.overflow = nil, nil, nil, nil, nil
-	g.activeDescendant, g.nameFrom, g.focusTo, g.field, g.form = nil, nil, nil, nil, nil
-	g.followX, g.colFit, g.gridFit = nil, nil, nil
+	g.track, g.popover, g.list, g.rowsOf = nil, nil, nil, nil
+	g.activeDescendant, g.nameFrom, g.focusTo = nil, nil, nil
+	g.followX = nil
 	g.inputFn, g.ghosts = nil, false
 	g.poseSet = false // it keeps the pose it had
 	g.tl, g.nmeasure, g.leafOK, g.intrOK, g.lay = nil, 0, false, 0, 0
-	g.flags = g.flags&^(flagModal|flagPage|flagFocusTarget) | flagInert
+	g.flags = g.flags&^(flagModal|flagFocusTarget) | flagInert
 	for c := e.first; c != nil; c = c.next {
 		if c.leaving == 0 {
 			g.add(ghostOf(c))
@@ -842,15 +842,6 @@ func (rt *engine) animateColors(e *node, r *transition) {
 		}
 	}
 	e.bg, e.borderC = r.colorShown[0], r.colorShown[1]
-}
-
-// forgetColors shows the colors of the elements at once: a route change is
-// where an element that comes back shows its own colors, not the color of
-// the element that took its place while it was away.
-func (rt *engine) forgetColors() {
-	for _, r := range rt.trans {
-		r.colorSet = false
-	}
 }
 
 // mixPremultiplied returns the color k of the way from a to b, mixed with

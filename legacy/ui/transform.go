@@ -165,13 +165,6 @@ func (e *node) TransformOrigin(x, y float32) *node {
 	return e
 }
 
-// Skew slants the element after its existing transform, around its
-// origin, by x degrees along the horizontal axis and y along the vertical.
-func (e *node) Skew(x, y float32) *node {
-	e.transform = e.transform.Then(Skewing(x, y))
-	return e
-}
-
 // RotateX turns the element in 3D around the horizontal axis through its
 // origin, after its existing transform, as RotationX: follow it with
 // Perspective to see it in depth.

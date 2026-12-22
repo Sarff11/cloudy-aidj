@@ -13,14 +13,6 @@ func coreTextAreaBuffer(c *context, value *TextBuffer) *node {
 	return styledBufferInput(c, value, true)
 }
 
-// TextInputBufferBase and TextAreaBufferBase are the unstyled buffer controls.
-func coreTextInputBufferBase(c *context, value *TextBuffer) *node {
-	return bufferInputBase(c, value, false)
-}
-func coreTextAreaBufferBase(c *context, value *TextBuffer) *node {
-	return bufferInputBase(c, value, true)
-}
-
 func styledBufferInput(c *context, value *TextBuffer, multiline bool) *node {
 	t := c.theme
 	e := bufferInputBase(c, value, multiline)

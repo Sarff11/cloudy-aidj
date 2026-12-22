@@ -673,15 +673,6 @@ func (t *Tester) Scroll(x, y, dx, dy float32) {
 	t.send(platform.SurfaceEvent{Kind: platform.PointerScroll, X: float64(x), Y: float64(y), DX: float64(dx), DY: float64(dy), Precise: true})
 }
 
-// DropFiles drops files dragged from another app at (x, y), as from
-// Finder, and reports whether an element took them (DroppedFiles).
-func (t *Tester) DropFiles(x, y float32, paths ...string) bool {
-	t.send(platform.SurfaceEvent{Kind: platform.FileDragOver, X: float64(x), Y: float64(y)})
-	taken := t.rt.event(platform.SurfaceEvent{Kind: platform.FileDrop, X: float64(x), Y: float64(y), Files: paths})
-	t.settle()
-	return taken
-}
-
 // Wheel scrolls by dx, dy DIPs with the pointer at (x, y), as a notch of
 // a mouse wheel does: a scroll container glides there over a moment,
 // which advancing the clock (Advance) shows.
@@ -775,30 +766,12 @@ func (t *Tester) TextCaret() (Rect, bool) {
 	return Rect{float32(c.X), float32(c.Y), float32(c.W), float32(c.H)}, t.h.ime.Active && !t.h.ime.NoInputMethod
 }
 
-// TextInputActive reports whether the focused element takes text, typed
-// or composed (HandleTextInput, TextCaret), and whether it turned input
-// methods off (InputMethod), as the window tells the system.
-func (t *Tester) TextInputActive() (active, noInputMethod bool) {
-	return t.h.ime.Active, t.h.ime.NoInputMethod
-}
-
 // Clipboard returns the text the view copied; SetClipboard sets the text
 // it pastes.
 func (t *Tester) Clipboard() string { return t.h.clipboard }
 
 // SetClipboard sets the clipboard's text.
 func (t *Tester) SetClipboard(s string) { t.h.clipboard, t.h.clipboardData = s, transfer.Data{} }
-
-// ClipboardData returns what the view copied with Services.WriteClipboardData,
-// or the text it copied; SetClipboardData puts data on the clipboard, as
-// another app copies HTML.
-func (t *Tester) ClipboardData() transfer.Data { return t.h.readClipboardData(nil) }
-
-func (t *Tester) SetClipboardData(d transfer.Data) {
-	t.h.clipboardData = d.Snapshot()
-	b, _ := d.Read(transfer.Text)
-	t.h.clipboard = string(b)
-}
 
 // Cursor returns the pointer shape the view shows.
 func (t *Tester) Cursor() Cursor { return t.h.cursor }
@@ -815,7 +788,7 @@ func (t *Tester) OpenedURLs() []string { return t.h.opened }
 func (t *Tester) FailOpenURL(err error) { t.h.openErr = err }
 
 // Announcements returns what the view asked screen readers to read out
-// (Context.Announce), as a Router the titles of the pages it showed, and
+// (Context.Announce), and
 // forgets it.
 func (t *Tester) Announcements() []string {
 	a := t.h.announced

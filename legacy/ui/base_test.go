@@ -11,7 +11,7 @@ import (
 // nothing of their own.
 func TestBasesHaveNoLook(t *testing.T) {
 	var on, check bool
-	var radio, tab int
+	var radio int
 	var value = 50.0
 	var size, text = "M", "hello"
 	open := true
@@ -25,11 +25,6 @@ func TestBasesHaveNoLook(t *testing.T) {
 			coreSwitchBase(c, &on).Size(60, 20)
 			coreRadioBase(c, &radio, 1).Size(60, 20)
 			coreSliderBase(c, &value, 0, 100).Size(60, 20)
-			tabs := coreTabsBase(c, &tab, 2)
-			tabs.List.Children(func() {
-				tabs.Tab(0).Size(30, 20)
-				tabs.Tab(1).Size(30, 20)
-			})
 			sel := coreSelectBase(c, &size)
 			sel.Trigger.Size(60, 20)
 			sel.Popup(func(panel *node) {
@@ -122,33 +117,6 @@ func TestSliderBaseMapsItsContentBox(t *testing.T) {
 	tt.Key(0, KeyEnd)
 	if value != 100 {
 		t.Errorf("End sets %v", value)
-	}
-}
-
-func TestTabsBase(t *testing.T) {
-	tab, changes := 0, 0
-	tt := coreNewTester(func(c *context) {
-		tabs := coreTabsBase(c, &tab, 3)
-		tabs.List.Children(func() {
-			for i, name := range []string{"One", "Two", "Three"} {
-				tabs.Tab(i).Padding(4).Children(func() { coreText(c, name) })
-			}
-		})
-		if tabs.List.Changed() {
-			changes++
-		}
-	}, 300, 100)
-	tt.Click("Three")
-	if tab != 2 || changes != 1 {
-		t.Fatalf("a click chooses tab %d, %d changes", tab, changes)
-	}
-	tt.Key(0, KeyRight)
-	if tab != 0 || !tt.Focused("One") {
-		t.Errorf("Right from the last tab chooses %d, focused %v", tab, tt.Focused("One"))
-	}
-	tt.Key(0, KeyEnd)
-	if tab != 2 || !tt.Focused("Three") {
-		t.Errorf("End chooses %d", tab)
 	}
 }
 

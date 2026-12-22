@@ -156,10 +156,3 @@ func (rt *engine) keepPart(p any) uint32 {
 	rt.parts = append(rt.parts, p)
 	return i
 }
-
-func (r *Router) rtContext() *context {
-	if r == nil || r.rt == nil || r.rt.closed || !r.rt.inFrame {
-		return nil
-	}
-	return &r.rt.c
-}
