@@ -31,8 +31,7 @@ func (a Automated) Event(ev platform.SurfaceEvent) bool { return a.h.event(ev) }
 // sight. A window out of sight holds its frames but after input
 // (engine.holdFrame), which this one counts as.
 func (a Automated) Frame() {
-	a.h.rt.input = true
-	a.h.event(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
+	a.h.frameNow()
 }
 
 // Size returns the content's size in DIPs. From then on the content keeps

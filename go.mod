@@ -39,7 +39,7 @@ require (
 	golang.org/x/net v0.59.0 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/nya-owo/mygo v0.7.5-0.20261222095442-7f9819674238
+replace github.com/egoist/mygo => github.com/nya-owo/mygo v0.7.5-0.20261222103357-efb86922977e
 
 // The module is named so for Go to let it import MyGo's internal packages.
 replace github.com/egoist/mygo/legacy => ./legacy

@@ -354,14 +354,16 @@ type engine struct {
 	partsBase     int
 	atlases       [2]uint64
 	partTransient uint64
-	transient     bool
-	partOps       []scene.Op
-	partPaints    int
-	noParts       bool
-	paceEvery     int
-	paceRate      float32
-	pacedAt       time.Time
-	pacedNext     time.Time
+	// uses is TransientUses as the frame began.
+	uses       uint64
+	transient  bool
+	partOps    []scene.Op
+	partPaints int
+	noParts    bool
+	paceEvery  int
+	paceRate   float32
+	pacedAt    time.Time
+	pacedNext  time.Time
 	// inkStale tells that elements moved since commit found their ink
 	// (node.ink), as poses do in frames that only paint: painting then
 	// skips none.
@@ -553,7 +555,7 @@ func (rt *engine) runFrame() {
 	rt.insp.lap(-1)
 	rt.c.titleBar = rt.titleBar()
 	rt.c.vibrancy = rt.host.vibrancy()
-	rt.text.BeginFrame()
+	rt.beginText()
 	rt.gen = rt.text.Generation()
 	rt.painted = [3]float32{w, h, scale}
 	rt.animating, rt.repainting, rt.repaintAt = false, false, time.Time{}
@@ -685,7 +687,7 @@ func (rt *engine) runFrame() {
 	rt.prune()
 	rt.syncDropFormats()
 	rt.prunePictures()
-	rt.text.EndFrame()
+	rt.endText()
 	rt.settleKeys()
 	rt.regs, rt.nextRegs = rt.nextRegs, rt.regs
 	rt.updateTextInput()
@@ -888,7 +890,7 @@ func (rt *engine) repaintFrame(w, h, scale float32) {
 	rt.stats.begin(rt)
 	start := time.Now()
 	rt.c.now = rt.frameTime()
-	rt.text.BeginFrame()
+	rt.beginText()
 	// A drawing the last frame could not paint as a part, as one in a
 	// layer, has the window painted whole: cleared first, it painted the
 	// parts alone, and the layer stood still.
@@ -908,9 +910,38 @@ func (rt *engine) repaintFrame(w, h, scale float32) {
 	rt.insp.repainted(time.Since(start))
 	rt.host.present(&rt.scene)
 	rt.stats.lap(phasePresent)
-	rt.text.EndFrame()
+	rt.endText()
 	rt.next()
 	rt.stats.end(rt)
+}
+
+// paintAgain paints the elements of the last frame again into its scene,
+// for a window that shows the scene in a later frame of its own, whose
+// glyphs may have moved since.
+func (rt *engine) paintAgain() {
+	if rt.inFrame || rt.closed || rt.c.root == nil {
+		return
+	}
+	rt.beginText()
+	root, w, h, scale := rt.c.root, rt.painted[0], rt.painted[1], rt.painted[2]
+	rt.paint(root, w, h, scale)
+	for try := 0; try < 2 && rt.text.Full(); try++ {
+		rt.text.MakeRoom()
+		rt.paint(root, w, h, scale)
+	}
+}
+
+// beginText and endText start and end a frame of the text system, which
+// every window shares. In a window, its own frame ends it.
+func (rt *engine) beginText() {
+	rt.text.BeginFrame()
+	rt.uses = rt.text.TransientUses()
+}
+
+func (rt *engine) endText() {
+	if _, ok := rt.host.(*windowHost); !ok {
+		rt.text.EndFrame()
+	}
 }
 
 // endPass forgets the input the pass handled.

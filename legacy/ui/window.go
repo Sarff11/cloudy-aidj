@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"log"
-	"os"
 	"slices"
 	"time"
 
@@ -12,7 +10,9 @@ import (
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/surface"
 	"github.com/egoist/mygo/internal/text"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
+	nui "github.com/egoist/mygo/ui"
 )
 
 // Content is a user interface for a window, the value of
@@ -91,6 +91,12 @@ func FontFamilies() []FontFamily {
 }
 
 // AttachContent connects the content to a window; package mygo calls it.
+// The window is one of the framework's own ui, which draws and paces its
+// frames, and holds them while it is out of sight. This engine is an
+// element of it, as large as the window, which paints the frame the engine
+// built (nui.Painter.Scene): elements of the framework's ui can be made
+// over it. The window's input, its focus and what assistive technology
+// does come to the engine as they are.
 func (v *Content) AttachContent(conn *surface.Conn) {
 	h := &windowHost{conn: conn}
 	rt := newRuntime(v.view, h)
@@ -98,15 +104,28 @@ func (v *Content) AttachContent(conn *surface.Conn) {
 	if conn.Window != nil {
 		hosts[conn.Window] = h
 	}
+	ready := conn.Ready
+	conn.Ready = func() {
+		h.shown = true
+		if ready != nil {
+			ready()
+		}
+	}
+	nui.View(h.build).AttachContent(conn)
+	h.window = *conn
 	conn.Event = h.event
 	conn.ThemeChanged = func() {
 		// The interface font is part of the appearance.
-		h.uiFont()
+		h.window.ThemeChanged()
 		rt.themeChanged()
 	}
 	conn.TitleBarChanged = rt.requestFrame
-	conn.Changed = rt.changed
+	conn.Changed = func() {
+		h.window.Changed()
+		rt.changed()
+	}
 	conn.LocaleChanged = func() {
+		h.window.LocaleChanged()
 		h.textLanguage()
 		rt.changed()
 	}
@@ -118,316 +137,126 @@ func (v *Content) AttachContent(conn *surface.Conn) {
 			rt.toggleInspector()
 		}
 	}
-	h.uiFont()
 	h.textLanguage()
-	// Load the fonts while the window shows up.
-	go text.Shared().Preload()
-	conn.Surface.RequestFrame()
 }
 
-// windowHost presents frames on a window's surface, with a GPU renderer
-// when the platform has one and in memory otherwise.
+// windowHost is the engine's place in a window of the framework's ui.
 type windowHost struct {
 	conn *surface.Conn
-	rt   *engine
-	gpu  gpuRenderer
-	// gpuTried tells that the first frame tried the GPU, onGPU that its
-	// renderer drew on a GPU, degraded that one drawing in software took
-	// its place, and gpuSince when the renderer was made. After a failure,
-	// retryAt is when a frame makes another, and backoff how long the next
-	// failure waits.
-	gpuTried bool
-	onGPU    bool
-	degraded bool
-	gpuSince time.Time
-	retryAt  time.Time
-	backoff  time.Duration
-	soft     raster.Renderer
-	last     *scene.Scene
-	// lastFrame is when the last frame was presented.
-	lastFrame time.Time
-	// framing tells that the surface asked for the frame being drawn.
-	framing bool
-	// told is what accelerated last told the frame being painted, asked
-	// that it did.
-	told, asked bool
-	// path is how the last frame was drawn, for MYGO_FRAME_STATS.
-	path string
-	// wide tells that the GPU renderer draws the colors of scenes outside
-	// the sRGB gamut (see wideHold), until wideUntil.
-	wide      bool
-	wideUntil time.Time
-	// idleTimer runs idle once frames stop, at idleAt when idleArmed.
-	idleTimer *time.Timer
-	idleAt    time.Time
-	idleArmed bool
+	// window is conn as the framework's ui connected it, whose functions
+	// the engine's own call for what the window does.
+	window surface.Conn
+	rt     *engine
+	// el is the element that paints the engine's frames, and loop runs the
+	// engine's frame in the window's, once it was asked for one (asked).
+	el             nui.Element
+	loop           *nui.FrameLoop
+	asked, looping bool
+	// fresh tells that the engine painted its scene for the window's frame
+	// being painted, and loose that the scene draws masks that last for
+	// that frame alone.
+	fresh, loose bool
+	// gpu tells that the window's last frame drew on a GPU.
+	gpu bool
 	// afterT and repaintT are the timers of After and Painter.After.
 	afterT, repaintT *time.Timer
 	detached         bool
-	// shown tells that a frame was presented, which makes the window
-	// ready to show.
+	// shown tells that the window's first frame reached its surface.
 	shown bool
 	// placed is where the surface shows the window's web views, views
 	// the web views.
 	placed []platform.WebViewPlacement
 	views  []NativeWebView
-	// waiting tells that a frame paced by the display waits for waitingOn,
-	// the GPU renderer or refresh, to be able to draw it (displayWaiter);
-	// wake and displayReady draw it then, at the time the display asked
-	// for it (waitedAt).
-	waiting      bool
-	waitingOn    displayWaiter
-	waitedAt     time.Time
-	wake         func()
-	displayReady func()
-	// refresh paces the frames drawn in memory on a surface that shows
-	// them at once (platform.RefreshSurface); nil until one is.
-	refresh *refreshWaiter
 	// width and height are the last size the surface had, which the content
 	// keeps while minimized with keepSize (Automated.Size).
 	width, height float64
 	keepSize      bool
 }
 
-// displayWaiter is a GPU renderer that waits for the display off the main
-// thread: a frame following the last one draws once the display can take
-// it (Direct3D's), or once the last, built while the display could not,
-// was drawn (Metal's). refreshWaiter is one for frames drawn in memory.
-type displayWaiter interface {
-	// Ready reports whether a frame can draw at once; otherwise wake runs,
-	// on any goroutine, once it can.
-	Ready(wake func()) bool
+// build makes the window's view: the element of the engine.
+func (h *windowHost) build() {
+	c := nui.Current()
+	c.Root().Style(style.Background(style.Transparent))
+	h.el = nui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(h.paint)
+	h.asked = true
+	h.loop = nui.OnFrame(h.frame)
 }
 
-// refreshWaiter holds the frames drawn in memory on a surface that shows
-// them at once, as Windows' GDI does, to the display's refreshes: after
-// each, a goroutine waits for the next refresh
-// (platform.RefreshSurface.AwaitRefresh), and paced frames that come
-// meanwhile, as an animation's, wait for it (windowHost.waitDisplay).
-// Otherwise they follow each other as fast as the main thread draws them,
-// thousands a second. The wait lasts at least half a refresh, in case the
-// surface's returns at once, and at most two, so that a refresh missed
-// never stops an animation.
-type refreshWaiter struct {
-	surface platform.RefreshSurface
-	post    func(func())
-	period  time.Duration
-	// waiting tells that a goroutine waits for the refresh; wake is what
-	// Ready was given meanwhile.
-	waiting bool
-	wake    func()
-	// flush closes once the surface's wait under way returns, one that
-	// outlasted its bounds included, which the next wait takes up rather
-	// than start another; only the waiting goroutine reaches it.
-	flush chan struct{}
+// frame runs the engine's frame before the window's paints, and again in
+// the next one if the engine asked for one meanwhile.
+func (h *windowHost) frame(f nui.Frame) bool {
+	h.asked, h.looping = false, true
+	h.rt.frameAt = f.Now
+	h.rt.event(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
+	h.looping = false
+	return h.asked && !h.detached
 }
 
-func (r *refreshWaiter) Ready(wake func()) bool {
-	if !r.waiting {
-		return true
-	}
-	r.wake = wake
-	return false
+func (h *windowHost) present(s *scene.Scene) {
+	h.fresh = true
+	h.loose = h.rt.text.TransientUses() != h.rt.uses
+	h.el.Repaint()
 }
 
-// presented has the next paced frame wait for the display's next refresh.
-func (r *refreshWaiter) presented() {
-	if r.waiting {
-		return
+// paint paints the engine's last frame into the window's.
+func (h *windowHost) paint(p *nui.Painter, _ nui.Rect) {
+	if gpu := p.Accelerated(); gpu != h.gpu {
+		// What its drawings were told changed (Painter.Accelerated).
+		h.gpu = gpu
+		h.rt.changed()
 	}
-	r.waiting = true
-	go r.await(r.surface, r.period)
+	if s := &h.rt.scene; !h.fresh && s.MaskAtlas != nil && (h.loose || atlasGenerations(s) != h.rt.atlases) {
+		// Painted for an earlier frame, it draws glyphs or masks that
+		// another window drew over or moved since.
+		h.rt.paintAgain()
+	}
+	h.fresh = false
+	p.Scene(&h.rt.scene)
 }
 
-// await waits for the display's next refresh, within its bounds, and has
-// the main thread tell Ready's caller.
-func (r *refreshWaiter) await(s platform.RefreshSurface, period time.Duration) {
-	start := time.Now()
-	if r.flush == nil {
-		done := make(chan struct{})
-		r.flush = done
-		go func() {
-			s.AwaitRefresh()
-			close(done)
-		}()
+func (h *windowHost) requestFrame() {
+	h.asked = true
+	if h.loop != nil && !h.looping && !h.detached {
+		h.loop.Start()
 	}
-	t := time.NewTimer(2 * period)
-	select {
-	case <-r.flush:
-		r.flush = nil
-	case <-t.C:
-	}
-	t.Stop()
-	if d := period/2 - time.Since(start); d > 0 {
-		time.Sleep(d)
-	}
-	r.post(r.refreshed)
-}
-
-// refreshed runs on the main thread once the refresh came.
-func (r *refreshWaiter) refreshed() {
-	r.waiting = false
-	if w := r.wake; w != nil {
-		r.wake = nil
-		w()
-	}
-}
-
-// waiter returns what paced frames wait for: the GPU renderer, or the
-// display's refresh after a frame drawn in memory; nil for nothing.
-func (h *windowHost) waiter() displayWaiter {
-	if h.gpu != nil {
-		w, _ := h.gpu.(displayWaiter)
-		return w
-	}
-	if h.refresh != nil {
-		return h.refresh
-	}
-	return nil
-}
-
-// refreshPresented has the paced frames following one drawn in memory
-// wait for the display's next refresh, where the surface shows it at once
-// (refreshWaiter).
-func (h *windowHost) refreshPresented() {
-	s, ok := h.conn.Surface.(platform.RefreshSurface)
-	if !ok || h.conn.Post == nil {
-		return
-	}
-	if h.refresh == nil {
-		h.refresh = &refreshWaiter{post: h.conn.Post}
-	}
-	period := time.Second / 60
-	if hz := h.conn.Surface.RefreshRate(); hz > 0 {
-		period = time.Duration(float64(time.Second) / hz)
-	}
-	h.refresh.surface, h.refresh.period = s, period
-	h.refresh.presented()
-}
-
-func (h *windowHost) framePath() string {
-	if h.path == "drawn on the GPU" && h.gpu != nil {
-		// The stats logger calls this only while MYGO_FRAME_STATS is enabled.
-		if f, ok := h.gpu.(interface{ FrameInfo() string }); ok {
-			return h.path + ": " + f.FrameInfo()
-		}
-	}
-	return h.path
 }
 
 func (h *windowHost) rightToLeft() bool { return h.conn.RightToLeft != nil && h.conn.RightToLeft() }
 
-// newGPU makes the GPU renderer of a surface; tests replace it.
-var newGPU = newGPURenderer
+// accelerated reports whether the frame draws on a GPU (Painter.Accelerated).
+func (h *windowHost) accelerated() bool { return h.gpu }
 
-// event handles an event of the surface, noting when it asks for a frame:
-// only then may renderers draw (OpenGL's context is current only then).
+// event handles an event of the surface: the window's own are the
+// framework's ui's, the rest the engine's.
 func (h *windowHost) event(ev platform.SurfaceEvent) bool {
 	if h.detached {
 		return false
 	}
-	if ev.Kind == platform.SurfaceRenew {
-		// The next frame makes the renderer again, for the surface's new
-		// native objects.
-		if h.gpu != nil {
-			h.gpu.Release()
-			h.gpu = nil
+	switch ev.Kind {
+	case platform.SurfaceFrame:
+		if w, ht, scale := h.rt.size(); h.rt.painted != [3]float32{w, ht, scale} {
+			h.rt.requestFrame()
 		}
-		h.gpuTried, h.retryAt = false, time.Time{}
-		h.conn.Surface.RequestFrame()
-		return false
-	}
-	if ev.Kind == platform.WebViewTabOut {
+		return h.window.Event(ev)
+	case platform.SurfaceResize, platform.SurfaceShown:
+		h.rt.event(ev)
+		return h.window.Event(ev)
+	case platform.SurfaceHidden, platform.SurfaceRenew, platform.SurfaceLowMemory:
+		return h.window.Event(ev)
+	case platform.WebViewTabOut:
 		if i := slices.IndexFunc(h.placed, func(p platform.WebViewPlacement) bool { return p.WebView == ev.WebView }); i >= 0 {
 			h.rt.webViewTabOut(h.views[i], ev.Mods&platform.ModShift != 0)
 		}
 		return false
 	}
-	if ev.Kind == platform.SurfaceResize {
-		if r, ok := h.gpu.(invalidator); ok {
-			r.Invalidate()
-		}
+	took := h.rt.event(ev)
+	if h.asked && !h.detached && h.occluded() {
+		// The window draws the frame after input out of sight too, once
+		// it is told of some.
+		h.window.Event(platform.SurfaceEvent{Kind: platform.ModifiersChanged, Mods: ev.Mods})
 	}
-	if ev.Kind == platform.SurfaceFrame {
-		if ev.Paced && h.waitDisplay(time.Now()) {
-			return true
-		}
-		h.waiting, h.waitingOn = false, nil
-		h.framing = true
-		defer func() { h.framing = false }()
-	}
-	return h.rt.event(ev)
+	return took
 }
-
-// waitDisplay reports whether a frame paced by the display, asked for at,
-// waits for the GPU renderer to be able to draw it, or for the display's
-// refresh after a frame drawn in memory (waiter): rather than wait on
-// the main thread, as for a drawable the display holds most of a refresh,
-// the frame draws once it can, built with the input that came meanwhile,
-// at the time it was asked for, so that what moves keeps its pace.
-func (h *windowHost) waitDisplay(at time.Time) bool {
-	w := h.waiter()
-	p, paced := h.conn.Surface.(platform.PacedSurface)
-	if w == nil || !paced || h.conn.Post == nil {
-		return false
-	}
-	if h.waiting && h.waitingOn == w {
-		// Refreshes passing meanwhile ask for the same frame.
-		return true
-	}
-	if h.wake == nil {
-		h.displayReady = func() {
-			if !h.waiting || h.detached {
-				return
-			}
-			h.waiting, h.waitingOn = false, nil
-			h.rt.frameAt = h.waitedAt
-			p.FrameNow()
-		}
-		h.wake = func() { h.conn.Post(h.displayReady) }
-	}
-	if w.Ready(h.wake) {
-		return false
-	}
-	h.waiting, h.waitingOn, h.waitedAt = true, w, at
-	return true
-}
-
-// gpuRenderer draws scenes into a surface on the GPU.
-type gpuRenderer interface {
-	Render(s *scene.Scene) error
-	Release()
-}
-
-// invalidator is a GPU renderer drawing only what changed into a target
-// that keeps what was drawn but as the surface resizes, even to the same
-// size, as a GtkGLArea makes its buffers anew as GTK allocates it:
-// Invalidate has the next frame draw whole.
-type invalidator interface{ Invalidate() }
-
-// wideRenderer is a GPU renderer that can draw the colors of scenes outside
-// the sRGB gamut (Metal's).
-type wideRenderer interface {
-	// SetWide has the frames drawn from now on show those colors, into
-	// drawables of a wide gamut, or their nearest sRGB ones, and reports
-	// whether they do.
-	SetWide(on bool) bool
-}
-
-// A window whose screen shows more than sRGB, as a Mac's Display P3
-// screen, draws the colors of ui.Oklch outside the sRGB gamut once a frame
-// has some, on the GPU, whose drawables then hold float16 components, and
-// goes on for wideHold after the last frame with some: a blinking caret or
-// a color in transition does not switch the drawables back and forth. The
-// CPU draws sRGB colors: frames meanwhile are the GPU's, and those after
-// it may draw on the CPU again. A window on an sRGB screen draws the
-// nearest sRGB colors, as it would show anyway, with the CPU's frames.
-const wideHold = 2 * time.Second
-
-// frameIdle is how long after the last frame the host frees the frame
-// drawn in memory, as large as the window, and the surface gives back what
-// its frames took (platform.IdleSurface). The next frame draws whole.
-const frameIdle = 2 * time.Second
 
 func (h *windowHost) refreshRate() float32 { return float32(h.conn.Surface.RefreshRate()) }
 
@@ -457,251 +286,35 @@ func (h *windowHost) size() (float32, float32, float32) {
 	return float32(w), float32(ht), float32(s)
 }
 
-func (h *windowHost) present(s *scene.Scene) {
-	h.last, h.path = s, ""
-	defer h.recheck()
-	if s.Width <= 0 || s.Height <= 0 {
-		return
-	}
-	if !h.framing {
-		// A frame built outside the surface's, for a capture, is shown by
-		// the surface's next.
-		h.conn.Surface.RequestFrame()
-		return
-	}
-	due := !h.retryAt.IsZero() && !time.Now().Before(h.retryAt)
-	switch {
-	case !h.gpuTried || h.gpu == nil && due:
-		h.makeGPU()
-	case due && h.degraded:
-		// Drawing in software since the GPU went away: is it back?
-		h.gpu.Release()
-		h.gpu = nil
-		h.makeGPU()
-	}
-	now := time.Now()
-	h.lastFrame = now
-	h.armIdle(frameIdle)
-	h.useWide(s, now)
-	defer h.ready()
-	if h.render(s) {
-		h.path = "drawn on the GPU"
-		if h.degraded {
-			h.path = "drawn by the GPU renderer in software"
-		}
-		return
-	}
-	h.path = "drawn in memory"
-	damage := h.soft.Render(s)
-	m := &h.soft.Image
-	if d, ok := h.conn.Surface.(platform.DamageSurface); ok {
-		d.PresentDamage(m.Pix, m.Stride, m.W, m.H, damage)
-	} else {
-		h.conn.Surface.PresentPixels(m.Pix, m.Stride, m.W, m.H)
-	}
-	h.refreshPresented()
-}
-
-// ready tells the window, after the first frame, that it is ready to show:
-// once the frame returns, as its listeners may show the window.
-func (h *windowHost) ready() {
-	if h.shown {
-		return
-	}
-	h.shown = true
-	if f, ok := h.conn.Surface.(platform.FirstFrameSurface); ok {
-		// The surface keeps the window out of sight until then.
-		f.FirstFrame()
-	}
-	if h.conn.Ready != nil && h.conn.Post != nil {
-		h.conn.Post(h.conn.Ready)
-	}
-}
-
-// armIdle has idle run d from now, unless it runs sooner already.
-func (h *windowHost) armIdle(d time.Duration) {
-	if h.conn.Post == nil {
-		return
-	}
-	at := time.Now().Add(d)
-	if h.idleArmed && !h.idleAt.After(at) {
-		return
-	}
-	h.idleAt, h.idleArmed = at, true
-	if h.idleTimer == nil {
-		h.idleTimer = time.AfterFunc(d, func() { h.conn.Post(h.idle) })
-	} else {
-		h.idleTimer.Reset(d)
-	}
-}
-
-// idle runs on the main thread after frames stop: it frees the frame drawn
-// in memory, and has the surface give back memory, once the window is idle
-// for frameIdle. A frame since rearms it.
-func (h *windowHost) idle() {
-	h.idleArmed = false
-	if h.detached {
-		return
-	}
-	since := time.Since(h.lastFrame)
-	if since < frameIdle {
-		h.armIdle(frameIdle - since)
-		return
-	}
-	h.soft.Release()
-	if g, ok := h.gpu.(interface{ TrimIdle() }); ok {
-		g.TrimIdle()
-	}
-	if s, ok := h.conn.Surface.(platform.IdleSurface); ok {
-		s.Idle()
-	}
-}
-
-// useWide has the GPU renderer draw the colors of s outside the sRGB gamut
-// when the window shows them (see wideHold), and reports whether it does.
-func (h *windowHost) useWide(s *scene.Scene, now time.Time) bool {
-	w, ok := h.gpu.(wideRenderer)
-	if !ok {
-		return false
-	}
-	if len(s.Wide) > 0 {
-		h.wideUntil = now.Add(wideHold)
-	}
-	if on := now.Before(h.wideUntil) && h.screenWide(); on != h.wide {
-		h.wide = w.SetWide(on)
-	}
-	return h.wide
-}
-
-// screenWide reports whether the window's screen shows more than sRGB.
-func (h *windowHost) screenWide() bool {
-	w, ok := h.conn.Surface.(platform.WideGamutSurface)
-	return ok && w.WideGamut()
-}
-
-// render draws s with the GPU renderer and reports whether it did. One
-// that fails gives way to another made at once, in case the GPU is back
-// already, or another, or Windows' software rasterizer, can draw; when
-// that fails too, frames are drawn in memory until a later try.
-func (h *windowHost) render(s *scene.Scene) bool {
-	for try := 0; h.gpu != nil; try++ {
-		g := h.gpu
-		err := g.Render(s)
-		if err == nil {
-			return true
-		}
-		log.Printf("mygo: drawing without the GPU: %v", err)
-		g.Release()
-		h.gpu = nil
-		if time.Since(h.gpuSince) > time.Minute {
-			h.backoff = 0 // it worked for a while: the waits start over
-		}
-		if t, ok := g.(interface{ TimedOut() bool }); ok && t.TimedOut() || try > 0 {
-			// The driver is wedged: a frame submitted now would wait the
-			// same timeout through.
-			h.retryLater()
-			return false
-		}
-		h.makeGPU()
-	}
-	return false
-}
-
-// makeGPU makes the surface's GPU renderer: for the first frame, after one
-// failed, and when the wait after a failure is over. Where the first frame
-// cannot have one, the window draws in memory for good, and where it has a
-// GPU, a renderer that draws in software in its place tries for the GPU
-// again from time to time.
-func (h *windowHost) makeGPU() {
-	retry := h.gpuTried
-	h.gpuTried, h.retryAt = true, time.Time{}
-	n := h.conn.Surface.Native()
-	if os.Getenv("MYGO_GPU") == "0" || n == (platform.SurfaceNative{}) {
-		return
-	}
-	r, err := newGPU(n)
-	switch {
-	case err != nil:
-		log.Printf("mygo: drawing without the GPU: %v", err)
-		if retry {
-			h.retryLater()
-		}
-		return
-	case r == nil:
-		return
-	case !retry:
-		h.onGPU = !software(r)
-	case h.onGPU && software(r):
-		if !h.degraded {
-			log.Print("mygo: drawing in software until the GPU is back")
-		}
-		h.degraded = true
-		h.retryLater()
-	default:
-		if !software(r) {
-			log.Print("mygo: drawing with the GPU again")
-		}
-		h.degraded = false
-	}
-	h.gpu, h.gpuSince = r, time.Now()
-	h.wide = false // the renderer draws sRGB until told otherwise
-	if p, ok := r.(interface{ SetPost(func(func())) }); ok && h.conn.Post != nil {
-		// Frames waiting for the display draw through the main thread.
-		p.SetPost(h.conn.Post)
-	}
-}
-
-// accelerated reports whether the frame draws on a GPU (Painter.Accelerated).
-// The first frame makes its GPU renderer as it paints rather than as it
-// presents, to tell.
-func (h *windowHost) accelerated() bool {
-	if h.framing && !h.gpuTried {
-		h.makeGPU()
-	}
-	h.told, h.asked = h.gpu != nil && !software(h.gpu), true
-	return h.told
-}
-
-// recheck paints the window again when the frame presented draws on a GPU
-// and accelerated told its painters otherwise, or the other way round: the
-// GPU went away or came back as it presented.
-func (h *windowHost) recheck() {
-	if h.asked && h.told != (h.gpu != nil && !software(h.gpu)) && h.conn.Invalidate != nil {
-		h.invalidate()
-	}
-	h.asked = false
-}
-
-// software reports whether a renderer draws on the CPU, as Direct3D's WARP.
-func software(r gpuRenderer) bool {
-	s, ok := r.(interface{ Software() bool })
-	return ok && s.Software()
-}
-
-// retryLater has a frame make a GPU renderer again after a wait, which
-// doubles with each failure up to half a minute: a driver that resets, a
-// GPU unplugged or a machine waking up may take a while. A window that
-// draws nothing meanwhile is not woken for it.
-func (h *windowHost) retryLater() {
-	h.backoff = min(max(2*h.backoff, time.Second), 30*time.Second)
-	h.retryAt = time.Now().Add(h.backoff)
-}
-
-// capture renders the last frame in memory: built now where none was yet,
-// or where one waits for the window to show (holdFrame), so that a window
-// out of sight shows what it shows now.
+// capture renders the window as it shows now: a frame that waits, as for
+// the window to show, is built first. A window minimized, which leaves it
+// no size, renders at the one it keeps (keepSize).
 func (h *windowHost) capture() (int, int, []byte) {
-	if h.last == nil || h.rt.held {
-		h.rt.runFrame()
+	if h.rt.c.root == nil || h.asked || h.rt.held {
+		h.frameNow()
 	}
-	s := h.last
-	if s == nil {
+	if w, ht, _ := h.conn.Surface.Size(); w > 0 && ht > 0 {
+		return h.window.Capture()
+	}
+	s := &h.rt.scene
+	if s.Width <= 0 || s.Height <= 0 {
 		return 0, 0, nil
 	}
+	h.rt.paintAgain()
 	var img raster.Image
 	img.Resize(s.Width, s.Height)
 	raster.Render(&img, s)
 	return img.W, img.H, img.RGBA()
+}
+
+// frameNow builds the engine's frame at once, as one of a window out of
+// sight, which the window's next frame shows.
+func (h *windowHost) frameNow() {
+	// As the window's frames run it, once its view is made.
+	h.window.Handle(func() {
+		h.asked = false
+		h.rt.runFrame()
+	})
 }
 
 func (h *windowHost) detach() {
@@ -709,18 +322,9 @@ func (h *windowHost) detach() {
 	if hosts[h.conn.Window] == h {
 		delete(hosts, h.conn.Window)
 	}
-	if h.idleTimer != nil {
-		h.idleTimer.Stop()
-	}
+	h.window.Detach()
 	h.rt.close()
-	h.soft.Release()
-	if h.gpu != nil {
-		h.gpu.Release()
-		h.gpu = nil
-	}
 }
-
-func (h *windowHost) requestFrame() { h.conn.Surface.RequestFrame() }
 
 func (h *windowHost) framesAtOnce() bool {
 	_, ok := h.conn.Surface.(platform.ImmediateFrameSurface)
@@ -772,19 +376,6 @@ func (h *windowHost) post(fn func()) {
 		h.conn.Post(fn)
 	} else {
 		h.conn.Invalidate()
-	}
-}
-
-// uiFont gives system-ui the desktop's interface font, and text the
-// desktop's settings for rasterizing it, where the text system does not
-// know them.
-func (h *windowHost) uiFont() {
-	if h.conn.UIFont != nil {
-		text.Shared().SetUIFamily(h.conn.UIFont())
-	}
-	if h.conn.FontRendering != nil {
-		r := h.conn.FontRendering()
-		text.Shared().SetFontRendering(r.Antialias, r.Hinting, r.Subpixels)
 	}
 }
 

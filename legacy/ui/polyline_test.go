@@ -12,7 +12,7 @@ func polylineTester(points [][2]float32, fast bool, color Color, scale float32) 
 			p.Clip(Rect{X: 5, Y: 5, W: 190, H: 90}, 0, func() {
 				if fast {
 					host := p.rt.host
-					p.rt.host = &windowHost{onGPU: true}
+					p.rt.host = &windowHost{gpu: true}
 					defer func() { p.rt.host = host }()
 				}
 				p.StrokePolyline(points, 3, color)

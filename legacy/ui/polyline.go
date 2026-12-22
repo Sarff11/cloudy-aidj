@@ -44,8 +44,7 @@ func (p *Painter) StrokePolyline(points [][2]float32, width float32, c Color) {
 	if !finite(w) {
 		return
 	}
-	h, ok := p.rt.host.(*windowHost)
-	if !ok || !h.onGPU || h.degraded || c.A != 255 || p.opacity != 1 {
+	if !p.Accelerated() || c.A != 255 || p.opacity != 1 {
 		p.drawPath(f, w, c, nil)
 		return
 	}

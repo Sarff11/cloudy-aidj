@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/wait"
 )
@@ -252,78 +251,6 @@ func TestPictureOfAWideColor(t *testing.T) {
 		if p.img.Version() != version {
 			t.Error("the picture was drawn again")
 		}
-	}
-}
-
-// wideGPU is a GPU renderer that draws wide colors, as Metal's does.
-type wideGPU struct {
-	testGPU
-	can, wide bool
-	set       []bool
-}
-
-func (g *wideGPU) SetWide(on bool) bool {
-	g.set = append(g.set, on)
-	g.wide = on && g.can
-	return g.wide
-}
-
-// wideSurface is a test surface on a screen that may show a wide gamut.
-type wideSurface struct {
-	testSurface
-	wide bool
-}
-
-func (s *wideSurface) WideGamut() bool { return s.wide }
-
-var _ platform.WideGamutSurface = (*wideSurface)(nil)
-
-// TestWideFramesOnGPU checks that frames with wide colors draw in a wide
-// gamut, only on a screen showing one, and for a while after the last.
-func TestWideFramesOnGPU(t *testing.T) {
-	for _, c := range []struct {
-		name        string
-		screen, can bool
-	}{{"a wide screen", true, true}, {"an sRGB screen", false, true}, {"a renderer that cannot", true, false}} {
-		t.Run(c.name, func(t *testing.T) {
-			g := &wideGPU{can: c.can}
-			h, _, frame := gpuHost(t, func() (gpuRenderer, error) { return g, nil })
-			h.conn.Surface = &wideSurface{wide: c.screen}
-			caret := false
-			h.rt = newRuntime(func(c *context) {
-				coreBox(c).Fill().Background(RGB(200, 200, 200)).Children(func() {
-					b := coreBox(c).Size(2, 10)
-					if caret {
-						b.Background(wideGreen)
-					}
-				})
-			}, h)
-			wide := c.screen && c.can
-			step := func(what string, show, inWide bool) {
-				t.Helper()
-				caret = show
-				frames := g.frames
-				frame()
-				if g.frames != frames+1 || g.wide != inWide {
-					t.Fatalf("%s: %d frames on the GPU, wide %v", what, g.frames-frames, g.wide)
-				}
-			}
-			step("no wide color", false, false)
-			step("a wide color", true, wide)
-			// The caret blinks: the frames go on in a wide gamut.
-			step("the caret off", false, wide)
-			step("the caret on", true, wide)
-			step("the caret off again", false, wide)
-			// Long after the last, the frames are sRGB again.
-			h.wideUntil = time.Now().Add(-time.Millisecond)
-			step("long after", false, false)
-			switch {
-			case !c.screen && len(g.set) != 0:
-				t.Errorf("SetWide on an sRGB screen: %v", g.set)
-			case wide && len(g.set) != 2:
-				t.Errorf("SetWide %v, want once on and once off", g.set)
-			}
-		})
 	}
 }
 
