@@ -6,6 +6,7 @@ import (
 	"image"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/legacy/ui"
@@ -57,23 +58,23 @@ var (
 	nCard    = &nui.Transition{Colors: true, Pose: true, Animation: nui.Snappy}
 	nKnob    = nui.Animation{Spring: nui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.22}}
 	nPaneIn  = nui.Animation{Spring: nui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.14}}
+	nPop     = nui.Animation{Duration: 280 * time.Millisecond, Ease: nEase}
+	nSwap    = nui.Animation{Spring: nui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.3}}
 	nArtFade = nui.Animation{Duration: 320 * time.Millisecond, NonMotion: true}
 )
 
-// nIcon is icon, a stroked one of the set (icons.go), for the new engine.
+// nIcon is icon, one of the set (icons.go), for the new engine.
 func nIcon(icon *ui.SVG) *nui.SVG {
-	paths, _ := strokeSources.Load(icon)
-	return nui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + paths.(string) + `</svg>`))
+	if n, ok := nIcons.Load(icon); ok {
+		return n.(*nui.SVG)
+	}
+	src, _ := iconSources.Load(icon)
+	n, _ := nIcons.LoadOrStore(icon, nui.MustParseSVG([]byte(src.(string))))
+	return n.(*nui.SVG)
 }
 
-var (
-	nIconX      = nIcon(iconX)
-	nIconNote   = nIcon(iconNote)
-	nIconCheck  = nIcon(iconCheck)
-	nIconDown   = nIcon(iconDown)
-	nIconSearch = nIcon(iconSearch)
-	nIconLyrics = nIcon(iconLyrics)
-)
+// nIcons are the icons nIcon made.
+var nIcons sync.Map
 
 // nFamilies is a font for the new engine, families before the rest first: a
 // language's own font goes before the one of all, as far as its letters go.
@@ -103,35 +104,57 @@ func (a *app) nLyricFamily() string {
 	return nFamilies(cmp.Or(ownFamily(st.LyricFontLatin), ownFamily(st.FontLatin)), familyOf(st.Font))
 }
 
-// nFloatTheme gives a floating window the app's font, dark, on nothing, and
-// has it move as the settings say.
-func (a *app) nFloatTheme(l *live) {
+// nFloatTheme gives a floating window the app's font, dark or light, on
+// nothing, and has it move as the settings say.
+func (a *app) nFloatTheme(l *live, dark bool) {
 	c := nui.Current()
 	c.Root().Style(s.Background(s.Transparent))
 	nui.Watch(from(l, a.nFontFamily), func(family, _ string) {
-		t := nui.DarkTheme()
+		t := nui.LightTheme()
+		if dark {
+			t = nui.DarkTheme()
+		}
 		t.Font = family
 		c.SetTheme(t)
 	})
-	// As ui.SetIgnoreReduceMotion has the windows of the old engine.
-	nui.Watch(from(l, func() bool { return a.settings.IgnoreSystemMotion }), func(ignore, _ bool) {
-		if ignore {
-			c.SetMotion(nui.MotionFull)
-		} else {
-			c.SetMotion(nui.MotionSystem)
+	nui.Watch(from(l, func() nui.MotionSetting {
+		switch {
+		case a.settings.Motion == "off":
+			return nui.MotionReduced
+		case a.settings.IgnoreSystemMotion:
+			return nui.MotionFull
 		}
-	})
+		return nui.MotionSystem
+	}), func(m, _ nui.MotionSetting) { c.SetMotion(m) })
+}
+
+// nMotion is motionLevel for the window whose view runs.
+func (a *app) nMotion() int {
+	switch still := nui.Untrack(func() bool { return nui.Current().Preferences().ReduceMotion }); {
+	case still || a.settings.Motion == "off":
+		return motionOff
+	case a.settings.Motion == "lite":
+		return motionLite
+	}
+	return motionFull
+}
+
+// nComing goes from 0 to 1 as the window comes, in as in says: 1 from the
+// start where the app does not move.
+func (a *app) nComing(in nui.Animation) *nui.Animated {
+	k := nui.NewAnimated(1, in)
+	if a.nMotion() != motionOff {
+		k.Jump(0)
+		nui.Current().After(0, func() { k.Set(1) })
+	}
+	return k
 }
 
 // nPane is a floating window's card, in from a little lower and smaller as
 // the window opens. edge is the room around it, for its shadow.
 func (a *app) nPane(l *live, edge float32, fn func()) {
-	in := nui.NewAnimated(1, nPaneIn)
-	if a.motion != motionOff {
-		in.Jump(0)
-		nui.Current().After(0, func() { in.Set(1) })
-	}
-	moves := a.motion == motionFull
+	in := a.nComing(nPaneIn)
+	moves := a.nMotion() == motionFull
 	pose := nui.LivePose(func() s.Transform {
 		if !moves {
 			return s.Transform{}
@@ -167,13 +190,13 @@ func nShut(shut func()) {
 		s.Width(28), s.Height(28), s.Radius(14), s.Justify(s.Center), s.Align(s.Center),
 		s.Background(nWhite(0.06)), s.TextColor(nWhite(0.7)), nui.Animate(nHover),
 		s.Hover(s.Background(nWhite(0.14)), s.TextColor(nWhite(1))),
-	).Children(func() { nui.Icon(nIconX).Style(s.Width(11), s.Height(11)) })
+	).Children(func() { nui.Icon(nIcon(iconX)).Style(s.Width(11), s.Height(11)) })
 }
 
 // nPress is how a control gives under a press, shrunk to scale, where the app
 // moves.
 func (a *app) nPress(scale float32) s.Attr {
-	if a.motion != motionFull {
+	if a.nMotion() != motionFull {
 		return s.Attr{}
 	}
 	return s.Pressed(s.Scale(scale))
@@ -255,17 +278,17 @@ func nSwitch(l *live, on func() bool, lamp func() ui.Color) {
 	})
 }
 
-// nCover shows the artwork at url, of px pixels, or a placeholder of the
-// same size while it loads.
-func (a *app) nCover(l *live, url string, px int, size, radius float32) nui.Element {
+// nCover shows the artwork at url, of px pixels, or while it loads a
+// placeholder of the same size, a note in the color ink on bg.
+func (a *app) nCover(l *live, url string, px int, size, radius float32, bg, ink s.Color) nui.Element {
 	sized := sizedImage(url, px)
 	pic := nui.NewMemo(from(l, func() *nui.Bitmap { return a.art.get(sized, false).picture() }))
 	in := nui.NewAnimated(0, nArtFade)
 	return nui.Box().Style(
-		s.Width(size), s.Height(size), s.Radius(radius), s.Shrink(0), s.Overflow(s.Clip), s.Background(nWhite(0.08)),
+		s.Width(size), s.Height(size), s.Radius(radius), s.Shrink(0), s.Overflow(s.Clip), s.Background(bg),
 	).Children(func() {
 		nui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			nui.Icon(nIconNote).Style(s.Width(size*0.3), s.Height(size*0.3), s.TextColor(nWhite(0.3)))
+			nui.Icon(nIcon(iconNote)).Style(s.Width(size*0.3), s.Height(size*0.3), s.TextColor(ink))
 		})
 		nui.Show(func() bool { return pic.Get() != nil }, func() {
 			// Here as the row shows, it shows at once; else it fades in.
@@ -328,5 +351,39 @@ func (a *app) nPlayingBars(l *live) {
 	nui.Effect(func() {
 		l.rev.Get()
 		box.Repaint()
+	})
+}
+
+// nRoundButton is a borderless button size across in the color ink, which a
+// soft circle marks under the pointer and which gives as it is pressed.
+func (a *app) nRoundButton(size float32, ink func() ui.Color, label func() string, press func(), content func()) nui.Element {
+	return nui.ButtonBase().Label(label).OnClick(press).Style(
+		s.Width(size), s.Height(size), s.Radius(999), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center),
+		s.TextColor(func() s.Color { return nc(ink()) }), s.Background(s.RGBA(128, 128, 128, 0)), nui.Animate(nCard),
+		s.Hover(s.Background(s.RGBA(128, 128, 128, 0.14))), a.nPress(0.88),
+	).Children(content)
+}
+
+// nPlayPause is the icon of a button that plays and pauses, size across: as
+// it goes from one to the other, the icon going shrinks and fades as the one
+// coming grows in, with a little spring.
+func nPlayPause(playing func() bool, size float32) {
+	v := nui.AnimateTo(func() float32 {
+		if playing() {
+			return 1
+		}
+		return 0
+	}, nSwap)
+	nui.Box().Style(s.Width(size), s.Height(size)).Children(func() {
+		for _, icon := range []struct {
+			svg   *ui.SVG
+			shown func() float32
+		}{{iconPlay, func() float32 { return 1 - v.Get() }}, {iconPause, v.Get}} {
+			nui.Icon(nIcon(icon.svg)).Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(size), s.Height(size),
+				nui.LivePose(func() s.Transform { return s.Transform{Scale: 0.4 + 0.6*max(icon.shown(), 0)} }),
+				nui.LiveOpacity(func() float32 { return clamp01(icon.shown()) }),
+			)
+		}
 	})
 }

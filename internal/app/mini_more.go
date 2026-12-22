@@ -158,7 +158,7 @@ func (a *app) miniMoreView() {
 	a.more.miniMore.live = l
 	st := &a.settings
 	lamp := func() ui.Color { return a.pal.accent }
-	a.nFloatTheme(l)
+	a.nFloatTheme(l, true)
 	a.nPane(l, deskMoreEdge, func() {
 		nPaneHead("迷你窗口", func() { a.post(a.closeMiniMore) })
 		nui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 14, 14, 14)).Children(func() {
@@ -261,7 +261,7 @@ func (a *app) miniQueueRow(l *live, t miniQueueSong, playing func() bool) {
 		row.Style(s.Opacity(0.4))
 	}
 	row.Children(func() {
-		a.nCover(l, t.cover, 96, 32, 8)
+		a.nCover(l, t.cover, 96, 32, 8, nWhite(0.08), nWhite(0.3))
 		nui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			nui.Text(t.name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(nWhite(0.86)),
 				s.When(playing, s.TextColor(nWhite(1))))

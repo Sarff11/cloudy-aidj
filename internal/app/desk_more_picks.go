@@ -25,7 +25,7 @@ func (a *app) nChoice(l *live, label string, chosen func() bool, fill func() s.A
 		s.Dynamic(from(l, fill)), s.BorderWidth(1), s.BorderColor(nWhite(0.1)), nui.Animate(nCard),
 		s.Hover(s.BorderColor(nWhite(0.45))), s.Checked(s.BorderWidth(2), s.BorderColor(nWhite(1))), a.nPress(0.95),
 	).Children(func() {
-		nui.Show(chosen, func() { nui.Icon(nIconCheck).Style(s.Width(11), s.Height(11), words) })
+		nui.Show(chosen, func() { nui.Icon(nIcon(iconCheck)).Style(s.Width(11), s.Height(11), words) })
 		nui.Text(label).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.SingleLine(true), words)
 	})
 }
@@ -298,7 +298,7 @@ func (a *app) deskFontSelect(l *live) {
 				s.TextColor(from(l, func() s.Color { return nc(a.deskLamp()) })))
 			nui.Text(label).Style(family, s.FontSize(13.5), s.FontWeight(s.Semibold), s.TextColor(nWhite(1)),
 				s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true))
-			nui.Icon(nIconDown).Style(s.Width(12), s.Height(12), s.TextColor(nWhite(0.6)), nui.LivePose(nui.AnimatedPose{Rotate: turn}))
+			nui.Icon(nIcon(iconDown)).Style(s.Width(12), s.Height(12), s.TextColor(nWhite(0.6)), nui.LivePose(nui.AnimatedPose{Rotate: turn}))
 		})
 		nui.Show(open, func() { a.deskFontList(l) }, func() {
 			nui.Text("只用于桌面歌词，不影响播放页").Style(s.FontSize(11), s.TextColor(nWhite(0.42)), s.Margin(0, 4))
@@ -367,14 +367,14 @@ func (a *app) deskFontList(l *live) {
 			return nWhite(0.08)
 		}),
 	).Children(func() {
-		nui.Icon(nIconSearch).Style(s.Width(13), s.Height(13), s.TextColor(nWhite(0.5)))
+		nui.Icon(nIcon(iconSearch)).Style(s.Width(13), s.Height(13), s.TextColor(nWhite(0.5)))
 		nui.TextInputBase(query).Placeholder("搜索字体").Label("搜索字体").AutoFocus().OnFocus(typing.Set).
 			Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.TextColor(nWhite(1)))
 		nui.Show(func() bool { return query.Get() != "" }, func() {
 			nui.ButtonBase().Label("清除搜索").OnClick(func() { query.Set("") }).Style(
 				s.Width(20), s.Height(20), s.Radius(999), s.Align(s.Center), s.Justify(s.Center), s.TextColor(nWhite(0.6)),
 				nui.Animate(nHover), s.Background(nWhite(0)), s.Hover(s.Background(nWhite(0.1)), s.TextColor(nWhite(1))),
-			).Children(func() { nui.Icon(nIconX).Style(s.Width(10), s.Height(10)) })
+			).Children(func() { nui.Icon(nIcon(iconX)).Style(s.Width(10), s.Height(10)) })
 		})
 	})
 	nui.Column().Style(s.Height(240), s.Shrink(0), s.Radius(14), s.Overflow(s.Clip), s.Background(s.RGBA(0, 0, 0, 0.16))).Children(func() {
@@ -418,7 +418,7 @@ func (a *app) deskFontRowOf(l *live, it deskFontItem, lamp func(float32) func() 
 		if it.family != "" {
 			name.Style(s.Font(it.family))
 		}
-		nui.Show(chosen, func() { nui.Icon(nIconCheck).Style(s.Width(12), s.Height(12), s.TextColor(lamp(1))) })
+		nui.Show(chosen, func() { nui.Icon(nIcon(iconCheck)).Style(s.Width(12), s.Height(12), s.TextColor(lamp(1))) })
 	})
 }
 

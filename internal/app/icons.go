@@ -15,13 +15,20 @@ func strokeIcon(paths string) *ui.SVG {
 	return s
 }
 
-func strokeSVG(paths, width string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + width + `" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`))
+// parseIcon is the icon src, SVG, draws, whose source nIcon finds.
+func parseIcon(src string) *ui.SVG {
+	s := ui.MustParseSVG([]byte(src))
+	iconSources.Store(s, src)
+	return s
 }
 
-// strokeSources are the paths of the stroked icons, and crispIcons those
+func strokeSVG(paths, width string) *ui.SVG {
+	return parseIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + width + `" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`)
+}
+
+// iconSources are the icons' SVG, strokeSources the paths of the stroked icons, and crispIcons those
 // icons in a 2-point stroke, as crisp makes them.
-var strokeSources, crispIcons sync.Map
+var iconSources, strokeSources, crispIcons sync.Map
 
 // crisp is icon, a stroked one, in a 2-point stroke: drawn 16 DIPs, it is
 // as heavy as at 18 in its own 1.75, and on a screen at 150 % its grid is
@@ -44,11 +51,11 @@ func crisp(icon *ui.SVG) *ui.SVG {
 // roundFillIcon fills paths and strokes their edge as strokeIcon does, so
 // that the shape filled is as big as its outline, its corners as round.
 func roundFillIcon(paths string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`))
+	return parseIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`)
 }
 
 func fillIcon(paths string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">` + paths + `</svg>`))
+	return parseIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">` + paths + `</svg>`)
 }
 
 var (

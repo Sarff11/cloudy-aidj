@@ -275,7 +275,7 @@ func (a *app) deskMoreView() {
 	l := newLive()
 	a.desk.more.live = l
 	st := &a.settings
-	a.nFloatTheme(l)
+	a.nFloatTheme(l, true)
 	a.nPane(l, deskMoreEdge, func() {
 		// A glow of the lyrics' color at the top, faint.
 		nui.Box().PassThrough(true).Style(
@@ -350,7 +350,7 @@ func (a *app) deskMoreHead(l *live) {
 		nui.Box().Style(
 			s.Width(34), s.Height(34), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
 			s.Background(lamp(0.18)), s.BorderWidth(1), s.BorderColor(lamp(0.3)), s.TextColor(lamp(1)),
-		).Children(func() { nui.Icon(nIconLyrics).Style(s.Width(17), s.Height(17)) })
+		).Children(func() { nui.Icon(nIcon(iconLyrics)).Style(s.Width(17), s.Height(17)) })
 		nui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 			nui.Text("桌面歌词").Style(nTitle)
 			nui.Text("改动会立刻显示在歌词上").Style(s.FontSize(11), s.TextColor(nWhite(0.5)))

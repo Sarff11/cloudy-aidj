@@ -322,6 +322,13 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 		}
 		return
 	}
+	blur, uniforms := g.uniforms(box.W, box.H, radii[0])
+	barGlassShader().Draw(p, box, shader.Options{Radius: radii[0], BackdropBlur: blur, Uniforms: uniforms})
+}
+
+// uniforms are what barGlassSource takes for a pane w × h of corners radius,
+// and how much what shows through it blurs.
+func (g barGlass) uniforms(w, h, radius float32) (float32, map[string]any) {
 	thin, dense := g.tones()
 	blur := max(2.8*(1-g.clear)*(1-g.clear), g.frost)
 	veil := g.veil
@@ -336,7 +343,7 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	if g.translucent {
 		film = lerp(0.8, 0.36, clamp01(g.clear))
 	}
-	side := min(box.W, box.H)
+	side := min(w, h)
 	if g.basis > 0 {
 		side = g.basis
 	}
@@ -347,15 +354,13 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	// The shader's bezel is a share of the smaller half of the pane: for a
 	// basis, the share that makes it as wide as there, within the pane.
 	bezel := float32(0.33 + 0.66*g.bend)
-	if now := min(box.W, box.H); g.basis > 0 && now > 0 {
+	if now := min(w, h); g.basis > 0 && now > 0 {
 		bezel = min(bezel*g.basis/now, 1)
 	}
-	options := shader.Options{Radius: radii[0], BackdropBlur: blur, Uniforms: map[string]any{
+	return blur, map[string]any{
 		"Bend": bend, "Bezel": bezel, "Spread": barGlassSpread,
 		"Light": light, "Sheen": sheen, "RimWide": barGlassRimWide,
 		"ToneThin": thin[:], "ToneDense": dense[:], "Ink": ink[:], "InkLum": inkLum, "Veil": veil[:],
-		"Corner": radii[0], "Surface": surface, "Film": film,
-	}}
-
-	barGlassShader().Draw(p, box, options)
+		"Corner": radius, "Surface": surface, "Film": film,
+	}
 }

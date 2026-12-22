@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
+	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/diag"
 	"github.com/nya-owo/cloudy/internal/discord"
@@ -82,9 +83,9 @@ type app struct {
 	// under it; trayPopupDone stops watching for a press outside it, and
 	// trayPopupClosed is when a press outside last closed it.
 	trayPopupGlass  bool
-	trayPopupEnter  bool
 	trayPopupOrigin ui.Point
-	trayBackdrop    *ui.Bitmap
+	trayBackdrop    *nui.Bitmap
+	trayLive        *live
 	trayPopupDone   chan struct{}
 	trayPopupClosed time.Time
 
@@ -453,7 +454,7 @@ func (a *app) postQuiet(shown func() bool) func(func()) {
 
 func (a *app) redraw() {
 	if a.trayPopup != nil {
-		a.trayPopup.Invalidate()
+		a.trayLive.changed()
 	}
 	if a.win != nil {
 		a.win.Invalidate()
