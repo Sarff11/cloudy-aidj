@@ -381,7 +381,7 @@ func (st *barState) group(from, to int) float32 {
 	return s / float32(to-from)
 }
 
-func drawBars(p *ui.Painter, r ui.Rect, st *barState, n int, color ui.Color, minH float32) {
+func drawBars(p painter, r ui.Rect, st *barState, n int, color ui.Color, minH float32) {
 	for _, b := range barRects(r, st, n, minH) {
 		p.Fill(b, color, b.W/2)
 	}

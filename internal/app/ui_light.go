@@ -150,7 +150,7 @@ func (a *app) glowLayer(c *ui.Context, key string, l lyrics.Line, st linesStyle,
 // what it has over its blur: from something as thin as a bar it needs a
 // spread near its blur to show at all, which is what makes these faint
 // rather than the alphas alone.
-func drawBarGlow(p *ui.Painter, fill ui.Rect, cy float32, color ui.Color, gain float32) {
+func drawBarGlow(p painter, fill ui.Rect, cy float32, color ui.Color, gain float32) {
 	if gain <= 0.01 {
 		return
 	}

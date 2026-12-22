@@ -12,8 +12,6 @@ import (
 	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
 	nui "github.com/egoist/mygo/ui"
-
-	"github.com/nya-owo/cloudy/internal/player"
 )
 
 // The controls of the windows on MyGo 1.0's engine (nui), which take over
@@ -334,24 +332,7 @@ func (art *artwork) picture() *nui.Bitmap {
 
 // nPlayingBars dance in the row of the track playing.
 func (a *app) nPlayingBars(l *live) {
-	var box nui.Element
-	bars := &barState{}
-	nui.Box().Ref(&box).Style(s.Width(16), s.Height(14), s.Shrink(0)).Draw(func(p *nui.Painter, r nui.Rect) {
-		lv, on := a.pl.Levels()
-		bars.step(p.Now(), lv, on)
-		color := nc(a.pal.accent)
-		for _, b := range barRects(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H}, bars, 4, 2.5) {
-			p.Fill(nui.Rect{X: b.X, Y: b.Y, W: b.W, H: b.H}, color, b.W/2)
-		}
-		if on || bars.group(0, player.Bands) > 0.01 {
-			p.AnimationFrame()
-		}
-	})
-	// They stopped asking for frames as the music did.
-	nui.Effect(func() {
-		l.rev.Get()
-		box.Repaint()
-	})
+	a.nLevels(l, &barState{}, 16, 14, 4, 2.5, func() ui.Color { return a.pal.accent })
 }
 
 // nRoundButton is a borderless button size across in the color ink, which a

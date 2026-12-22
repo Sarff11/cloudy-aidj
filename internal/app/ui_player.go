@@ -122,93 +122,111 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 	}
 	named = s.AnimateTo("chorus-name", named, ui.Animation{Duration: 120 * time.Millisecond})
 	near := s.AnimateTo("chorus-near", b2f(s.Hovered() || pressed), motionHover)
-	chorusIn := chorusColor(fill, smoke)
-	s.Draw(func(p *ui.Painter, r ui.Rect) {
-		at := st.v
-		if !st.active {
-			at = pl.Position().Seconds()
-		}
-		frac := float32(0)
-		if dur > 0 {
-			frac = float32(min(1, max(0, at/dur)))
-		}
-		y := r.Y + (r.H-thick)/2
-		head, cy := r.X+r.W*frac, r.Y+r.H/2
-		// In a room, the listener's drop, gliding where the song jumped.
-		drops := false
-		if st == &a.npScrub && !st.active && !pressed {
-			head, drops = a.stepTogetherDrops(p, st, r, head, dur)
-		} else {
-			st.drops.set = false
-		}
-		if st.wave {
-			drawWave(p, r, head, cy, height, thick, pl)
-		}
-		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
-		// What has downloaded, a shade lighter.
-		if got, ok := pl.Downloaded(); ok && float32(got) < 1 {
-			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * float32(got), H: thick}, track, thick/2)
-		}
-		if len(choruses) > 0 {
-			in := a.chorusAlpha(chorusSince, p.Now())
-			if in < 1 {
-				p.AnimationFrame()
-			}
-			for _, ch := range choruses {
-				if x0, x1, ok := chorusSpan(ch, r.X, r.W, dur); ok {
-					hot := near * 0.5
-					if ch == st.chorusNamed {
-						hot = max(hot, named)
-					}
-					drawChorus(p, x0, x1, y, thick, chorusIn, in, hot)
-				}
-			}
-		}
-		played := ui.Rect{X: r.X, Y: y, W: max(thick, head-r.X), H: thick}
-		if st.lamp {
-			drawBarGlow(p, played, cy, a.glowColor, a.glowGain())
-		}
-		if smoking > 0.01 {
-			lv, live := pl.Levels()
-			st.level.step(p.Now(), lv, live)
-			drawStreak(p, played, head, cy, thick, st.level.group(0, 6), fill, smoke, smoking)
-		} else {
-			p.Fill(played, fill, thick/2)
-		}
-		if drops {
-			a.drawTogetherDrops(p, st, r, cy, fill, knob)
-		} else if st.lens && knob > 0.01 {
-			w, h := 30*knob, 18*knob
-			k := ui.Rect{X: head - w/2, Y: cy - h/2, W: w, H: h}
-			p.Fill(k, white, h/2)
-		} else if knob > 0.01 {
-			k := 12 * knob
-			p.Shadow(ui.Rect{X: head - k/2, Y: r.Y + (r.H-k)/2, W: k, H: k}, k/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
-			p.Fill(ui.Rect{X: head - k/2, Y: r.Y + (r.H-k)/2, W: k, H: k}, solid(fill), k/2)
-		}
-		if pressed || st.active {
-			// Dragged, the time it would go to, to a tenth of a second,
-			// over the knob.
-			drawScrubTime(p, r, head, cy-max(thick, 12*knob)/2, at)
-		} else if named > 0.01 {
-			if x0, x1, ok := chorusSpan(st.chorusNamed, r.X, r.W, dur); ok {
-				drawChorusName(p, r, (x0+x1)/2, cy-thick/2, st.chorusNamed, named)
-			}
-		}
-		switch {
-		case smoking > 0.01 && (pl.Playing() || smoking < 1):
-			// The smoke drifts slowly, under a point a frame at 30 frames
-			// a second, which show it smooth for a quarter of what a 120 Hz
-			// display would draw.
-			p.After(time.Second / 30)
-		case pl.Playing() && !st.active && dur > 0:
-			// Again when the fill has moved a pixel of the screen, which
-			// takes a good part of a second, rather than every frame.
-			perPixel := dur / float64(r.W*p.Scale())
-			p.After(max(16*time.Millisecond, secs(perPixel)))
-		}
-	})
+	look := scrubLook{track: track, fill: fill, smoke: smoke, height: height, thick: thick, knob: knob, smoking: smoking,
+		choruses: choruses, since: chorusSince, near: near, named: named}
+	s.Draw(func(p *ui.Painter, r ui.Rect) { a.drawScrub(p, r, st, look) })
 	return s
+}
+
+// scrubLook is how a progress bar looks at a moment: its colors, how high
+// it is and its bar thick, and how far in its knob, its smoke, the choruses
+// as the pointer comes near and the name of the one under it are.
+type scrubLook struct {
+	track, fill, smoke ui.Color
+	height, thick      float32
+	knob, smoking      float32
+	choruses           []songChorus
+	since              time.Time // when the choruses came
+	near, named        float32
+}
+
+// drawScrub draws the progress bar st in r.
+func (a *app) drawScrub(p painter, r ui.Rect, st *scrubState, k scrubLook) {
+	pl := a.pl
+	dur, pressed := pl.Duration().Seconds(), st.held
+	track, fill, smoke, thick, knob, smoking, named := k.track, k.fill, k.smoke, k.thick, k.knob, k.smoking, k.named
+	at := st.v
+	if !st.active {
+		at = pl.Position().Seconds()
+	}
+	frac := float32(0)
+	if dur > 0 {
+		frac = float32(min(1, max(0, at/dur)))
+	}
+	y := r.Y + (r.H-thick)/2
+	head, cy := r.X+r.W*frac, r.Y+r.H/2
+	// In a room, the listener's drop, gliding where the song jumped.
+	drops := false
+	if st == &a.npScrub && !st.active && !pressed {
+		head, drops = a.stepTogetherDrops(p, st, r, head, dur)
+	} else {
+		st.drops.set = false
+	}
+	if st.wave {
+		drawWave(p, r, head, cy, k.height, thick, pl)
+	}
+	p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
+	// What has downloaded, a shade lighter.
+	if got, ok := pl.Downloaded(); ok && float32(got) < 1 {
+		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * float32(got), H: thick}, track, thick/2)
+	}
+	if len(k.choruses) > 0 {
+		in := a.chorusAlpha(k.since, p.Now())
+		if in < 1 {
+			p.AnimationFrame()
+		}
+		for _, ch := range k.choruses {
+			if x0, x1, ok := chorusSpan(ch, r.X, r.W, dur); ok {
+				hot := k.near * 0.5
+				if ch == st.chorusNamed {
+					hot = max(hot, named)
+				}
+				drawChorus(p, x0, x1, y, thick, chorusColor(fill, smoke), in, hot)
+			}
+		}
+	}
+	played := ui.Rect{X: r.X, Y: y, W: max(thick, head-r.X), H: thick}
+	if st.lamp {
+		drawBarGlow(p, played, cy, a.glowColor, a.glowGain())
+	}
+	if smoking > 0.01 {
+		lv, live := pl.Levels()
+		st.level.step(p.Now(), lv, live)
+		drawStreak(p, played, head, cy, thick, st.level.group(0, 6), fill, smoke, smoking)
+	} else {
+		p.Fill(played, fill, thick/2)
+	}
+	if drops {
+		a.drawTogetherDrops(p, st, r, cy, fill, knob)
+	} else if st.lens && knob > 0.01 {
+		w, h := 30*knob, 18*knob
+		p.Fill(ui.Rect{X: head - w/2, Y: cy - h/2, W: w, H: h}, white, h/2)
+	} else if knob > 0.01 {
+		d := 12 * knob
+		p.Shadow(ui.Rect{X: head - d/2, Y: r.Y + (r.H-d)/2, W: d, H: d}, d/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
+		p.Fill(ui.Rect{X: head - d/2, Y: r.Y + (r.H-d)/2, W: d, H: d}, solid(fill), d/2)
+	}
+	if pressed || st.active {
+		// Dragged, the time it would go to, to a tenth of a second,
+		// over the knob.
+		drawScrubTime(p, r, head, cy-max(thick, 12*knob)/2, at)
+	} else if named > 0.01 {
+		if x0, x1, ok := chorusSpan(st.chorusNamed, r.X, r.W, dur); ok {
+			drawChorusName(p, r, (x0+x1)/2, cy-thick/2, st.chorusNamed, named)
+		}
+	}
+	switch {
+	case smoking > 0.01 && (pl.Playing() || smoking < 1):
+		// The smoke drifts slowly, under a point a frame at 30 frames
+		// a second, which show it smooth for a quarter of what a 120 Hz
+		// display would draw.
+		p.After(time.Second / 30)
+	case pl.Playing() && !st.active && dur > 0:
+		// Again when the fill has moved a pixel of the screen, which
+		// takes a good part of a second, rather than every frame.
+		perPixel := dur / float64(r.W*p.Scale())
+		p.After(max(16*time.Millisecond, secs(perPixel)))
+	}
 }
 
 // drawWave draws the loudness of the track playing along r as its
@@ -216,7 +234,7 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 // is loud and narrowing where it is quiet, measured against the track's
 // own loudest, what has played (left of head) lighter; as far as it is
 // measured yet.
-func drawWave(p *ui.Painter, r ui.Rect, head, cy, height, thick float32, pl *player.Player) {
+func drawWave(p painter, r ui.Rect, head, cy, height, thick float32, pl *player.Player) {
 	vals, filled := pl.Wave()
 	if filled < 2 {
 		if pl.Current() != nil {
@@ -232,7 +250,7 @@ func drawWave(p *ui.Painter, r ui.Rect, head, cy, height, thick float32, pl *pla
 }
 
 // drawWaveOf is drawWave of vals, measured as far as filled.
-func drawWaveOf(p *ui.Painter, r ui.Rect, head, cy, height, thick float32, vals *[player.WaveBuckets]float32, filled int) {
+func drawWaveOf(p painter, r ui.Rect, head, cy, height, thick float32, vals *[player.WaveBuckets]float32, filled int) {
 	// Against the loud parts of the song, not its one loudest moment,
 	// which would flatten the rest.
 	sorted := slices.Clone(vals[:filled])
@@ -278,7 +296,7 @@ func drawWaveOf(p *ui.Painter, r ui.Rect, head, cy, height, thick float32, vals 
 
 // drawScrubTime draws the time at, in seconds, in a little bubble over
 // (x, top), kept within r's width.
-func drawScrubTime(p *ui.Painter, r ui.Rect, x, top float32, at float64) {
+func drawScrubTime(p painter, r ui.Rect, x, top float32, at float64) {
 	// To the second, as the times either side show it (the user,
 	// 1.3.7-test.6: tenths were more than anyone drags to).
 	s := int(max(0, at))
@@ -300,7 +318,7 @@ func solid(c ui.Color) ui.Color { return ui.RGB(c.R, c.G, c.B) }
 // drawStreak draws what has played, as music plays: a streak of light,
 // brightest at its head, with the smoke of the head and its glow, swelling
 // with the bass.
-func drawStreak(p *ui.Painter, played ui.Rect, head, cy, thick, bass float32, fill, smoke ui.Color, smoking float32) {
+func drawStreak(p painter, played ui.Rect, head, cy, thick, bass float32, fill, smoke ui.Color, smoking float32) {
 	p.FillGradient(played, ui.LinearGradient{Angle: 90, Oklab: true,
 		From: fill.Mix(smoke, smoking).Alpha(0.3), To: fill.Mix(smoke, 0.8*smoking)}, thick/2)
 	drawSmoke(p, head, cy, p.Now(), bass, smoke, smoking)
@@ -320,7 +338,7 @@ const (
 
 // drawSmoke draws the smoke of a playhead at (x, y) at now, thicker as
 // loud (0 to 1) is higher, at opacity shown.
-func drawSmoke(p *ui.Painter, x, y float32, now time.Time, loud float32, color ui.Color, shown float32) {
+func drawSmoke(p painter, x, y float32, now time.Time, loud float32, color ui.Color, shown float32) {
 	t := float64(now.UnixMilli()) / 1000
 	interval := smokeLife / smokeWisps
 	first := math.Floor(t / interval)

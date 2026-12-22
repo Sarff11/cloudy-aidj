@@ -283,7 +283,7 @@ func chorusSegments(official *songChorus, lines []lyrics.Line) []songChorus {
 // this one): a wash of the bar's own color over the track, its ends soft,
 // so that it reads as a place in the song rather than a part loaded,
 // under what has played.
-func drawChorus(p *ui.Painter, x0, x1, y, thick float32, color ui.Color, alpha, hot float32) {
+func drawChorus(p painter, x0, x1, y, thick float32, color ui.Color, alpha, hot float32) {
 	w := x1 - x0
 	if w < 1 || alpha <= 0.01 {
 		return
@@ -308,7 +308,7 @@ func chorusColor(fill, smoke ui.Color) ui.Color {
 // drawChorusName names the chorus with the pointer over it, k of the way
 // in: 副歌 and when it is, in a bubble over its middle, x, as the time the
 // bar is dragged to shows, in r.
-func drawChorusName(p *ui.Painter, r ui.Rect, x, top float32, span songChorus, k float32) {
+func drawChorusName(p painter, r ui.Rect, x, top float32, span songChorus, k float32) {
 	sp := ui.Span{Text: "副歌  " + clock(span.Start) + "–" + clock(span.End), Size: 12, Weight: 700, Color: white.Alpha(k), Features: "tnum"}
 	tw, th := p.MeasureText(200, sp)
 	w, h := tw+16, th+8
