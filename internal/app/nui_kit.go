@@ -51,14 +51,15 @@ func nWhite(alpha float32) s.Color { return s.RGBA(255, 255, 255, alpha) }
 
 // How things move there: the set of motion_kit.go.
 var (
-	nEase    = nui.CubicBezier(0.22, 0.8, 0.24, 1)
-	nHover   = &nui.Transition{Colors: true, Animation: nui.Animation{Duration: 150 * time.Millisecond, Ease: nEase}}
-	nCard    = &nui.Transition{Colors: true, Pose: true, Animation: nui.Snappy}
-	nKnob    = nui.Animation{Spring: nui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.22}}
-	nPaneIn  = nui.Animation{Spring: nui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.14}}
-	nPop     = nui.Animation{Duration: 280 * time.Millisecond, Ease: nEase}
-	nSwap    = nui.Animation{Spring: nui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.3}}
-	nArtFade = nui.Animation{Duration: 320 * time.Millisecond, NonMotion: true}
+	nEase     = nui.CubicBezier(0.22, 0.8, 0.24, 1)
+	nOutCubic = func(t float32) float32 { return easeOutCubic(t) }
+	nHover    = &nui.Transition{Colors: true, Animation: nui.Animation{Duration: 150 * time.Millisecond, Ease: nEase}}
+	nCard     = &nui.Transition{Colors: true, Pose: true, Animation: nui.Snappy}
+	nKnob     = nui.Animation{Spring: nui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.22}}
+	nPaneIn   = nui.Animation{Spring: nui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.14}}
+	nPop      = nui.Animation{Duration: 280 * time.Millisecond, Ease: nEase}
+	nSwap     = nui.Animation{Spring: nui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.3}}
+	nArtFade  = nui.Animation{Duration: 320 * time.Millisecond, NonMotion: true}
 )
 
 // nIcon is icon, one of the set (icons.go), for the new engine.

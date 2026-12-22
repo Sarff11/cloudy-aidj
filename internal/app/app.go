@@ -469,7 +469,7 @@ func (a *app) redraw() {
 		a.miniWin.Invalidate()
 	}
 	if a.tb.win != nil {
-		a.tb.win.Invalidate()
+		a.tb.live.changed()
 	}
 	if a.more.miniMore.win != nil {
 		// Its queue lights the song playing.

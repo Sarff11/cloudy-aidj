@@ -294,3 +294,8 @@ func (a *app) nLevels(l *live, bars *barState, w, h float32, n int, minH float32
 	})
 	return box
 }
+
+// nScrollVolume is scrollVolume.
+func (a *app) nScrollVolume(ev nui.ScrollEvent) bool {
+	return a.scrollVolume(ui.InputEvent{Kind: ui.InputScroll, DY: ev.DY})
+}

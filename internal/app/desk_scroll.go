@@ -262,7 +262,11 @@ func deskScrollEffect(off, run float32, standing bool, margin ui.Point) ui.Effec
 }
 
 var deskScrollShader = sync.OnceValue(func() *shader.Shader {
-	return shader.MustCompile(`package main
+	return shader.MustCompile(deskScrollSource)
+})
+
+// deskScrollSource is the shader of either engine.
+const deskScrollSource = `package main
 
 var Off float
 var Run float
@@ -284,8 +288,7 @@ func LayerEffect(pos vec2) vec4 {
 	}
 	return layerSample(pos) * k
 }
-`)
-})
+`
 
 // deskRunesX returns where the runes from to to of glyphs lie, across.
 func deskRunesX[G any](glyphs []G, from, to int, of func(G) (int, int, float32, float32)) (x0, x1 float32) {
@@ -442,14 +445,13 @@ const deskSlideEase = 280 * time.Millisecond
 // dead (1.3.10 test.4). Near the ends the way eases in and out over a
 // stretch of the room, and the slide follows it over deskSlideEase.
 func (a *app) deskSlide(c *ui.Context, text string, want, run, room float32) (float32, bool) {
-	return a.slideOn(&a.deskSlider, c, text, want, run, room)
+	return a.slideTo(&a.deskSlider, c.Now(), text, want, run, room)
 }
 
-// slideOn is deskSlide for the line slid as s says: the taskbar lyrics'
+// slideTo is deskSlide for the line slid as s says: the taskbar lyrics'
 // lines slide so too.
-func (a *app) slideOn(s *deskSlideState, c *ui.Context, text string, want, run, room float32) (float32, bool) {
+func (a *app) slideTo(s *deskSlideState, now time.Time, text string, want, run, room float32) (float32, bool) {
 	target := softClamp(want, run, min(room*0.25, run/2))
-	now := c.Now()
 	if s.line != text || s.at.IsZero() || now.Sub(s.at) > time.Second {
 		*s = deskSlideState{line: text, off: target, at: now}
 		return target, false
