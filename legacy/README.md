@@ -10,16 +10,22 @@ is nya-owo/cloudy#676; this directory goes once every window is on the new one.
 - `internal`: what draws them (`gpu` with D3D11, Metal and OpenGL, `raster`,
   `scene`, `shader`, `svg`, `text`) and `uigen`, which writes `ui/api_gen.go`
   (`go generate ./ui`).
-- Windows, the tray, menus and the rest of the system are still the
-  framework's. So is `internal/gpu/d3d11/device`: one D3D11 device for both
-  engines.
+- `automation`: what Cloudy's automation (`internal/app/automation.go`) reads
+  and drives its windows with. The framework's own is for its new engine.
+- Windows, the tray, menus and the rest of the system are the framework's,
+  which is 1.0 now: `ui/window.go` and `ui/input.go` take its events. So is
+  `internal/gpu/d3d11/device`: one D3D11 device for both engines.
 - `ui/chart`, `ui/editor`, `ui/markdown` and `ui/richtext` were left behind, as
   Cloudy uses none of them.
 
 It is a module of its own, named `github.com/egoist/mygo/legacy`: Go lets only
 packages under `github.com/egoist/mygo` import the framework's `internal`
-ones. Its `go.mod` pins the framework at the same commit as Cloudy's: change
-both together.
+ones. Its `go.mod` pins the framework at the same commit as Cloudy's, on the
+branch `claude/cloudy-1.0` of nya-owo/mygo (upstream's 1.0 and a few commits of
+ours): change both together.
+
+On Linux the framework draws with GTK 4 (4.14 or later), which takes a GPU's
+frames as DMA-BUFs: `internal/gpu/gl/dmabuf_linux.go` draws them with OpenGL.
 
 Fix bugs here; new features belong in the new engine. The Test workflow runs
 its tests (`cd legacy && go test ./...`) when this directory or `go.mod`

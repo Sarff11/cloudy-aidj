@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/legacy/automation"
 
 	"github.com/nya-owo/cloudy/internal/audio"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -88,7 +89,7 @@ var automationCursor struct {
 }
 
 // movedPointer records where input to w left the pointer.
-func movedPointer(w *mygo.Window, p *mygo.AutomationPoint) {
+func movedPointer(w *mygo.Window, p *automation.Point) {
 	if p == nil {
 		return
 	}
@@ -104,10 +105,10 @@ type automationRequest struct {
 	Action string `json:"action"`
 	// Protocol is the version hello greets with; the requests after it
 	// leave it out.
-	Protocol int                  `json:"protocol,omitempty"`
-	Window   string               `json:"window,omitempty"`
-	UI       mygo.AutomationInput `json:"ui,omitzero"`
-	Page     string               `json:"page,omitempty"`
+	Protocol int              `json:"protocol,omitempty"`
+	Window   string           `json:"window,omitempty"`
+	UI       automation.Input `json:"ui,omitzero"`
+	Page     string           `json:"page,omitempty"`
 	// Source and ID name a thing at a source, as two strings: the ID is
 	// the source's own, as it is (leading zeros, separators, digits past
 	// what a JSON number keeps). A number in their place is refused.
@@ -130,12 +131,12 @@ type automationRequest struct {
 }
 
 type automationResponse struct {
-	Protocol int                    `json:"protocol,omitempty"`
-	Error    string                 `json:"error,omitempty"`
-	App      *automationApp         `json:"app,omitempty"`
-	State    *automationState       `json:"state,omitempty"`
-	UI       *mygo.AutomationResult `json:"ui,omitempty"`
-	PNG      []byte                 `json:"png,omitempty"`
+	Protocol int                `json:"protocol,omitempty"`
+	Error    string             `json:"error,omitempty"`
+	App      *automationApp     `json:"app,omitempty"`
+	State    *automationState   `json:"state,omitempty"`
+	UI       *automation.Result `json:"ui,omitempty"`
+	PNG      []byte             `json:"png,omitempty"`
 }
 
 // automationApp tells the MCP server which Cloudy it reached.
@@ -349,9 +350,9 @@ func (a *app) automate(req automationRequest) (resp automationResponse, err erro
 		}
 	})
 	if uiWin != nil && err == nil {
-		var result mygo.AutomationResult
+		var result automation.Result
 		automationDriving.Add(1)
-		result, err = uiWin.Automate(req.UI)
+		result, err = automation.Do(uiWin, req.UI)
 		automationEnd()
 		resp.UI = &result
 		if err == nil {
@@ -365,7 +366,7 @@ func (a *app) automate(req automationRequest) (resp automationResponse, err erro
 		}
 	}
 	if capture != nil && err == nil {
-		resp.PNG, err = capture.AutomationCapture()
+		resp.PNG, err = automation.Capture(capture)
 	}
 	return
 }
@@ -848,13 +849,13 @@ func (a *app) automationState() automationState {
 	}
 	for _, name := range []string{"main", "mini", "lyrics"} {
 		if w, err := a.automationWindow(name); err == nil {
-			x, y := w.AutomationSize()
+			x, y := automation.Size(w)
 			out.Windows = append(out.Windows, automationWindow{Name: name, Title: w.Title(), Width: x, Height: y, Visible: w.IsVisible(), Minimized: w.IsMinimized()})
 		}
 	}
 	// The mini window's panel, while it is open (mini_more.go).
 	if w, err := a.automationWindow("mini-panel"); err == nil {
-		x, y := w.AutomationSize()
+		x, y := automation.Size(w)
 		out.Windows = append(out.Windows, automationWindow{Name: "mini-panel", Title: w.Title(), Width: x, Height: y, Visible: w.IsVisible(), Minimized: w.IsMinimized()})
 	}
 	return out

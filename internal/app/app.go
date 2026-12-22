@@ -92,10 +92,12 @@ type app struct {
 	// thumbsAt what the thumbnail and its buttons show (thumbbar.go),
 	// thumbDark whether the taskbar is dark, and altTab whether Alt+Tab is
 	// open (thumbswitch_windows.go).
-	thumb     coverThumb
-	thumbsAt  *thumbState
-	thumbDark bool
-	altTab    bool
+	thumb    coverThumb
+	thumbsAt *thumbState
+	// thumbButtons tells that the thumbnail was given its buttons.
+	thumbButtons bool
+	thumbDark    bool
+	altTab       bool
 
 	route   route
 	history []route

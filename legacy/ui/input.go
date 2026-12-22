@@ -16,6 +16,19 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 		rt.fromWindow(&ev)
 		return rt.dragRegionAt(float32(ev.X), float32(ev.Y))
 	}
+	switch ev.Kind {
+	case platform.SurfaceCommandEnabled:
+		// A menu of the window asks whether to enable its item of an
+		// edit command: they are enabled, and do nothing where nothing
+		// takes them.
+		return true
+	case platform.SurfaceHidden, platform.SurfaceScrollsAt, platform.RawKeyPressed, platform.RawKeyReleased,
+		platform.TouchDown, platform.TouchMove, platform.TouchUp, platform.TouchCancel:
+		// What this engine has nothing for: the frames of a window out of
+		// sight are held as they come (occluded), ModifiersChanged tells
+		// the modifiers, and fingers come as the pointer's events too.
+		return false
+	}
 	if ev.Kind != platform.SurfaceFrame {
 		// Whatever the event changes, the next frame builds anew.
 		rt.redraw = false
@@ -58,7 +71,13 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 		rt.pointerDown(x, y, ev.Button, Modifiers(ev.Mods), ev.Clicks)
 	case platform.PointerUp:
 		rt.pointerMove(x, y)
+		if ev.Canceled {
+			rt.pointerCancel()
+			break
+		}
 		rt.pointerUp(ev.Button, ev.Clicks)
+	case platform.PointerCancel:
+		rt.pointerCancel()
 	case platform.WebViewPress:
 		rt.webViewPress(x, y, ev.Button)
 	case platform.PointerLeave:
@@ -77,7 +96,7 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 		rt.zoom(float32(ev.Scale), Modifiers(ev.Mods))
 	case platform.KeyPressed:
 		rt.modsChanged(Modifiers(ev.Mods))
-		rt.keypad = ev.Keypad
+		rt.keypad = keypadCode(ev.Code)
 		taken = rt.keyDownPhysical(Modifiers(ev.Mods), Key(ev.Key), Key(ev.PhysicalKey), ev.Repeat)
 		rt.keypad = false
 	case platform.ModifiersChanged:
@@ -90,7 +109,7 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 		}
 		delete(rt.byPosition, physical)
 		if h := rt.focusHandler(); h != nil {
-			rt.deliver(h, InputEvent{Kind: InputKeyUp, Key: key, PhysicalKey: physical, Keypad: ev.Keypad, Mods: Modifiers(ev.Mods)})
+			rt.deliver(h, InputEvent{Kind: InputKeyUp, Key: key, PhysicalKey: physical, Keypad: keypadCode(ev.Code), Mods: Modifiers(ev.Mods)})
 		}
 	case platform.TextInput:
 		rt.editEvent(rt.replaced(editEvent{kind: editInsert, text: ev.Text}, ev))
@@ -523,6 +542,40 @@ func (rt *engine) pointerUp(button, clicks int) {
 	}
 	rt.setHover(rt.hitChain(rt.pointerX, rt.pointerY))
 	rt.requestFrame()
+}
+
+// pointerCancel ends the press the system took, with no release to come:
+// it clicks and drops nothing. A drag the system's own loop follows
+// (dragEnd's native) took the pointer itself, and ends by its own events.
+func (rt *engine) pointerCancel() {
+	if rt.drag != nil {
+		if rt.drag.native {
+			return
+		}
+		rt.drag = nil
+	}
+	rt.scrollDrag.st = nil
+	rt.selection.dragging = false
+	if p := rt.pressed; p != nil {
+		if p.input != nil {
+			// An element taking its input ends its own drag with one.
+			rt.deliver(p, InputEvent{Kind: InputPointerUp, Button: rt.pressButton, Mods: rt.mods, Clicks: rt.pressClicks})
+		}
+		p.pressed = false
+		if p.editor != nil {
+			p.editor.release()
+		}
+		rt.pressed = nil
+	}
+	rt.setHover(rt.hitChain(rt.pointerX, rt.pointerY))
+	rt.updateCursor()
+	rt.requestFrame()
+}
+
+// keypadCode reports whether a key is one of the numeric keypad, whose
+// digits come as Key0 to Key9 as well.
+func keypadCode(c platform.KeyCode) bool {
+	return c >= platform.CodeNumpadDivide && c <= platform.CodeNumpadDecimal
 }
 
 func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool) {

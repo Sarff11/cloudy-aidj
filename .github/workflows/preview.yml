@@ -160,6 +160,9 @@ jobs:
           - os: linux
             runner: ubuntu-latest
             platforms: linux/amd64,linux/arm64
+            # The manifests of the versions drawing with GTK 4.14: those
+            # before read update-linux-<arch>.json (see release-linux.yml).
+            feed: -gtk4
           # GitHub's macOS arm64 runners have kept releases waiting (1.3.10,
           # 1.4.5): the Intel one cross-builds both.
           - os: darwin
@@ -194,8 +197,8 @@ jobs:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           # Small updates from the last three previews, and from the release.
           MYGO_UPDATER_DELTA_FEEDS: >-
-            https://github.com/${{ github.repository }}/releases/download/preview/update-{target}.json
-            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}.json
+            https://github.com/${{ github.repository }}/releases/download/preview/update-{target}${{ matrix.feed }}.json
+            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}${{ matrix.feed }}.json
         run: go tool mygo build -platform "${{ matrix.platforms }}"
       # mygo build points the manifests at the release tagged v and the
       # version: a preview's tag isn't one, so that it starts no release.
@@ -223,11 +226,11 @@ jobs:
             test -n "$installer" && test -n "$archive" && test -n "$manifest"
             cp "$installer" "upload/$name"
             cp "$archive" upload/
-            find build -name "cloudy-$VERSION-$target-from-*.delta" -exec cp {} upload/ \;
+            find build -name "cloudy-*-to-$VERSION-$target.delta" -exec cp {} upload/ \;
             jq --arg url "$base/$(basename "$archive")" --arg base "$base" \
               '.url = $url | .deltas = [.deltas[]? | .url = $base + "/" + (.url | split("/") | last)]' \
-              "$manifest" > "feed/$(basename "$manifest")"
-            jq -e --arg v "$VERSION" '.version == $v and .signature != "" and .size > 0' "feed/$(basename "$manifest")"
+              "$manifest" > "feed/update-$target${{ matrix.feed }}.json"
+            jq -e --arg v "$VERSION" '.version == $v and .signature != "" and .size > 0' "feed/update-$target${{ matrix.feed }}.json"
           done
           ls -l upload feed
       # The manifests go into the draft too, beside what they name; the
@@ -257,7 +260,7 @@ jobs:
               exit 1
             fi
           done
-          for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+          for target in linux-amd64-gtk4 linux-arm64-gtk4 darwin-amd64 darwin-arm64; do
             if [ ! -e "feed/update-$target.json" ]; then
               echo "::warning::$target did not build: its listeners stay on the preview before"
               echo "- $target did not build: its listeners stay on the preview before." >> "$GITHUB_STEP_SUMMARY"

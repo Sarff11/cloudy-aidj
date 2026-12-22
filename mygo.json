@@ -25,6 +25,7 @@
       "Audio",
       "Player"
     ],
+    "formats": ["deb"],
     "webview": false
   }
 }

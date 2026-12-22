@@ -89,7 +89,7 @@ jobs:
             "$pkgs/Cloudy-${version}-amd64-macos.dmg" \
             "$out/darwin-amd64/${slug}-${version}-darwin-amd64.tar.gz"
           # The deltas the manifests list; none without an earlier version.
-          for delta in "$out"/darwin-*/"${slug}-${version}"-*-from-*.delta; do
+          for delta in "$out"/darwin-*/"${slug}"-*-to-"${version}"-*.delta; do
             test ! -e "$delta" || gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$delta"
           done
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -62,24 +61,12 @@ func updateSources() []struct{ source, label string } {
 	return sources
 }
 
-// applyUpdateSource has the updater fetch from the source the listener
-// chose. A mirror no longer in updateMirrors, kept from an older version,
-// counts as the automatic choice.
+// applyUpdateSource has the updater, and the plugins' downloads, fetch from
+// the source the listener chose.
 func (a *app) applyUpdateSource() {
-	switch src := a.settings.UpdateSource; {
-	case src == "github":
-		plugin.SetMirrors()
-		mygo.Updater.SetMirrors()
-		mygo.Updater.SetMirrorsOnly(false)
-	case src != "" && slices.Contains(updateMirrors, src):
-		plugin.SetMirrors(src)
-		mygo.Updater.SetMirrors(src)
-		mygo.Updater.SetMirrorsOnly(true)
-	default:
-		plugin.SetMirrors(updateMirrors...)
-		mygo.Updater.SetMirrors(updateMirrors...)
-		mygo.Updater.SetMirrorsOnly(false)
-	}
+	f := feedOf(a.settings.UpdateSource)
+	plugin.SetMirrors(f.mirrors...)
+	mygo.Updater.SetSource(f)
 }
 
 // checkForUpdates checks for updates as the listener asked, and shows what

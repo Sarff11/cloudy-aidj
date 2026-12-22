@@ -20,6 +20,13 @@ import (
 
 type pluginSecrets struct{ plugin.Secrets }
 
+// systemSecrets is the system's keyring (mygo.Secrets) as plugins take it.
+type systemSecrets struct{}
+
+func (systemSecrets) Get(key string) ([]byte, error) { return mygo.Secrets.Get(key) }
+func (systemSecrets) Set(key string, v []byte) error { return mygo.Secrets.Set(key, v) }
+func (systemSecrets) Delete(key string) error        { return mygo.Secrets.Delete(key) }
+
 func (s pluginSecrets) Get(key string) ([]byte, error) {
 	b, err := s.Secrets.Get(key)
 	if errors.Is(err, mygo.ErrSecretNotFound) {
@@ -233,7 +240,7 @@ func (a *app) startPlugins() {
 	plugin.SetOpenURL(openURL)
 	plugin.SetWebSignIn(pluginWebSignIn)
 	m.host = plugin.Host{Sources: sources,
-		Secrets:     fileSecrets{pluginSecrets{mygo.Secrets}, filepath.Join(root, "plugins", "secrets"), sessionInFile()},
+		Secrets:     fileSecrets{pluginSecrets{systemSecrets{}}, filepath.Join(root, "plugins", "secrets"), sessionInFile()},
 		PlayerState: func() plugin.PlayerState { s, _ := m.snapshot.Load().(plugin.PlayerState); return s },
 		Emit: func(id, topic string, b json.RawMessage) {
 			a.post(func() {

@@ -95,6 +95,9 @@ func (v *Content) AttachContent(conn *surface.Conn) {
 	h := &windowHost{conn: conn}
 	rt := newRuntime(v.view, h)
 	h.rt = rt
+	if conn.Window != nil {
+		hosts[conn.Window] = h
+	}
 	conn.Event = h.event
 	conn.ThemeChanged = func() {
 		// The interface font is part of the appearance.
@@ -180,6 +183,10 @@ type windowHost struct {
 	// refresh paces the frames drawn in memory on a surface that shows
 	// them at once (platform.RefreshSurface); nil until one is.
 	refresh *refreshWaiter
+	// width and height are the last size the surface had, which the content
+	// keeps while minimized with keepSize (Automated.Size).
+	width, height float64
+	keepSize      bool
 }
 
 // displayWaiter is a GPU renderer that waits for the display off the main
@@ -316,6 +323,9 @@ var newGPU = newGPURenderer
 // event handles an event of the surface, noting when it asks for a frame:
 // only then may renderers draw (OpenGL's context is current only then).
 func (h *windowHost) event(ev platform.SurfaceEvent) bool {
+	if h.detached {
+		return false
+	}
 	if ev.Kind == platform.SurfaceRenew {
 		// The next frame makes the renderer again, for the surface's new
 		// native objects.
@@ -437,6 +447,13 @@ func (h *windowHost) size() (float32, float32, float32) {
 	if s <= 0 {
 		s = 1
 	}
+	if w <= 0 || ht <= 0 {
+		if h.keepSize {
+			w, ht = h.width, h.height
+		}
+	} else {
+		h.width, h.height = w, ht
+	}
 	return float32(w), float32(ht), float32(s)
 }
 
@@ -492,6 +509,10 @@ func (h *windowHost) ready() {
 		return
 	}
 	h.shown = true
+	if f, ok := h.conn.Surface.(platform.FirstFrameSurface); ok {
+		// The surface keeps the window out of sight until then.
+		f.FirstFrame()
+	}
 	if h.conn.Ready != nil && h.conn.Post != nil {
 		h.conn.Post(h.conn.Ready)
 	}
@@ -682,6 +703,9 @@ func (h *windowHost) capture() (int, int, []byte) {
 
 func (h *windowHost) detach() {
 	h.detached = true
+	if hosts[h.conn.Window] == h {
+		delete(hosts, h.conn.Window)
+	}
 	if h.idleTimer != nil {
 		h.idleTimer.Stop()
 	}
@@ -802,7 +826,7 @@ func (h *windowHost) readClipboardData(formats []transfer.Format) transfer.Data 
 
 func (h *windowHost) writeClipboardData(d transfer.Data) {
 	if h.conn.Clipboard != nil {
-		h.conn.Clipboard.WriteData(d, nil)
+		h.conn.Clipboard.WriteData(d, false, nil)
 	}
 }
 

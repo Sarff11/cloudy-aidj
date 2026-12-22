@@ -3,39 +3,25 @@
 package ui
 
 import (
+	"errors"
+
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/legacy/internal/gpu/gl"
-	"github.com/egoist/mygo/legacy/internal/scene"
 )
 
-// newGPURenderer returns an OpenGL renderer for a surface drawing in a
-// GtkGLArea's render signal. Surfaces draw in memory where OpenGL does
-// not run on a GPU, which the backend tells.
+// newGPURenderer returns an OpenGL renderer whose frames GTK composites
+// from the GPU's memory (gl.Window). Surfaces draw in memory where OpenGL
+// does not run on a GPU, or shares nothing with GTK.
 func newGPURenderer(n platform.SurfaceNative) (gpuRenderer, error) {
-	if n.GLArea == 0 {
+	if n.DMABUF == nil {
 		return nil, nil
 	}
-	// The renderer reads the version of the context current.
-	gl.MakeAreaCurrent(n.GLArea)
-	r, err := gl.New()
+	w, err := gl.NewWindow(n.Widget, n.DMABUF)
+	if errors.Is(err, gl.ErrNoGPU) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	// GTK keeps what the area's framebuffer holds from render to render,
-	// but as it allocates the area (SurfaceResize, see invalidator).
-	r.Partial = true
-	return &areaRenderer{Renderer: r, area: n.GLArea}, nil
-}
-
-// areaRenderer draws into a GtkGLArea with the area's context current: the
-// frame, as a window a button's action creates or hides, may have left
-// another current, or none, since GTK made it current (gl.MakeAreaCurrent).
-type areaRenderer struct {
-	*gl.Renderer
-	area uintptr
-}
-
-func (r *areaRenderer) Render(s *scene.Scene) error {
-	gl.MakeAreaCurrent(r.area)
-	return r.Renderer.Render(s)
+	return w, nil
 }
