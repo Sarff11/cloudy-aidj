@@ -1,12 +1,8 @@
 <div align="center">
 
-<a href="https://github.com/Sarff11/cloudy-aidj/releases/download/v1.5.2/cloudy-aidj-promo.mp4">
+<a href="#promo">
   <img src="docs/aidj/promo-hero.jpg" alt="Cloudy · 私人DJ（点击观看 1080p 功能宣传片）" width="100%" />
 </a>
-
-<p>
-  <a href="https://github.com/Sarff11/cloudy-aidj/releases/download/v1.5.2/cloudy-aidj-promo.mp4"><b>▶ 观看 / 下载 1080p 功能宣传片（47s · 液态玻璃版）</b></a>
-</p>
 
 <br />
 
@@ -35,7 +31,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Sarff11/cloudy-aidj/releases/download/v1.5.2/cloudy-aidj-promo.mp4">功能宣传片</a> ·
+  <a href="#promo">功能宣传片</a> ·
   <a href="#icons">私人DJ 图标</a> ·
   <a href="#modes">全模式与场景漫游</a> ·
   <a href="#mixing">前奏混音原理</a> ·
@@ -45,6 +41,16 @@
 </div>
 
 > 本项目为个人自用魔改分支，与网易云音乐官方无关，音乐与语音版权归各权利人所有。原版 Cloudy 的完整基础功能与界面设计请查阅上游仓库 [nya-owo/cloudy](https://github.com/nya-owo/cloudy)。
+
+---
+
+<a id="promo"></a>
+
+## 功能宣传片（47s · 1080p 液态玻璃版）
+
+https://github.com/user-attachments/assets/76f669b2-c63f-4993-8511-fbff54138856
+
+> 如需离线保存高码率原片（25.5 MB），可前往 [v1.5.2 Release 直链下载](https://github.com/Sarff11/cloudy-aidj/releases/download/v1.5.2/cloudy-aidj-promo.mp4)。
 
 ---
 
