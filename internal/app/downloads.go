@@ -19,6 +19,7 @@ import (
 	"github.com/nya-owo/cloudy/internal/download"
 	"github.com/nya-owo/cloudy/internal/local"
 	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/store"
 	"github.com/nya-owo/cloudy/internal/store/legacy"
 )
 
@@ -531,6 +532,13 @@ func (a *app) startDownload(tr music.Track) {
 	}
 	if tr.Unavailable {
 		a.toast = "这首歌暂时没有下载权限"
+		a.redraw()
+		return
+	}
+	if index := a.downloadStore().Path; !legacy.Storable(tr) && store.Path(index) == index {
+		// The index is still in the old format, which can't hold the song:
+		// with it in, none of the downloads would be saved.
+		a.toast = "下载记录还是旧格式，暂时只能下载网易云的歌"
 		a.redraw()
 		return
 	}

@@ -45,8 +45,9 @@ func (a *app) downloadLevel(source string) string {
 
 // tagDownload writes into a song just downloaded its title, artists,
 // album, cover and lyrics, and its lyrics beside it as a .lrc, for other
-// players, and for this one to know it again if its index is lost. It runs
-// off the main thread; what it cannot fetch it leaves out. Tests replace it.
+// players, and for this one to know it again if its index is lost. A format
+// that takes no tags of Cloudy's gets the .lrc alone. It runs off the main
+// thread; what it cannot fetch it leaves out. Tests replace it.
 var tagDownload = func(item download.Item) bool {
 	tr := item.Track
 	tags := download.Tags{Title: tr.Name, Artist: tr.ArtistNames(), Album: tr.Album.Name, Track: tr.No, Disc: tr.Disc}
@@ -57,7 +58,8 @@ var tagDownload = func(item download.Item) bool {
 		// And NETEASE_ID, which Cloudy before sources reads.
 		tags.Also = map[string]string{"NETEASE_ID": tags.Ref.ID}
 	}
-	if pic := tr.Album.ImageURL; pic != "" && strings.HasPrefix(pic, "http") {
+	taggable := download.Taggable(item.Path)
+	if pic := tr.Album.ImageURL; taggable && pic != "" && strings.HasPrefix(pic, "http") {
 		if b, err := fetchPicture(sizedImage(pic, 800)); err == nil {
 			tags.Cover = b
 		}
@@ -68,7 +70,7 @@ var tagDownload = func(item download.Item) bool {
 			os.WriteFile(download.LyricsPath(item.Path), []byte(l.LRC), 0o644)
 		}
 	}
-	return download.WriteTags(item.Path, tags) == nil
+	return taggable && download.WriteTags(item.Path, tags) == nil
 }
 
 // searchSongs finds songs at the account's source; tests replace it.
@@ -167,7 +169,8 @@ func (a *app) fixDownloads() {
 	a.dl.fixed = true
 	var todo []download.Item
 	for _, it := range a.dl.items {
-		if !it.Tagged && !it.Matched {
+		ours := it.Track.Source != music.Local
+		if !it.Tagged && !it.Matched && (!ours || download.Taggable(it.Path)) {
 			todo = append(todo, it)
 		}
 	}

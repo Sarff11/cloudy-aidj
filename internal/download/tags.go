@@ -49,7 +49,7 @@ func WriteTags(path string, t Tags) error {
 		return err
 	}
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext != ".mp3" && ext != ".flac" {
+	if !Taggable(path) {
 		return errors.New("download: not an MP3 or a FLAC")
 	}
 	head, err := headOf(f, info.Size(), ext == ".flac")
@@ -99,10 +99,7 @@ func headOf(r io.ReaderAt, size int64, flac bool) ([]byte, error) {
 	}
 	var end int64
 	if h, err := at(0, 10); err == nil && string(h[:3]) == "ID3" {
-		end = 10 + (int64(h[6]&0x7f)<<21 | int64(h[7]&0x7f)<<14 | int64(h[8]&0x7f)<<7 | int64(h[9]&0x7f))
-		if h[5]&0x10 != 0 {
-			end += 10 // a footer
-		}
+		end = id3Size(h)
 	}
 	if flac {
 		mark, err := at(end, 4)

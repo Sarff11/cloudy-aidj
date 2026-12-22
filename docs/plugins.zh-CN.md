@@ -351,6 +351,7 @@ Cloudy 调用 `cloudy.<组>.<函数>`，同样传一个对象。下面是版本 
 - **音质 ID** 里 `lossless`、`hires` 和 `jymaster` 表示无损。
 - **播放地址不保存**：Cloudy 从不保存 `url` 或 `headers`，需要时会重新请求。
 - **音频格式**：`Stream` 可以是 MP3、FLAC、Ogg Vorbis 或 WAV，三个系统都能播；M4A、AAC 和 WMA 只有 Windows 能播。Cloudy 按文件开头的字节辨认格式；`type`（`mp3`、`flac`、`ogg`、`wav`、`m4a`、`aac`、`wma`）用来给缓存里的文件命名，不写就不进缓存。Ogg Vorbis 是 1.5.5-preview.4 之后才支持的，Opus 不能播。
+- **下载格式**：可以是 MP3、FLAC、Ogg Vorbis、WAV 或 M4A。文件按开头的字节认格式、定扩展名，不看 `type`；其他格式会拒绝，并说明是什么格式。歌名、歌手、封面和歌词会写进 MP3 和 FLAC。其余格式原样保存，歌词放在旁边同名的 `.lrc` 里，Cloudy 靠自己的下载记录认出它是哪首歌；记录丢了，它就只是一首本地歌曲。1.5.5-preview.4 及更早的版本只能下载 MP3 和 FLAC。
 
 ## 宿主服务
 

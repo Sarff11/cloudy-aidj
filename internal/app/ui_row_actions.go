@@ -69,20 +69,22 @@ func (a *app) rowActs(c *ui.Context, row ui.Element, tr *music.Track, pid music.
 	}
 	acts.Children(func() {
 		netEase := tr.Source == music.NetEase && !tr.IsEpisode()
+		if !netEase && !a.downloadable(tr) {
+			// Their room kept, the rows' columns stay in line.
+			ui.Box(c).Size(rowActsSize+12, rowActsSize+12)
+		} else if a.downloadedSong(tr) {
+			done := menu(iconButton(c.Key("downloaded"), iconRowDownloaded, rowActsSize, p.accent.Alpha(0.85), "已下载"))
+			done.Tooltip("已下载")
+		} else if b := menu(iconButton(c.Key("download"), iconRowDownload, rowActsSize, ink, "下载")).Tooltip("下载"); b.Clicked() {
+			a.startDownload(song)
+		}
 		if netEase {
-			if a.downloadedSong(tr) {
-				done := menu(iconButton(c.Key("downloaded"), iconRowDownloaded, rowActsSize, p.accent.Alpha(0.85), "已下载"))
-				done.Tooltip("已下载")
-			} else if b := menu(iconButton(c.Key("download"), iconRowDownload, rowActsSize, ink, "下载")).Tooltip("下载"); b.Clicked() {
-				a.startDownload(song)
-			}
 			add := menu(iconButton(c.Key("add"), iconRowAdd, rowActsSize, ink, "添加到歌单")).Tooltip("添加到歌单")
 			if add.Clicked() {
 				a.rowAddTo(add, song, pid)
 			}
 		} else {
-			// Their room kept, the rows' columns stay in line.
-			ui.Box(c).Size(2*(rowActsSize+12)+2, rowActsSize+12)
+			ui.Box(c).Size(rowActsSize+12, rowActsSize+12)
 		}
 		if commentable(tr) {
 			cm := menu(iconButton(c.Key("comments"), iconComment, rowActsSize-1, ink, "查看评论")).Tooltip("评论")

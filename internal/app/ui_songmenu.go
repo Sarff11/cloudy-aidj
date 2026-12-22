@@ -53,17 +53,7 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 		}
 		return a.withCoverAction(groups, t)
 	}
-	a.loadDownloads(false)
-	save := menuAction{label: "下载到本机", icon: iconDownload, do: func() { a.startDownload(song) }}
-	if t.LocalPath != "" && a.inDownloads(t.LocalPath) || t.LocalPath == "" && a.downloaded(t.Ref()) {
-		save = menuAction{label: "从本地删除", icon: iconTrash, danger: true, do: func() { a.confirmDeleteDownload(song) }}
-	} else if t.LocalPath != "" {
-		// A file of the listener's own music, which NetEase knows.
-		save = menuAction{label: "下载到本机", icon: iconDownload, do: func() {
-			song.LocalPath = ""
-			a.startDownload(song)
-		}}
-	}
+	save := a.saveAction(song)
 	if a.profile != nil && song.Source == accountSource() && accountExtensions().Together != nil {
 		next = append([]menuAction{a.togetherAction(*t)}, next...)
 	}
@@ -78,10 +68,7 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 	// 查看评论 beside the first (#245).
 	groups[0] = a.withComments(groups[0], *t)
 	if t.LocalPath != "" {
-		groups = append(groups, []menuAction{
-			{label: "在文件夹中显示", icon: iconFolder, do: func() { mygo.Shell.ShowItemInFolder(song.LocalPath) }},
-			{label: "复制文件路径", icon: iconCopy, do: func() { copyText(song.LocalPath) }},
-		})
+		groups = append(groups, fileActions(song))
 	}
 	files := []menuAction{save, {label: "下载歌词", icon: iconLyrics, do: func() { a.openLyricDownload(song) }}}
 	files = append(files, a.ownLyricsActions(song)...)
@@ -123,9 +110,37 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 	return groups
 }
 
+// saveAction downloads song, or deletes the file it was downloaded to.
+func (a *app) saveAction(song music.Track) menuAction {
+	a.loadDownloads(false)
+	if a.downloadedSong(&song) {
+		return menuAction{label: "从本地删除", icon: iconTrash, danger: true, do: func() { a.confirmDeleteDownload(song) }}
+	}
+	return menuAction{label: "下载到本机", icon: iconDownload, do: func() {
+		// It may be a file of the listener's own music, which NetEase knows.
+		song.LocalPath = ""
+		a.startDownload(song)
+	}}
+}
+
+// fileActions are what can be done with the file of song.
+func fileActions(song music.Track) []menuAction {
+	return []menuAction{
+		{label: "在文件夹中显示", icon: iconFolder, do: func() { mygo.Shell.ShowItemInFolder(song.LocalPath) }},
+		{label: "复制文件路径", icon: iconCopy, do: func() { copyText(song.LocalPath) }},
+	}
+}
+
+// downloadable reports whether tr's source lets it be downloaded, or it is
+// already.
+func (a *app) downloadable(tr *music.Track) bool {
+	return !tr.IsEpisode() && tr.Source != music.Local && (sourceExtensions(tr.Ref()).Download != nil || a.downloadedSong(tr))
+}
+
 // sourceSongActions are what can be done with a song of a source other
 // than NetEase's and the listener's files: playing it next, copying its
-// title or link, and opening its artists' and album's pages there.
+// title or link, downloading it where its source allows that, and opening
+// its artists' and album's pages there.
 func (a *app) sourceSongActions(song music.Track, next []menuAction) [][]menuAction {
 	var groups [][]menuAction
 	if len(next) > 0 {
@@ -139,6 +154,12 @@ func (a *app) sourceSongActions(song music.Track, next []menuAction) [][]menuAct
 		copies = append(copies, menuAction{label: "复制链接", icon: iconLink, do: func() { copyText(song.URL) }})
 	}
 	groups = append(groups, copies)
+	if song.LocalPath != "" {
+		groups = append(groups, fileActions(song))
+	}
+	if a.downloadable(&song) {
+		groups = append(groups, []menuAction{a.saveAction(song)})
+	}
 	var pages []menuAction
 	for _, ar := range song.Artists {
 		if ar.ID != "" {

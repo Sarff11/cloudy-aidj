@@ -490,6 +490,12 @@ with.
   their first bytes; `type` (`mp3`, `flac`, `ogg`, `wav`, `m4a`, `aac`, `wma`)
   names the file in the cache, and a song without it is not kept there. Ogg
   Vorbis came after 1.5.5-preview.4. Opus is not played.
+- **Downloads** may be MP3, FLAC, Ogg Vorbis, WAV or M4A. The file is named
+  for what its first bytes say it is, not for `type`; any other format is
+  refused, by its name. Title, artist, cover and lyrics are written into MP3
+  and FLAC. The others stay as they came, with the lyrics in a `.lrc` beside
+  them, and Cloudy knows them by its own list: lose that, and such a file is
+  a local song. Up to 1.5.5-preview.4 only MP3 and FLAC download.
 
 ## Host services
 
