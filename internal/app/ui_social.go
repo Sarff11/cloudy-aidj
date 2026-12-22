@@ -175,6 +175,10 @@ func headFitFor(w float32, tight bool) headFit {
 // A headFitting is a headFit on its way to what the page has room for.
 type headFitting struct{ pad, gap func() float32 }
 
+// bareGap is the margin before a button with no fill of its own at rest: its
+// padding reads as space, so it stands closer than the capsules do.
+func (fit headFitting) bareGap() float32 { return min(0, 4-fit.gap()) }
+
 // fitting is fit followed, as the buttons come to it.
 func (a *app) fitting(fit func() headFit) headFitting {
 	pad, gap := now(func() float32 { return fit().pad }), now(func() float32 { return fit().gap })
@@ -220,7 +224,7 @@ func (a *app) countPill(icon *ui.SVG, label func() string, n func() int, words f
 	if a.motion == motionFull {
 		k = easedOn(words, npDrawerMove).Get
 	}
-	b := pillBase(pal.solid, pal.text).Label(name).Style(s.Gap(0), s.PaddingX(func() float32 { return lerp(11, 18, k()) }))
+	b := softBase(pal.text).Label(name).Style(s.Gap(0), s.PaddingX(func() float32 { return lerp(11, 18, k()) }))
 	b.Tooltip(func() string {
 		if words() {
 			return ""
@@ -384,11 +388,16 @@ func (a *app) pageDrawer() {
 // socialPill is a button of a page's header with how many did what it does:
 // the label where none did, or NetEase has not said, or its icon alone
 // where bare. what is said of the number as the pointer rests on it, as
-// 人收藏.
-func (a *app) socialPill(icon func() *ui.SVG, label func() string, bare bool, n func() int, what func() string, fg func() s.Color, on func() bool, fit headFitting) ui.Element {
-	icon, label, n, what, fg = now(icon), now(label), now(n), now(what), now(fg)
+// 人收藏. It has a softPill's veil where soft, its icon in the accent while
+// on; else none until the pointer is on it or what it opens is out (on).
+func (a *app) socialPill(icon func() *ui.SVG, label func() string, bare bool, n func() int, what func() string, soft bool, on func() bool, fit headFitting) ui.Element {
+	icon, label, n, what, on = now(icon), now(label), now(n), now(what), now(on)
 	round := func() bool { return bare && n() == 0 }
-	b := pillBase(pal.solid, pal.text).Label(label).Tooltip(func() string {
+	base := bareBase
+	if soft {
+		base = softBase
+	}
+	b := base(pal.text).Label(label).Tooltip(func() string {
 		if n := n(); n > 0 {
 			return grouped(n) + " " + what()
 		}
@@ -398,11 +407,18 @@ func (a *app) socialPill(icon func() *ui.SVG, label func() string, bare bool, n 
 			return 0
 		}
 		return fit.pad()
-	}), s.When(now(on), s.Background(pal.solidDown)), s.TextColor(fg))
+	}))
+	if !soft {
+		b.Style(s.MarginLeft(fit.bareGap), s.When(on, s.Background(pal.press), s.Hover(s.Background(pal.press))))
+	}
 	// A round button, as wide as it is high.
 	b.Style(s.When(round, s.Width(36), s.Justify(s.Center), s.Shrink(0)))
 	return b.Children(func() {
-		ui.Icon(func() *ui.SVG { return icon() }).Style(square(15))
+		glyph := ui.Icon(func() *ui.SVG { return icon() }).Style(square(15))
+		if soft {
+			// The icon alone: words in the accent are lost on a backdrop near it.
+			glyph.Style(s.When(on, s.TextColor(pal.accent)))
+		}
 		ui.Show(func() bool { return !round() }, func() {
 			text := func() string {
 				if n := n(); n > 0 {
@@ -414,7 +430,7 @@ func (a *app) socialPill(icon func() *ui.SVG, label func() string, bare bool, n 
 				ui.Text(text).Style(s.FontSize(14), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true))
 				return
 			}
-			rollText(n, text, fg, 14)
+			rollText(n, text, just(pal.text), 14)
 		})
 	})
 }
@@ -430,13 +446,13 @@ func grouped(n int) string {
 
 // commentPill brings out the comments of the page, n of them.
 func (a *app) commentPill(n func() int, fit headFitting) {
-	a.socialPill(just(iconComment), just("评论"), false, func() int { return a.pageCommentCount(n()) }, just("条评论"), just(pal.text), a.ownCommentsOut, fit).OnClick(a.togglePageComments)
+	a.socialPill(just(iconComment), just("评论"), false, func() int { return a.pageCommentCount(n()) }, just("条评论"), false, a.ownCommentsOut, fit).OnClick(a.togglePageComments)
 }
 
 // sharePill offers the link of a page, of kind, named and at what of gives,
 // shared n times.
 func (a *app) sharePill(kind string, of func() (name, url string), n func() int, fit headFitting) {
-	b := a.socialPill(just(iconShare), just("分享"), true, n, just("次分享"), just(pal.text), just(false), fit)
+	b := a.socialPill(just(iconShare), just("分享"), true, n, just("次分享"), false, just(false), fit)
 	b.OnClick(func() {
 		name, url := of()
 		a.menuBelow(b, false, [][]menuAction{a.linkActions(kind, name, url)}, nil)
@@ -458,12 +474,7 @@ func (a *app) savePill(saved func() bool, n func() int, fit headFitting) ui.Elem
 			return iconHeartFill
 		}
 		return iconHeart
-	}, pick("已收藏", "收藏"), false, n, pick("人收藏，你已收藏", "人收藏"), func() s.Color {
-		if saved() {
-			return pal.accent
-		}
-		return pal.text
-	}, just(false), fit)
+	}, pick("已收藏", "收藏"), false, n, pick("人收藏，你已收藏", "人收藏"), true, saved, fit)
 }
 
 // linkActions are what there is to do with the link of a kind of page, as

@@ -482,12 +482,12 @@ func (a *app) playlistButtons(ref music.Ref, pl func() *music.Playlist) {
 		// The listener's own playlists have them too: they were
 		// left with renaming and deleting alone.
 		when(func() bool { return a.savable(ref, pl()) || pl().Fixed || a.editable(ref) != nil }, func() {
-			more := iconButton(iconMore, 18, pal.muted, now(func() string {
+			more := iconButton(iconMore, 18, pal.text, now(func() string {
 				if a.editable(ref) != nil {
 					return "更多"
 				}
 				return "歌单详情"
-			}))
+			})).Style(s.MarginLeft(fit.bareGap))
 			more.OnClick(func() { a.menuBelow(more, false, a.playlistDetailsMenu(ref, pl()), a.playlistDetailsHead(ref, pl())) })
 		})
 	})

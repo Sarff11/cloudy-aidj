@@ -40,14 +40,14 @@ func (a *app) recentHeader() {
 	})
 	ui.Row().Style(s.Gap(10), s.Margin(0, 0, 18, 0)).Children(func() {
 		pillButton(iconPlay, "播放全部", pal.accent, pal.onAccent).OnClick(func() { a.playList(a.recentSongs(), false) })
-		pillButton(iconShuffle, "随机播放", pal.solid, pal.text).OnClick(func() { a.playList(a.recentSongs(), true) })
+		softPill(iconShuffle, "随机播放", pal.text).OnClick(func() { a.playList(a.recentSongs(), true) })
 		when(func() bool { return len(r.played) > 0 }, func() {
-			clear := pillButton(iconTrash, now(func() string {
+			clear := softPill(iconTrash, now(func() string {
 				if r.sure {
 					return "再点一次清空"
 				}
 				return "清空记录"
-			}), pal.solid, pal.text).Style(s.When(now(func() bool { return r.sure }), s.TextColor(pal.accent)))
+			}), pal.text)
 			clear.OnClick(func() {
 				if r.sure {
 					a.clearHistory()

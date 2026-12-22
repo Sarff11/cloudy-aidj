@@ -81,7 +81,7 @@ func (a *app) localEmpty(title string, body func() string) {
 		pillButton(iconPlus, "添加文件夹", pal.accent, pal.onAccent).OnClick(a.pickLibraryFolder)
 		when(func() bool { return len(a.settings.LocalFolders) > 0 }, func() {
 			a.localFoldersButton(just(true))
-			pillButton(iconReload, "重新扫描", pal.solid, pal.text).OnClick(a.scanLibraryLater)
+			softPill(iconReload, "重新扫描", pal.text).OnClick(a.scanLibraryLater)
 		})
 	})
 }

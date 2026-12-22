@@ -54,7 +54,7 @@ func (a *app) listHeader(h listHead) {
 				ui.Text(now(hint)).Style(s.FontSize(12.5), s.TextColor(pal.muted), s.Margin(10, 0, 0, 0))
 			}, func() {
 				words := now(func() bool { return !playlistTight(a.pageWidth()) })
-				buttons, _ := a.headRow(func() bool { return !words() })
+				buttons, fit := a.headRow(func() bool { return !words() })
 				a.loadedIn(buttons, 2)
 				buttons.Children(func() {
 					when(func() bool { return len(h.tracks()) > 0 }, func() {
@@ -65,7 +65,7 @@ func (a *app) listHeader(h listHead) {
 						h.buttons(words)
 					}
 					if h.more != nil {
-						more := iconButton(iconMore, 18, pal.muted, "更多")
+						more := iconButton(iconMore, 18, pal.text, "更多").Style(s.MarginLeft(fit.bareGap))
 						more.OnClick(func() { a.menuBelow(more, false, h.more(), nil) })
 					}
 				})

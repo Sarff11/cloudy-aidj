@@ -627,8 +627,8 @@ func (a *app) dailyPage() {
 					a.loadedIn(buttons, 2)
 					buttons.Children(func() {
 						pillButton(iconPlay, "播放全部", pal.accent, pal.onAccent).OnClick(func() { a.playList(a.daily, false) })
-						pillButton(iconShuffle, "随机播放", pal.solid, pal.text).OnClick(func() { a.playList(a.daily, true) })
-						pillButton(iconHistory, "历史日推", pal.solid, pal.text).OnClick(func() { a.open(route{page: pageHistoryDaily}) })
+						softPill(iconShuffle, "随机播放", pal.text).OnClick(func() { a.playList(a.daily, true) })
+						softPill(iconHistory, "历史日推", pal.text).OnClick(func() { a.open(route{page: pageHistoryDaily}) })
 						a.batchEntry()
 					})
 				})

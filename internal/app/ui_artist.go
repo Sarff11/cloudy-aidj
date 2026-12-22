@@ -516,13 +516,13 @@ func (a *app) artistHeader(d *artistData) {
 			a.introLine(ar.Name+" 的介绍", func() string { return ar.Brief }, ref)
 			ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0)).Children(func() {
 				pillButton(iconPlay, "播放", pal.accent, pal.onAccent).OnClick(func() { a.playList(songs(), false) })
-				pillButton(iconShuffle, "随机播放", pal.solid, pal.text).OnClick(func() { a.playList(songs(), true) })
+				softPill(iconShuffle, "随机播放", pal.text).OnClick(func() { a.playList(songs(), true) })
 				by(func() bool { return ar.Following }, func(following bool) {
 					icon, label := iconPlus, "关注"
 					if following {
 						icon, label = iconCheck, "已关注"
 					}
-					pillButton(icon, label, pal.solid, pal.text).OnClick(func() { a.toggleFollow(ref) })
+					softPill(icon, label, pal.text).OnClick(func() { a.toggleFollow(ref) })
 				})
 			})
 		})

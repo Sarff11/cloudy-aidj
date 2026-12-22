@@ -398,7 +398,7 @@ func (a *app) podcastHeader(ref music.Ref, d *podcastData) {
 					if subscribed {
 						icon, label = iconCheck, "已订阅"
 					}
-					pillButton(icon, label, pal.solid, pal.text).OnClick(func() { a.toggleSubscribe(ref, d) })
+					softPill(icon, label, pal.text).OnClick(func() { a.toggleSubscribe(ref, d) })
 				})
 				a.commentPill(func() int { return show().Comments }, fit)
 				a.sharePill("播客", func() (string, string) { return show().Name, show().URL }, func() int { return show().Shares }, fit)

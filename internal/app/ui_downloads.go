@@ -139,7 +139,7 @@ func (a *app) downloadProgress() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Icon(iconDownload).Style(square(13), s.TextColor(pal.accent))
 				ui.Text(now(func() string { tr, _ := q.current(); return "正在下载 · " + tr.Name })).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-				pillButton(nil, "取消", pal.solid, pal.text).OnClick(a.cancelDownload)
+				softPill(nil, "取消", pal.text).OnClick(a.cancelDownload)
 			})
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Box().Style(s.Grow(1), s.MinWidth(40), s.Height(5), s.Radius(3), s.Background(pal.press)).Children(func() {
@@ -163,10 +163,10 @@ func (a *app) downloadProgress() {
 // how to start one.
 func (a *app) downloadsEmpty() {
 	a.emptyPage(iconDownload, "还没有下载歌曲", just("在任意歌曲的右键菜单里选择「下载到本机」，也可以点歌曲旁的「更多」。下载会按设置里的音质保存到本机。"), func() {
-		pillButton(iconFolder, "打开文件夹", pal.solid, pal.text).OnClick(a.openDownloadFolder)
-		pillButton(iconFolder, "更换文件夹", pal.solid, pal.text).OnClick(a.pickDownloadFolder)
-		pillButton(iconReload, "重新扫描", pal.solid, pal.text).OnClick(func() { a.loadDownloads(true) })
-		pillButton(iconHome, "去为你推荐", pal.solid, pal.text).OnClick(func() { a.open(route{page: pageHome}) })
+		softPill(iconFolder, "打开文件夹", pal.text).OnClick(a.openDownloadFolder)
+		softPill(iconFolder, "更换文件夹", pal.text).OnClick(a.pickDownloadFolder)
+		softPill(iconReload, "重新扫描", pal.text).OnClick(func() { a.loadDownloads(true) })
+		softPill(iconHome, "去为你推荐", pal.text).OnClick(func() { a.open(route{page: pageHome}) })
 	})
 }
 

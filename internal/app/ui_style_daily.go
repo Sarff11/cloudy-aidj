@@ -409,14 +409,14 @@ func (a *app) stylePage() {
 					a.loadedIn(buttons, 2)
 					buttons.Children(func() {
 						pillButton(iconPlay, "播放全部", pal.accent, pal.onAccent).OnClick(func() { a.playList(songs(), false) })
-						pillButton(iconShuffle, "随机播放", pal.solid, pal.text).OnClick(func() { a.playList(songs(), true) })
+						softPill(iconShuffle, "随机播放", pal.text).OnClick(func() { a.playList(songs(), true) })
 						label := now(func() string {
 							if label := styleNames(a.style.songs.Picked); label != "" {
 								return label
 							}
 							return "选择风格"
 						})
-						pillButton(iconWand, label, pal.solid, pal.text).Label(now(func() string { return "选择风格：" + label() })).OnClick(a.openStylePicker)
+						softPill(iconWand, label, pal.text).Label(now(func() string { return "选择风格：" + label() })).OnClick(a.openStylePicker)
 						a.batchEntry()
 					})
 				})

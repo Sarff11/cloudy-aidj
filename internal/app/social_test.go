@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -280,7 +281,7 @@ func TestShareIsAnIcon(t *testing.T) {
 	n := 0
 	tt := ui.NewTester(func() {
 		a.liveHere()
-		ui.Row().Children(func() {
+		ui.Row().Style(s.Padding(0, 0, 0, 20)).Children(func() {
 			a.sharePill("歌单", func() (string, string) { return "喜欢的音乐", "https://music.163.com/playlist?id=1" }, func() int { return n }, headFitting{just(float32(18)), just(float32(10))})
 		})
 	}, 600, 200)

@@ -212,7 +212,7 @@ func (a *app) historyPage() {
 				ui.Text(now(func() string { return fmt.Sprintf("%s · %s · %d 首", h.date, dayWord(h.date), len(h.songs)) })).Style(s.FontSize(13), s.TextColor(pal.muted))
 				ui.Row().Style(s.Gap(10), s.Margin(8, 0, 0, 0)).Children(func() {
 					pillButton(iconPlay, "播放全部", pal.accent, pal.onAccent).OnClick(func() { a.playHistory(h.songs, false) })
-					pillButton(iconShuffle, "随机播放", pal.solid, pal.text).OnClick(func() { a.playHistory(h.songs, true) })
+					softPill(iconShuffle, "随机播放", pal.text).OnClick(func() { a.playHistory(h.songs, true) })
 					a.batchEntry()
 				})
 				if h.scroll == nil {
@@ -221,11 +221,12 @@ func (a *app) historyPage() {
 				ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(44), s.Gap(8)).TrackScroll(h.scroll).Children(func() {
 					each(func() []string { return h.days }, func(_ int, day *string) {
 						by(func() bool { return *day == h.date }, func(on bool) {
-							bg, fg := pal.solid, pal.text
+							pick := func() { a.pickHistoryDay(*day) }
 							if on {
-								bg, fg = pal.accent, pal.onAccent
+								pillButton(nil, dayWord(*day), pal.accent, pal.onAccent).OnClick(pick)
+							} else {
+								softPill(nil, dayWord(*day), pal.text).OnClick(pick)
 							}
-							pillButton(nil, dayWord(*day), bg, fg).OnClick(func() { a.pickHistoryDay(*day) })
 						})
 					})
 				})

@@ -294,7 +294,7 @@ func (a *app) songsBatchActive() bool {
 
 func (a *app) batchEntry() {
 	when(func() bool { return !a.songsBatchActive() }, func() {
-		pillButton(iconCheck, "批量操作", pal.solid, pal.text).OnClick(a.startSongsBatch)
+		softPill(iconCheck, "批量操作", pal.text).OnClick(a.startSongsBatch)
 	})
 }
 

@@ -65,10 +65,9 @@ type palette struct {
 	// grey, lifted in the dark and dipped in the light, in the color the
 	// listener chose (themeAccent).
 	pane s.Color
-	// solid and solidDown are hover and press over the page, opaque: a
-	// button's fill and one held, over a cover's light. solidLit is solid
-	// under the pointer.
-	solid, solidDown, solidLit s.Color
+	// solid is hover over the page, opaque: a button's fill on a bar that
+	// floats. solidLit is solid under the pointer.
+	solid, solidLit s.Color
 }
 
 func paletteFor(t *ui.Theme) palette {
@@ -123,9 +122,8 @@ var pal = palette{
 	cardShade: s.LightDark(paletteFor(&ui.Theme{}).cardShade, paletteFor(&ui.Theme{Dark: true}).cardShade),
 	pane:      s.Palette.Surface,
 	// Colors of the theme the app has no other use for.
-	solid:     s.Palette.Warning,
-	solidLit:  s.Palette.Success,
-	solidDown: s.Palette.BorderStrong,
+	solid:    s.Palette.Warning,
+	solidLit: s.Palette.Success,
 }
 
 // themed is t in the colors of p, for pal to name.
@@ -134,7 +132,7 @@ func (p palette) themed(t *ui.Theme) *ui.Theme {
 	n.Background, n.Text, n.TextMuted, n.Border = p.bg, p.text, p.muted, p.hairline
 	n.Surface, n.SurfaceHover, n.SurfacePressed = p.pane, p.hover, p.press
 	n.Accent, n.AccentText = p.accent, p.onAccent
-	n.Warning, n.BorderStrong = p.hover.Over(p.bg), p.press.Over(p.bg)
+	n.Warning = p.hover.Over(p.bg)
 	n.Success = n.Warning.Mix(white, 0.12)
 	n.AccentHover, n.AccentPressed = p.accent.Mix(white, 0.12), p.accent
 	// A player mostly plays behind other windows: its accent stays there.
@@ -148,7 +146,7 @@ func lighter(fill s.Color) s.Color {
 	switch fill {
 	case pal.accent:
 		return s.Palette.AccentHover
-	case pal.solid, pal.solidDown:
+	case pal.solid:
 		return pal.solidLit
 	case pal.hover:
 		return themeLit(func(p palette) s.Color { return p.hover })
@@ -197,7 +195,19 @@ func roundButton[C s.ColorValue, L ui.StringValue](size float32, color C, label 
 
 // pillButton is a rounded button with an icon and a label.
 func pillButton[L ui.StringValue](icon *ui.SVG, label L, bg, fg s.Color) ui.Element {
-	return pillBase(bg, fg).Children(func() {
+	return pillWords(pillBase(bg, fg), icon, label)
+}
+
+// softPill is a pillButton for what a page offers beside its main button:
+// a veil the page's backdrop shows through, as the list's search and sort
+// are, not a solid grey, which sat on a colored backdrop like a patch.
+func softPill[L ui.StringValue](icon *ui.SVG, label L, fg s.Color) ui.Element {
+	return pillWords(softBase(fg), icon, label)
+}
+
+// pillWords puts icon and label on b, a pill.
+func pillWords[L ui.StringValue](b ui.Element, icon *ui.SVG, label L) ui.Element {
+	return b.Children(func() {
 		if icon != nil {
 			ui.Icon(icon).Style(square(14))
 		}
@@ -207,14 +217,31 @@ func pillButton[L ui.StringValue](icon *ui.SVG, label L, bg, fg s.Color) ui.Elem
 
 // pillIcon is a pillButton with no words, round, label its tooltip.
 func pillIcon(icon *ui.SVG, label string, bg, fg s.Color) ui.Element {
-	return pillBase(bg, fg).Style(s.Padding(0), s.Width(36), s.Justify(s.Center), s.Shrink(0)).Label(label).Tooltip(label).
+	return roundPill(pillBase(bg, fg), icon, label)
+}
+
+// roundPill makes b, a pill, a round one with icon alone.
+func roundPill(b ui.Element, icon *ui.SVG, label string) ui.Element {
+	return b.Style(s.Padding(0), s.Width(36), s.Justify(s.Center), s.Shrink(0)).Label(label).Tooltip(label).
 		Children(func() { ui.Icon(icon).Style(square(14)) })
 }
 
 // pillBase is the capsule of a pillButton, with nothing on it yet.
 func pillBase(bg, fg s.Color) ui.Element {
+	return pillFilled(bg, lighter(bg), fg)
+}
+
+// softBase is the capsule of a softPill.
+func softBase(fg s.Color) ui.Element { return pillFilled(pal.hover, pal.press, fg) }
+
+// bareBase is a capsule that shows under the pointer alone: for what matters
+// least in a header.
+func bareBase(fg s.Color) ui.Element { return pillFilled(s.RGBA(128, 128, 128, 0), pal.hover, fg) }
+
+// pillFilled is a pill filled with bg, and with over under the pointer.
+func pillFilled(bg, over, fg s.Color) ui.Element {
 	return ui.ButtonBase().Style(s.Height(36), s.PaddingX(18), s.Gap(8), s.Radius(999), s.Align(s.Center), s.TextColor(fg),
-		s.Background(bg), s.Hover(s.Background(lighter(bg))), s.Pressed(s.Scale(0.96)), turnCard)
+		s.Background(bg), s.Hover(s.Background(over)), s.Pressed(s.Scale(0.96)), turnCard)
 }
 
 // A coverOf is what a cover shows.

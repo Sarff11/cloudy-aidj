@@ -119,9 +119,9 @@ func (a *app) albumHead(g albumGroup, tracks func() []music.Track) {
 				ui.Text(fmt.Sprintf("%s · %d 首 · %s", g.artist, g.n, albumLength(g.length))).Style(s.FontSize(13), s.TextColor(pal.muted), s.SingleLine(true))
 				ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0)).Children(func() {
 					pillButton(iconPlay, "播放", pal.accent, pal.onAccent).OnClick(func() { a.playList(tracks(), false) })
-					pillButton(iconShuffle, "随机播放", pal.solid, pal.text).OnClick(func() { a.playList(tracks(), true) })
+					softPill(iconShuffle, "随机播放", pal.text).OnClick(func() { a.playList(tracks(), true) })
 					if !g.album.IsZero() {
-						pillButton(iconAlbum, albumPageLabel(g.album), pal.solid, pal.text).OnClick(func() { a.open(route{page: pageAlbum, ref: g.album}) })
+						softPill(iconAlbum, albumPageLabel(g.album), pal.text).OnClick(func() { a.open(route{page: pageAlbum, ref: g.album}) })
 					}
 				})
 			})

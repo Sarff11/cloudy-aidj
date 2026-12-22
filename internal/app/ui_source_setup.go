@@ -153,7 +153,7 @@ func (a *app) addSourcePage() {
 			}).Style(s.Shrink(0), s.When(now(busy), s.Opacity(0.6)))
 		})
 		ui.Row().Style(s.Margin(14, 0, 0, 0)).Children(func() {
-			pillButton(iconPuzzle, "添加其他插件…", pal.solid, pal.text).OnClick(func() {
+			softPill(iconPuzzle, "添加其他插件…", pal.text).OnClick(func() {
 				a.pluginUI.adding, a.pluginUI.asked = true, false
 			})
 		})
