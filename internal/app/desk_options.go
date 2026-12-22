@@ -3,8 +3,6 @@ package app
 import (
 	"fmt"
 	"time"
-
-	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The desktop lyrics' options of #233, #255 and #173: kept on the desktop,
@@ -23,15 +21,16 @@ func (a *app) deskOpacity() float32 {
 	return 1
 }
 
-// deskAlign is where lying lines line up.
-func (a *app) deskAlign() ui.Align {
+// deskAlign is where lying lines line up: how much of each is to the left of
+// where they do, 0 for by the left.
+func (a *app) deskAlign() float32 {
 	switch a.settings.DeskAlign {
 	case "left":
-		return ui.Start
+		return 0
 	case "right":
-		return ui.End
+		return 1
 	}
-	return ui.Center
+	return 0.5
 }
 
 // deskAligns are DeskAlign's choices, as the panel offers them.
@@ -56,7 +55,7 @@ type deskSwap struct {
 	at       time.Time
 	old      deskMain // the line before, going, and what showed under it
 	oldNext  string
-	oldOff   float32  // how far it had slid, too long for the room (deskScrollStill)
+	oldOff   float32  // how far it had slid, too long for the room
 	lastMain deskMain // the line showing, and under it, for the next swap
 	lastNext string
 }
@@ -73,11 +72,10 @@ const (
 
 // deskSwapping notes the line m, with next under it, showing at now, and
 // returns how far in the new line is and how far out the old one, 1 for
-// none changing. The line changes at once with motion off, the switch off,
+// none changing, and whether they still go. The line changes at once with motion off, the switch off,
 // or while it flies out of its button or back.
-func (a *app) deskSwapping(c *ui.Context, m deskMain, next string, flying bool) (in, out float32) {
+func (a *app) deskSwapping(now time.Time, m deskMain, next string, flying bool) (in, out float32, going bool) {
 	s := &a.desk.swap
-	now := c.Now()
 	key := fmt.Sprintf("%d\x00%s", m.at, m.text)
 	if key != s.key {
 		if s.key != "" && !a.settings.DeskStill && a.motion != motionOff && !flying && s.lastMain.text != "" {
@@ -93,7 +91,7 @@ func (a *app) deskSwapping(c *ui.Context, m deskMain, next string, flying bool) 
 	}
 	s.lastMain, s.lastNext = m, next
 	if s.at.IsZero() {
-		return 1, 1
+		return 1, 1, false
 	}
 	dur, outDur := deskSwapIn, deskSwapOut
 	if a.motion != motionFull {
@@ -102,10 +100,9 @@ func (a *app) deskSwapping(c *ui.Context, m deskMain, next string, flying bool) 
 	gone := now.Sub(s.at)
 	if gone >= max(dur, outDur) {
 		s.at = time.Time{}
-		return 1, 1
+		return 1, 1, false
 	}
-	c.AnimationFrame()
-	return clamp01(float32(gone) / float32(dur)), clamp01(float32(gone) / float32(outDur))
+	return clamp01(float32(gone) / float32(dur)), clamp01(float32(gone) / float32(outDur)), true
 }
 
 // deskSwapPose is where the new line is, in, and the old one, out: faded
@@ -118,72 +115,4 @@ func (a *app) deskSwapPose(in, out float32) (inAlpha, inY, outAlpha, outY float3
 		outY = -deskSwapRise * easeOutCubic(out)
 	}
 	return
-}
-
-// deskSwapOld is the line before, going: over where the new one comes, at
-// alpha, risen y, lit whole as it was by its end.
-func (a *app) deskSwapOld(c *ui.Context, look deskLook, scale float32, align ui.Align, pill bool, alpha, y float32) {
-	s := &a.desk.swap
-	m := s.old
-	sung := m.end + time.Minute
-	// As wide as it was, not the new line: it reaches past it, toward the
-	// side the lines grow to.
-	was := ui.Column(c.Key("was")).Absolute().Top(0).Gap(3).AlignItems(align).
-		Opacity(alpha).Translate(0, y).PassThrough()
-	switch align {
-	case ui.Start:
-		was.Left(0).Right(-deskW)
-	case ui.End:
-		was.Left(-deskW).Right(0)
-	default:
-		was.Left(-deskW).Right(-deskW)
-	}
-	if pill {
-		was.Padding(10, 28)
-	}
-	was.Children(func() {
-		if m.reading != "" {
-			a.deskLine(c, "reading", m.reading, nil, sung, a.deskNextSize(m.reading, deskReadingSize*scale), look, false, false)
-		}
-		if m.scroll {
-			a.deskScrollStill(c, m, s.oldOff, look)
-		} else {
-			a.deskLine(c, "main", m.text, m.words, sung, m.size, look, true, false)
-		}
-		if s.oldNext != "" {
-			a.deskLine(c, "next", s.oldNext, nil, sung, a.deskNextSize(s.oldNext, 19*scale), look, false, false)
-		}
-	})
-}
-
-// deskPill is the capsule behind lying lyrics, fill, as wide and tall as
-// they are, going from the line before's size to the new one's as the line
-// changes, rather than jumping (#173): anchored to the side the lines line
-// up by, grown downward.
-func (a *app) deskPill(body ui.Element, fill ui.Color, align ui.Align) {
-	const radius = 26
-	b := body.LayoutBounds()
-	if b.W <= 0 {
-		body.Radius(radius).Background(fill)
-		return
-	}
-	var anim ui.Animation
-	switch {
-	case a.motion == motionFull && !a.settings.DeskStill:
-		anim = ui.Animation{Spring: ui.SpringOptions{Duration: deskSwapIn}}
-	case a.motion == motionLite && !a.settings.DeskStill:
-		anim = ui.Animation{Duration: deskSwapLiteIn}
-	}
-	w := body.AnimateTo("pill-w", b.W, anim)
-	h := body.AnimateTo("pill-h", b.H, anim)
-	body.Draw(func(p *ui.Painter, r ui.Rect) {
-		x := r.X + (r.W-w)/2
-		switch align {
-		case ui.Start:
-			x = r.X
-		case ui.End:
-			x = r.X + r.W - w
-		}
-		p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: h}, fill, min(radius, h/2))
-	})
 }

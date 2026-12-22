@@ -4,10 +4,11 @@ import (
 	"math"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	nui "github.com/egoist/mygo/ui"
 )
 
 // The characters of the desktop lyrics flying one by one, each drawn on its
@@ -17,13 +18,6 @@ import (
 
 // deskTurnFly is how long a character takes from lying to standing.
 const deskTurnFly = 620 * time.Millisecond
-
-// deskStood is a piece of the standing line sung, where it was laid out.
-type deskStood struct {
-	piece deskPiece
-	size  float32
-	at    ui.Rect // in the window
-}
 
 // A deskSprite is a character of the line sung, on its own: what it is,
 // where its middle is on the screen, how large, turned how far, and in
@@ -89,42 +83,36 @@ func deskShowing(sprites []deskSprite, shows func(deskSprite) float32) []deskSpr
 }
 
 // deskLyingSprites returns the characters of m lying at line in the window
-// at win, as deskLine lays them out, or as deskScrollLine does, slid by off.
+// at win, as deskLie lays them out, slid by off.
 func (a *app) deskLyingSprites(m deskMain, line ui.Rect, win mygo.Rectangle, off float32) []deskSprite {
 	look := a.deskLookOf(a.settings.DeskStyle)
 	pos := a.lyricPos()
 	_, colors := a.deskChars(m, look, pos)
-	ink := ui.ShapeText(m.shaped(), ui.Font{Family: a.deskFamily(), Size: m.size, Weight: 800}, 0)
-	units := utf16.Encode([]rune(m.shaped()))
+	ink := a.deskShape(m)
+	runes := []rune(m.shaped())
 	var out []deskSprite
-	r := 0 // the rune at units[at]
-	for at := 0; at < len(units); {
+	for at := 0; at < len(runes); {
 		next := ink.NextBoundary(at)
 		if next <= at {
 			break
 		}
-		text := string(utf16.Decode(units[at:next]))
-		c0, c1 := ink.Caret(at), ink.Caret(next)
-		x1 := c1.X
-		if c1.Y != c0.Y || x1 <= c0.X {
-			x1 = c0.X + m.size*0.6 // the last of a line wrapped
+		text := string(runes[at:next])
+		x0, y0, h := ink.Caret(at)
+		x1, _, _ := ink.Caret(next)
+		if x1 <= x0 {
+			x1 = x0 + m.size*0.6
 		}
-		if strings.TrimSpace(text) != "" && (off > 0 || c0.X < deskRoom) {
-			color := ui.Color{}
-			if r < len(colors) {
-				color = colors[r]
-			}
-			out = append(out, deskSprite{text: text, at: r, size: m.size, color: color,
-				x: float32(win.X) + line.X - off + (c0.X+x1)/2, y: float32(win.Y) + line.Y + c0.Y + c0.H/2})
+		if strings.TrimSpace(text) != "" && (off > 0 || x0 < deskRoom) {
+			out = append(out, deskSprite{text: text, at: at, size: m.size, color: colors[at],
+				x: float32(win.X) + line.X - off + (x0+x1)/2, y: float32(win.Y) + line.Y + y0 + h/2})
 		}
-		r += len([]rune(text))
 		at = next
 	}
 	return out
 }
 
 // deskStandingSprites returns the characters of m standing in the window at
-// win, as deskColumn laid them out last (deskStood).
+// win, as they were laid out last (deskStood).
 func (a *app) deskStandingSprites(m deskMain, win mygo.Rectangle) []deskSprite {
 	look := a.deskLookOf(a.settings.DeskStyle)
 	_, colors := a.deskChars(m, look, a.lyricPos())
@@ -136,11 +124,6 @@ func (a *app) deskStandingSprites(m deskMain, win mygo.Rectangle) []deskSprite {
 	}
 	var out []deskSprite
 	for _, st := range a.deskStood {
-		if st.at.W <= 0 || st.at.H <= 0 {
-			// Not laid out yet, as it first shows: it went to the
-			// window's corner for a frame, all of them in a heap there.
-			continue
-		}
 		cx := float32(win.X) + st.at.X + st.at.W/2
 		cy := float32(win.Y) + st.at.Y + st.at.H/2
 		p := st.piece
@@ -150,25 +133,23 @@ func (a *app) deskStandingSprites(m deskMain, win mygo.Rectangle) []deskSprite {
 		}
 		// A run lying on its side: each character of it down the column,
 		// turned a quarter right, as the run is turned about its middle.
-		ink := ui.ShapeText(p.text, ui.Font{Family: a.deskFamily(), Size: st.size, Weight: 800}, 0)
-		w, _ := ink.Size()
-		units := utf16.Encode([]rune(p.text))
-		r := 0
-		for at := 0; at < len(units); {
+		ink := nui.ShapeText(p.text, a.deskFont(st.size, 800), 0)
+		runes := []rune(p.text)
+		for at := 0; at < len(runes); {
 			next := ink.NextBoundary(at)
 			if next <= at {
 				break
 			}
-			text := string(utf16.Decode(units[at:next]))
-			x0, x1 := ink.Caret(at).X, ink.Caret(next).X
+			text := string(runes[at:next])
+			x0, _, _ := ink.Caret(at)
+			x1, _, _ := ink.Caret(next)
 			if x1 <= x0 {
 				x1 = x0 + st.size*0.5
 			}
 			if strings.TrimSpace(text) != "" {
-				out = append(out, deskSprite{text: text, at: p.at + r, x: cx, y: cy - w/2 + (x0+x1)/2,
-					size: st.size, turn: 90, color: colorAt(p.at + r), lh: deskStep})
+				out = append(out, deskSprite{text: text, at: p.at + at, x: cx, y: cy - ink.Width/2 + (x0+x1)/2,
+					size: st.size, turn: 90, color: colorAt(p.at + at), lh: deskStep})
 			}
-			r += len([]rune(text))
 			at = next
 		}
 	}
@@ -177,47 +158,40 @@ func (a *app) deskStandingSprites(m deskMain, win mygo.Rectangle) []deskSprite {
 
 // paintDeskSprite paints sp with its middle at (x, y), scaled and turned so,
 // in color, edged as its style has it.
-func (a *app) paintDeskSprite(p *ui.Painter, sp deskSprite, x, y, scale, turn float32, color ui.Color, look deskLook) {
+func (a *app) paintDeskSprite(p nPainter, sp deskSprite, x, y, scale, turn float32, color ui.Color, look deskLook) {
 	if color.A == 0 {
 		return
 	}
-	ink := ui.ShapeText(sp.text, ui.Font{Family: a.deskFamily(), Size: sp.size, Weight: 800, LineHeight: sp.lh}, 0)
-	w, h := ink.Size()
-	lx, ly := x-w/2, y-h/2
+	font := a.deskFont(sp.size, 800)
+	if sp.lh > 0 {
+		font = s.Of(font, s.LineHeight(sp.lh))
+	}
+	ink := nui.ShapeText(sp.text, font, 0)
+	lx, ly, faint := x-ink.Width/2, y-ink.Height/2, float32(color.A)/255
 	p.Transform(ui.Scaling(scale, scale).Then(ui.Rotation(turn)), x, y, func() {
-		if look.edge.A > 0 {
-			width := max(1.1, sp.size*0.055)
-			edge := look.edge.Alpha(float32(color.A) / 255 * float32(look.edge.A) / 255)
-			for i := range 8 {
-				t := float64(i) * math.Pi / 4
-				p.TextLayout(ink, lx+width*float32(math.Cos(t)), ly+width*float32(math.Sin(t)), edge)
-			}
-		}
-		p.TextLayout(ink, lx, ly, color)
+		paintDeskEdge(look, sp.size, func(dx, dy float32, c ui.Color) {
+			p.Text(ink, lx+dx, ly+dy, nc(c.Alpha(faint)))
+		})
+		p.Text(ink, lx, ly, nc(color))
 	})
 }
 
 // deskFlySprites returns where the characters of a flight of sprites go
 // from and to, on the screen: from the button or to it if either is none.
-// ok is false while the lyrics' window, just made, has yet to lay them out.
-func (a *app) deskFlySprites(f *deskFlight) (from, to []deskSprite, ok bool) {
+func (a *app) deskFlySprites(f *deskFlight) (from, to []deskSprite) {
 	switch {
-	case f.turning && f.turnPending:
-		return f.src, nil, false
+	case f.turnPending:
+		return f.src, nil
 	case f.turning:
-		to = f.landing(a.deskNowSprites())
-		return f.src, to, len(to) > 0
+		return f.src, f.landing(a.deskNowSprites())
 	case f.opening:
-		to = f.landing(a.deskNowSprites())
-		return nil, to, len(to) > 0
+		return nil, f.landing(a.deskNowSprites())
 	}
-	return f.src, nil, true
+	return f.src, nil
 }
 
-// landing returns where the characters land, to, as the lyrics' window has
-// them now, or as it had them last if it has none this frame: once on their
-// way, a frame the window has yet to lay them out in again sent them back to
-// the start of it.
+// landing returns where the characters land, to, as the lyrics are laid out
+// now, or as they were last if there are none: a line of nothing came.
 func (f *deskFlight) landing(to []deskSprite) []deskSprite {
 	if len(to) == 0 {
 		return f.lastTo
@@ -241,12 +215,12 @@ func deskSpriteTiming(f *deskFlight, n int) (lag, fly, total time.Duration) {
 
 // paintDeskSprites paints the characters of a flight of sprites gone into
 // their way.
-func (a *app) paintDeskSprites(p *ui.Painter, f *deskFlight, gone time.Duration) {
+func (a *app) paintDeskSprites(p nPainter, f *deskFlight, gone time.Duration) {
 	look := a.deskLookOf(a.settings.DeskStyle)
-	from, to, ok := a.deskFlySprites(f)
+	from, to := a.deskFlySprites(f)
 	ox, oy := f.origin.X, f.origin.Y
-	if !ok {
-		// Waiting for where they go: still where they were.
+	if f.turnPending {
+		// The window is yet to be made again: still where they were.
 		for _, s := range from {
 			a.paintDeskSprite(p, s, s.x-ox, s.y-oy, 1, s.turn, s.color, look)
 		}
@@ -329,7 +303,7 @@ func (a *app) paintDeskSprites(p *ui.Painter, f *deskFlight, gone time.Duration)
 
 // paintDeskSpriteOut paints s k of its way out of the button at (bx, by)
 // to its place, as paintDeskGlyphs has a character of a lying line go.
-func (a *app) paintDeskSpriteOut(p *ui.Painter, s deskSprite, k, wobble, bx, by, ox, oy float32, look deskLook) {
+func (a *app) paintDeskSpriteOut(p nPainter, s deskSprite, k, wobble, bx, by, ox, oy float32, look deskLook) {
 	cx, cy := s.x-ox, s.y-oy
 	if k >= 1 {
 		a.paintDeskSprite(p, s, cx, cy, 1, s.turn, s.color, look)
@@ -358,7 +332,7 @@ func (a *app) startDeskTurn(src []deskSprite, old, nb mygo.Rectangle, v bool) bo
 	*f = deskFlight{opening: true, sprites: true, turning: true, src: src,
 		origin:      ui.Point{X: float32(left), Y: float32(top)},
 		turnPending: true, turnTo: v, turnAt: nb}
-	f.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: right - left, Height: bottom - top, Content: ui.View(a.deskFlyView)})
+	f.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: right - left, Height: bottom - top, Content: nui.View(a.deskFlyView)})
 	showAtOnce(f.win.NativeHandle())
 	f.win.SetPosition(left, top)
 	f.win.SetAlwaysOnTop(true)
@@ -385,7 +359,7 @@ func (a *app) startDeskStandFly(opening bool, desk mygo.Rectangle, btn ui.Rect, 
 		origin: ui.Point{X: float32(left), Y: float32(top)},
 		from:   ui.Rect{X: btn.X - float32(left), Y: btn.Y - float32(top), W: btn.W, H: btn.H},
 		desk:   ui.Point{X: float32(desk.X - left), Y: float32(desk.Y - top)}}
-	f.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: right - left, Height: bottom - top, Content: ui.View(a.deskFlyView)})
+	f.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: right - left, Height: bottom - top, Content: nui.View(a.deskFlyView)})
 	showAtOnce(f.win.NativeHandle())
 	f.win.SetPosition(left, top)
 	f.win.SetAlwaysOnTop(true)

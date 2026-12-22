@@ -243,9 +243,7 @@ func (a *app) closeDeskMore() {
 		a.changed()
 	}
 	a.dropFloat(&a.desk.moreWin)
-	if a.deskWin != nil {
-		a.deskWin.Invalidate()
-	}
+	a.desk.live.changed()
 }
 
 // deskMoreSet saves a change from the panel and shows it on the lyrics: the
@@ -260,9 +258,7 @@ func (a *app) deskMoreSet(fit bool) {
 
 // deskMoreShow shows a change on the lyrics and in the panel, unsaved.
 func (a *app) deskMoreShow() {
-	if a.deskWin != nil {
-		a.deskWin.Invalidate()
-	}
+	a.desk.live.changed()
 	a.desk.more.live.changed()
 }
 

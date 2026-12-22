@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
 	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
@@ -24,7 +23,8 @@ func TestDeskLinesAlign(t *testing.T) {
 	for _, c := range []struct{ align, want string }{{"left", "left"}, {"", "middle"}, {"right", "right"}} {
 		a := deskTestApp("夜空中最亮的星")
 		a.settings.DeskLyrics, a.settings.DeskAlign, a.settings.DeskStill = true, c.align, true
-		tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
+		tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+		defer tt.Close()
 		tt.Frame()
 		tt.Frame()
 		r := a.deskLineAt
@@ -52,29 +52,25 @@ func TestDeskLinesAlign(t *testing.T) {
 func TestDeskLineSwaps(t *testing.T) {
 	a := deskTestApp("夜空中最亮的星")
 	a.motion = motionFull
-	tt := ui.NewTester(func(c *ui.Context) {
+	now := time.Now()
+	swaps := func(a *app) bool {
 		m, next := a.deskLines()
-		in, out := a.deskSwapping(c, m, next, false)
-		if in < 1 || out < 1 {
-			ui.Text(c, "swapping")
-		}
-	}, 200, 100)
-	tt.Frame()
-	if tt.HasText("swapping") {
+		_, _, going := a.deskSwapping(now, m, next, false)
+		return going
+	}
+	if swaps(a) {
 		t.Fatal("swaps as the first line shows")
 	}
 	a.pl.Hold(100*time.Second + time.Millisecond)
-	tt.Frame()
-	if !tt.HasText("swapping") {
+	if !swaps(a) {
 		t.Fatal("the next line came at once")
 	}
 	in, out := a.desk.swap.at, a.desk.swap.old.text
 	if in.IsZero() || out != "夜空中最亮的星" {
 		t.Fatalf("swapping from %q at %v", out, in)
 	}
-	tt.Advance(deskSwapIn + 20*time.Millisecond)
-	tt.Frame()
-	if tt.HasText("swapping") {
+	now = now.Add(deskSwapIn + 20*time.Millisecond)
+	if swaps(a) {
 		t.Error("still swapping after it should be in")
 	}
 
@@ -85,18 +81,46 @@ func TestDeskLineSwaps(t *testing.T) {
 		a := deskTestApp("夜空中最亮的星")
 		a.motion = motionFull
 		set(a)
-		tt := ui.NewTester(func(c *ui.Context) {
-			m, next := a.deskLines()
-			if in, out := a.deskSwapping(c, m, next, false); in < 1 || out < 1 {
-				ui.Text(c, "swapping")
-			}
-		}, 200, 100)
-		tt.Frame()
+		swaps(a)
 		a.pl.Hold(100*time.Second + time.Millisecond)
-		tt.Frame()
-		if tt.HasText("swapping") {
+		if swaps(a) {
 			t.Errorf("%s: the line swaps", name)
 		}
+	}
+}
+
+// Changing, the lines are where they will be once in, but for how low they
+// still are: a layer fading draws from a place of its own, and they stood a
+// few pixels off until it was done.
+func TestDeskSwapInPlace(t *testing.T) {
+	a := deskTestApp("夜空中最亮的星")
+	a.settings.DeskLyrics, a.settings.DeskStyle = true, "plain"
+	a.motion = motionLite // fading only
+	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+	defer tt.Close()
+	tt.Frame()
+	a.pl.Hold(100*time.Second + time.Millisecond)
+	a.desk.live.changed()
+	ink := func() image.Rectangle {
+		img, r := tt.Image(), image.Rectangle{}
+		for y := range img.Rect.Dy() {
+			for x := range img.Rect.Dx() {
+				if img.RGBAAt(x, y).A > 60 {
+					r = r.Union(image.Rect(x, y, x+1, y+1))
+				}
+			}
+		}
+		return r
+	}
+	tt.Advance(deskSwapLiteIn * 8 / 10)
+	if a.desk.scene.in >= 1 || a.desk.scene.in <= 0 {
+		t.Fatalf("not changing: %v in", a.desk.scene.in)
+	}
+	going := ink()
+	tt.Advance(time.Second)
+	in := ink()
+	if d := going.Min.Sub(in.Min); max(d.X, -d.X, d.Y, -d.Y) > 1 {
+		t.Errorf("changing, the lines are at %v; once in, at %v", going, in)
 	}
 }
 
@@ -222,10 +246,10 @@ func TestDeskScaleRange(t *testing.T) {
 	}
 	a := deskTestApp("夜空中最亮的星")
 	a.settings.DeskLyrics = true
-	tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
+	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
 	tt.Frame()
 	// The tools show with the pointer over the lyrics.
-	tt.Move(deskW/2, float32(a.deskLieH())/2)
+	tt.MoveTo(nui.Rect(a.desk.bodyAt).Center())
 	tt.Advance(time.Second)
 	tt.Frame()
 	for range 12 {
@@ -291,7 +315,8 @@ func TestDeskOptionsFrames(t *testing.T) {
 	}{{"left", "left", 0}, {"middle", "", 0}, {"right", "right", 0}, {"faint-50", "", 0.5}} {
 		a := deskTestApp("夜空中最亮的星")
 		a.settings.DeskLyrics, a.settings.DeskAlign, a.settings.DeskOpacity = true, c.align, c.opacity
-		tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
+		tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+		defer tt.Close()
 		tt.Frame()
 		tt.Frame()
 		save("lyrics-"+c.name+".png", onDesk(tt.Image()))
@@ -307,7 +332,8 @@ func TestDeskOptionsFrames(t *testing.T) {
 			a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "x", Duration: 200000})})
 			a.pl.SetLyrics([]lyrics.Line{{Text: "夜に駆ける君の声", Roman: "yoru ni kakeru kimi no koe", Translation: "奔向夜晚的你的声音"}, {At: 100 * time.Second, Text: "b"}})
 			w, h := a.deskSize()
-			tt := ui.NewTester(a.deskView, w, h)
+			tt := nui.NewTester(a.deskView, float32(w), float32(h))
+			defer tt.Close()
 			tt.Frame()
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -329,9 +355,10 @@ func TestDeskOptionsFrames(t *testing.T) {
 		{Text: "夜空中最亮的星", Translation: "The brightest star in the night sky"},
 		{At: 10 * time.Second, Text: "能否听清", Translation: "Can you hear"},
 	})
-	tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
+	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
 	tt.Frame()
 	a.pl.Hold(10*time.Second + time.Millisecond)
+	a.desk.live.changed()
 	for i := range 9 {
 		tt.Frame()
 		save("swap-"+string(rune('0'+i))+".png", onDesk(tt.Image()))

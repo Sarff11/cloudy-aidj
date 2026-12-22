@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/legacy/ui"
+	nui "github.com/egoist/mygo/ui"
 )
 
 // deskState is what the desktop lyrics follow outside their window: the
@@ -23,15 +24,15 @@ type deskState struct {
 	// when it last showed, for it to come in.
 	unlockWin   *mygo.Window
 	unlockSince time.Time
+	unlockLive  *live
 	covered     bool      // something full screen is in front
 	checked     time.Time // when that was last asked
 	idle        bool      // nothing plays, and they hide then
 	idleSince   time.Time // when nothing has played since, or zero
 	vertical    bool      // the window is made standing up
-	// moreAt is the tools' more button, in the window; moreWin the panel
-	// it opens, and moreShut when that last closed.
-	moreAt ui.Rect
-	bodyAt ui.Rect // the lyrics, lying or standing, in the window
+	live        *live     // the lyrics' window's
+	scene       deskScene // what it shows (layDesk)
+	bodyAt      ui.Rect   // the lyrics, lying or standing, in the window
 	// toolsAt is the tools' capsule over unlocked lyrics, in the window,
 	// over whether the pointer is over the lyrics, which shows it; through
 	// that the window lets the pointer through, being away from both.
@@ -41,17 +42,17 @@ type deskState struct {
 	// lower than DeskY the window goes as the lyrics turn.
 	place     deskPlace
 	turnShift int
-	drag      deskDrag // the lyrics dragged by the pointer (deskDraggable)
+	drag      deskDrag // the lyrics dragged by the pointer (deskHandle)
 	moves     int      // the listener's moves of the window, for deskSettleSoon
 	over      bool
 	through   bool
-	moreWin   *mygo.Window
-	moreShut  time.Time
+	moreWin   *mygo.Window // the panel the tools' more button opens
+	moreShut  time.Time    // when that last closed
 	more      deskMore
 	swap      deskSwap // the lying line changing (desk_options.go)
 
 	// gpu is whether the lyrics paint on the GPU, as last painted, once
-	// gpuKnown: a line sliding fades as one there (deskFadeAsOne).
+	// gpuKnown: a line sliding fades as one there (paintDeskMain).
 	gpu, gpuKnown bool
 }
 
@@ -188,7 +189,7 @@ func (a *app) showDeskUnlock(on bool) {
 		y = b.Y + int(t.Y) + 15 - deskUnlockSize/2 // by the first of them
 	}
 	if u == nil {
-		u = a.floatWindow(" 解锁桌面歌词", x, y, deskUnlockSize, deskUnlockSize, ui.View(a.deskUnlockView), func() {
+		u = a.floatWindow(" 解锁桌面歌词", x, y, deskUnlockSize, deskUnlockSize, nui.View(a.deskUnlockView), func() {
 			a.showDeskUnlock(false)
 		})
 		showAtOnce(u.NativeHandle())
@@ -209,7 +210,7 @@ func (a *app) showDeskUnlock(on bool) {
 	// button with them, just over them, not over what covers them (#233).
 	u.SetAlwaysOnTop(!a.settings.DeskDown)
 	a.sinkDesk()
-	u.Invalidate()
+	a.desk.unlockLive.changed()
 }
 
 // deskHitPad is how far around the lyrics, and their tools, unlocked lyrics
@@ -241,7 +242,7 @@ func (a *app) deskPassAround(w *mygo.Window) {
 	if through := !in; through != a.desk.through {
 		a.desk.through = through
 		w.SetIgnoreMouseEvents(through)
-		w.Invalidate()
+		a.desk.live.changed()
 	}
 }
 

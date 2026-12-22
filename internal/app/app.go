@@ -463,9 +463,7 @@ func (a *app) redraw() {
 	if a.notch != nil {
 		a.notch.live.changed()
 	}
-	if a.deskWin != nil {
-		a.deskWin.Invalidate()
-	}
+	a.desk.live.changed()
 	if a.miniWin != nil {
 		a.mini.changed()
 	}

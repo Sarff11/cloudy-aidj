@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/legacy/ui"
+	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -47,15 +48,18 @@ func TestDeskScrollEdgesFade(t *testing.T) {
 		if m, _ := a.deskLines(); !m.scroll {
 			t.Fatalf("the line does not slide: %+v", m)
 		}
-		tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
+		tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+		defer tt.Close()
 		checked := 0
 		// Along the line, held at each place long enough for the slide to
 		// be where the singing is.
 		for s := 20; s <= 80; s += tc.step {
 			a.pl.Hold(time.Duration(s) * time.Second)
+			a.desk.live.changed()
 			deskEffectAlways = false // catching up, drawn quickly
 			tt.Advance(2 * time.Second)
 			deskEffectAlways = tc.asOne
+			a.desk.live.changed()
 			tt.Frame()
 			tt.Frame()
 			room, sl := a.deskSlider.room, a.deskSlider
@@ -111,8 +115,10 @@ func TestDeskSwapKeepsSlide(t *testing.T) {
 	text := strings.Repeat("I wake up kind of wired and I wake up kind of cold ", 2)
 	a := deskScrollApp(text)
 	a.motion = motionFull
-	tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
+	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+	defer tt.Close()
 	a.pl.Hold(60 * time.Second)
+	a.desk.live.changed()
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
@@ -122,6 +128,7 @@ func TestDeskSwapKeepsSlide(t *testing.T) {
 		t.Fatalf("the line has slid only %v", slid)
 	}
 	a.pl.Hold(100*time.Second + time.Millisecond)
+	a.desk.live.changed()
 	tt.Frame()
 	s := a.desk.swap
 	if s.at.IsZero() || s.old.text != text {
@@ -173,8 +180,10 @@ func TestDeskScrollFadesAsOne(t *testing.T) {
 	text := strings.Repeat("I wake up kind of wired and I wake up kind of cold ", 2)
 	a := deskScrollApp(text)
 	a.settings.DeskStyle, a.settings.DeskStill = "outline", true
-	tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
+	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+	defer tt.Close()
 	a.pl.Hold(50 * time.Second)
+	a.desk.live.changed()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	tt.Frame()
@@ -221,8 +230,10 @@ func TestDeskStandingLatinShows(t *testing.T) {
 		a.desk.vertical = true
 		a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "歌", Duration: 200000})})
 		a.pl.SetLyrics([]lyrics.Line{{At: 0, End: 8 * time.Second, Text: "I just wanna hold you tight tonight", Translation: "我只想今晚紧紧抱着你"}, {At: 100 * time.Second, Text: "b"}})
-		tt := ui.NewTester(a.deskView, deskVW, deskVH)
+		tt := nui.NewTester(a.deskView, deskVW, deskVH)
+		defer tt.Close()
 		a.pl.Hold(3 * time.Second)
+		a.desk.live.changed()
 		tt.Advance(2 * time.Second)
 		tt.Frame()
 		tt.Frame()

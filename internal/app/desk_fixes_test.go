@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/legacy/ui"
+	nui "github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -101,12 +102,14 @@ func TestDeskUnlocksFromItsButton(t *testing.T) {
 	a.settings.DeskLyrics, a.settings.DeskLock = true, true
 	// The lyrics' window lets the pointer through: the button has a window
 	// of its own, which takes it (1.3.10).
-	lyrics := ui.NewTester(a.deskView, deskW, deskH)
+	lyrics := nui.NewTester(a.deskView, deskW, deskH)
+	defer lyrics.Close()
 	lyrics.Frame()
 	if _, ok := lyrics.Find("解锁桌面歌词"); ok {
 		t.Fatal("the unlock button shows in the window letting the pointer through")
 	}
-	tt := ui.NewTester(a.deskUnlockView, deskUnlockSize, deskUnlockSize)
+	tt := nui.NewTester(a.deskUnlockView, deskUnlockSize, deskUnlockSize)
+	defer tt.Close()
 	tt.Frame()
 	if err := tt.Click("解锁桌面歌词"); err != nil {
 		t.Fatal(err)
