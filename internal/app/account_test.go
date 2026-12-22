@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -160,7 +160,7 @@ func TestOwnPageFrameBudget(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	tt.Advance(time.Second)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the page asks for frames while idle")
 	}
 }

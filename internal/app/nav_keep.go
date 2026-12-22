@@ -1,6 +1,10 @@
 package app
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // pageKeep is how a page was left: what its songs were searched for and
 // how they were sorted, and where it was scrolled. Gone back to (or
@@ -14,20 +18,16 @@ type pageKeep struct {
 	album      string
 	indexOpen  bool
 	indexQuery string
-	row        int     // the first row of the song list shown
-	pageY      float32 // how far the page was scrolled
+	at         *ui.ScrollState // where it was scrolled
 }
 
 // keepPage notes how the page open is left, as another opens over it.
 func (a *app) keepPage() {
 	r := a.route
-	k := pageKeep{route: r, pageY: a.pageScroll.Y}
+	k := pageKeep{route: r, at: a.pageScroll}
 	if v := &a.plView; v.route == r {
 		k.query, k.sort, k.album = v.query, v.sort, v.album
 		k.indexOpen, k.indexQuery = v.indexOpen, v.indexQuery
-	}
-	if a.scrolled == r {
-		k.row, _ = a.trackList.Visible()
 	}
 	a.keeps = slices.DeleteFunc(a.keeps, func(o pageKeep) bool { return o.route == r })
 	a.keeps = append(a.keeps, k)
@@ -46,5 +46,7 @@ func (a *app) restorePage(r route) {
 	}
 	k := a.keeps[i]
 	a.plView = plView{route: r, query: k.query, sort: k.sort, album: k.album, indexOpen: k.indexOpen, indexQuery: k.indexQuery}
-	a.restoreY, a.keepRow = k.pageY, k.row
+	if k.at != nil {
+		a.pageScroll = k.at
+	}
 }

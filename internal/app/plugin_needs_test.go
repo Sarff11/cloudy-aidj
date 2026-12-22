@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/testmusic"
@@ -132,7 +132,7 @@ func (s *needyNetEase) Info() music.Info {
 // The words of a mark read on any color a plugin fills it with.
 func TestPlanInkReads(t *testing.T) {
 	for _, hex := range []string{vinylBlack, vinylGold, "#31c27c", "#f0c36b", "#ffffff", "#000000", "#e5484d", "#1677ff", "#808080", "#ff00ff", "#767676"} {
-		bg := ui.Hex(hex)
+		bg := style.Hex(hex)
 		if r := contrast(planInk(bg), bg); r < 4 {
 			t.Errorf("%s: contrast %.1f", hex, r)
 		}

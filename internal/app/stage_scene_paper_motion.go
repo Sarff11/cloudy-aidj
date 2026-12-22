@@ -5,7 +5,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // The paper runs through the whole take. Advance it a little faster as
@@ -28,11 +29,11 @@ func (g *sceneG) paperLight(t float64) {
 	W, H := g.W, g.H
 	x := W * (0.45 + 0.54*math.Sin(t*0.43-1.2))
 	g.in(sim{x: x, y: H / 2, r: 0.36, s: 1}, func() {
-		band := func(x, w float64, from, to ui.Color) {
+		band := func(x, w float64, from, to style.Color) {
 			g.p.FillGradient(ui.Rect{X: f32(x), Y: f32(-H - W), W: f32(w), H: f32(2 * (H + W))}, ui.LinearGradient{From: g.col(from), To: g.col(to), Angle: 90}, 0)
 		}
-		shade := ui.Hex("#674929")
-		sun := ui.Hex("#fff9db")
+		shade := style.Hex("#674929")
+		sun := style.Hex("#fff9db")
 		band(-W*0.48, W*0.48, shade.Alpha(0), shade.Alpha(0.11))
 		band(0, W*0.032, shade.Alpha(0.11), shade.Alpha(0))
 		band(W*0.032, W*0.24, sun.Alpha(0.34), sun.Alpha(0))
@@ -41,7 +42,7 @@ func (g *sceneG) paperLight(t float64) {
 
 // A pale impression from the facing page, travelling past the type.
 // Keep it on the emptier side, including in a column layout.
-func (g *sceneG) impression(s *sceneShot, L *sceneLayout, ink ui.Color) {
+func (g *sceneG) impression(s *sceneShot, L *sceneLayout, ink style.Color) {
 	text := s.wm
 	if L != nil {
 		text = s.words[s.hero].text
@@ -75,21 +76,21 @@ func (g *sceneG) ruledPaper(t float64) float64 {
 		shift -= rh
 	}
 	edge := min(W, H) * (0.068 + 0.025*math.Sin(t*0.57))
-	g.rect(0, 0, edge, H, ui.Hex("#d5c8ad"))
+	g.rect(0, 0, edge, H, style.Hex("#d5c8ad"))
 	g.rect(edge-3, 0, 3, H, black.Alpha(0.14))
 	for y := shift; y < H+rh; y += rh {
-		g.rect(edge, y, W, 1.2, ui.Hex("#8fa9d6").Alpha(0.55))
+		g.rect(edge, y, W, 1.2, style.Hex("#8fa9d6").Alpha(0.55))
 	}
 	g.rect(edge+rh*1.85, 0, 1.5, H, penRed.Alpha(0.55))
 	g.rect(edge+rh*1.93, 0, 1, H, penRed.Alpha(0.23))
 	for y := shift - rh*0.5; y < H+rh; y += rh {
 		x := edge + rh*0.42
 		g.circle(x, y+1, rh*0.145, white)
-		g.circle(x, y, rh*0.136, ui.Hex("#786d60"))
+		g.circle(x, y, rh*0.136, style.Hex("#786d60"))
 		// The folded wire catches the light above its shadow.
 		g.rect(0, y, x, rh*0.105, black.Alpha(0.21))
-		g.rect(0, y-rh*0.07, x, rh*0.105, ui.Hex("#685e50"))
-		g.rect(0, y-rh*0.05, x, rh*0.044, ui.Hex("#e8dece"))
+		g.rect(0, y-rh*0.07, x, rh*0.105, style.Hex("#685e50"))
+		g.rect(0, y-rh*0.05, x, rh*0.044, style.Hex("#e8dece"))
 	}
 	return offset
 }

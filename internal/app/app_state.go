@@ -1,11 +1,11 @@
 package app
 
 import (
-	"github.com/egoist/mygo"
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/download"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -23,7 +23,6 @@ type downloadState struct {
 	fixed     bool   // the downloads without tags were looked at
 	artDir    string // where covers found in the folder are kept
 	index     string // where the index of downloaded songs is kept
-	box       ui.Handle
 	pathDraft string // the folder path being typed in the settings
 	view      queueWindow
 	deletion  downloadDelete
@@ -89,7 +88,7 @@ type settingsView struct {
 	// query is what is searched in the settings, searchBox its field, and
 	// searchScroll how far what it found is scrolled.
 	query        string
-	searchBox    ui.Handle
+	searchBox    ui.Element
 	searchScroll ui.ScrollState
 	dirty        bool                   // a slider moved, and the settings are not kept yet
 	accentDraft  accentPick             // the color well open, and the color it shows

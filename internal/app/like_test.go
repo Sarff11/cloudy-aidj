@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -44,6 +44,7 @@ func TestLikeFromPlayerBar(t *testing.T) {
 		t.Error("asked NetEase to unlike")
 	}
 	a.likeAnswered(a.accountGen, tr.Ref(), true, nil)
+	a.redraw()
 	tt.Frame()
 	if err := tt.Click("取消喜欢"); err != nil {
 		t.Fatal(err)
@@ -148,7 +149,7 @@ func TestLikeEpisodeRow(t *testing.T) {
 		t.Fatal("a heart shows with the pointer on no episode")
 	}
 	r, _ := tt.Find(a.podcasts[neteaseRef(5)].episodes[2].Name)
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if err := tt.Click("喜欢"); err != nil {
 		t.Fatal(err)
@@ -240,6 +241,7 @@ func stageFrames(t *testing.T, style, path string) {
 	grid := image.NewRGBA(image.Rect(0, 0, cw*3, ch*3))
 	for i, m := range moments {
 		a.pl.Seek(m * time.Millisecond)
+		a.redraw()
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 		shot := tt.Image()
@@ -369,7 +371,7 @@ func TestPlayerBarWidths(t *testing.T) {
 	var strip *image.RGBA
 	y := 0
 	for i, w := range widths {
-		tt := ui.NewTester(a.view, w, 600)
+		tt := ui.NewTester(a.view, float32(w), 600)
 		tt.Frame()
 		img := tt.Image()
 		s := float32(img.Bounds().Dx()) / float32(w)
@@ -439,7 +441,10 @@ func TestSegmentedFrames(t *testing.T) {
 		a.settings = defaultSettings()
 		a.settings.Appearance = "light"
 		a.settingsView.tab = settingsAppearance
-		tt := ui.NewTester(a.settingsBody, 560, 640)
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			a.settingsBody()
+		}, 560, 640)
 		tt.SetScale(2)
 		tt.SetDark(dark)
 		tt.Frame()

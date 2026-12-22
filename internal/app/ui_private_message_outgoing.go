@@ -3,7 +3,8 @@ package app
 import (
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 type privateFailureVisual struct {
@@ -25,7 +26,8 @@ func privateFailureEntering(elapsed time.Duration, mode int) privateFailureVisua
 	return v
 }
 
-func (out *privateOutgoing) failureVisual(c *ui.Context, mode int) privateFailureVisual {
+func (out *privateOutgoing) failureVisual(mode int) privateFailureVisual {
+	c := ui.Current()
 	if out.failedAt.IsZero() {
 		if !out.failed {
 			return privateFailureVisual{scale: 1}
@@ -41,9 +43,7 @@ func (out *privateOutgoing) failureVisual(c *ui.Context, mode int) privateFailur
 		return privateFailureVisual{scale: 1}
 	}
 	if out.failed {
-		if elapsed < 220*time.Millisecond {
-			c.AnimationFrame()
-		}
+
 		return privateFailureEntering(elapsed, mode)
 	}
 	if out.clearedAt.IsZero() {
@@ -52,44 +52,64 @@ func (out *privateOutgoing) failureVisual(c *ui.Context, mode int) privateFailur
 		out.clearIcon, out.clearText = v.icon, v.text
 	}
 	elapsed = c.Now().Sub(out.clearedAt)
-	if elapsed < 140*time.Millisecond {
-		c.AnimationFrame()
-	}
+
 	fade := 1 - privateRowProgress(elapsed, 140*time.Millisecond)
 	return privateFailureVisual{icon: out.clearIcon * fade, text: out.clearText * fade, scale: 1, space: max(out.clearIcon, out.clearText) * fade}
 }
 
-func (a *app) privateOutgoingRow(c *ui.Context, out *privateOutgoing, history *ui.ListState) {
-	v := out.failureVisual(c, a.motion)
-	row := ui.Row(c.Key("local-outgoing")).AlignItems(ui.Start)
+func (a *app) privateOutgoingRow(out *privateOutgoing, history *privateHistoryList) {
+	row := ui.Row().Key("local-outgoing").Style(s.Align(s.Start))
 	if out.entrance.done {
-		a.privateEntranceStyle(row, a.dm.messagesIn.progress(c, privateMessageIdentity{local: out.key}, a.motion), 8)
+		a.privateEntranceStyle(row, a.dm.messagesIn.progress(privateMessageIdentity{local: out.key}, a.motion), 8)
 	} else {
-		a.privateBubbleMotion(c, row, &out.entrance, history)
+		a.privateBubbleMotion(row, &out.entrance, history)
 	}
+	v := ui.NewSignal(privateFailureVisual{scale: 1})
+	var loop *ui.FrameLoop
+	follow(func() bool { return out.failed }, func(failed, _ bool) {
+		if loop != nil {
+			loop.Stop()
+		}
+		v.Set(out.failureVisual(a.motion))
+		if a.motion == motionOff || out.failedAt.IsZero() {
+			return
+		}
+		until := out.failedAt.Add(220 * time.Millisecond)
+		if !failed {
+			until = out.clearedAt.Add(140 * time.Millisecond)
+		}
+		if ui.Current().Now().Before(until) {
+			loop = ui.OnFrame(func(f ui.Frame) bool { v.Set(out.failureVisual(a.motion)); return f.Now.Before(until) })
+		}
+	})
+	ui.OnCleanup(func() {
+		if loop != nil {
+			loop.Stop()
+		}
+	})
+	has := func() bool { return v.Get().space > 0 }
+	space := func() float32 { return 28 * v.Get().space }
 	row.Children(func() {
-		ui.Box(c).Grow(1)
-		ui.Column(c.Key("outgoing-bubble")).Shrink(1).MinWidth(0).MaxWidth(448).AlignItems(ui.End).Children(func() {
-			ui.Row(c).MinWidth(0).AlignItems(ui.Center).Children(func() {
-				a.privateMessageBubble(c, out.message, true)
-				if v.space > 0 {
-					ui.Box(c.Key("failure-gutter")).Width(28*v.space).Shrink(0).Height(24).Padding(0, 0, 0, 6*v.space).Children(func() {
-						icon := ui.ButtonBase(c.Key("failure")).Absolute().Right(2).Top(1).Size(22, 22).Radius(999).Border(1.5, dangerColor).
-							Label("发送失败说明").Tooltip(out.detail).Opacity(v.icon).Scale(v.scale, v.scale).Translate(0, v.rise)
-						icon.Children(func() { ui.Text(c, "!").FontSize(15).FontWeight(700).TextColor(dangerColor) })
-						icon.Center().OnClick(func() { a.toast = out.detail })
+		ui.Box().Style(s.Grow(1))
+		ui.Column().Key("outgoing-bubble").Style(s.Shrink(1), s.MinWidth(0), s.MaxWidth(448), s.Align(s.End)).Children(func() {
+			ui.Row().Style(s.MinWidth(0), s.Align(s.Center)).Children(func() {
+				a.privateMessageBubble(out.message, true)
+				ui.Show(has, func() {
+					ui.Box().Key("failure-gutter").Style(s.Width(space), s.Shrink(0), s.Height(24), s.PaddingLeft(func() float32 { return 6 * v.Get().space })).Children(func() {
+						ui.ButtonBase().Key("failure").Style(s.Position(s.Absolute), s.Right(2), s.Top(1), square(22), s.Radius(999), s.BorderWidth(1.5), s.BorderColor(dangerColor), centered, ui.LiveOpacity(func() float32 { return v.Get().icon }), ui.LivePose(func() s.Transform { return s.Transform{Y: v.Get().rise, Scale: v.Get().scale} })).Label("发送失败说明").Tooltip(now(func() string { return out.detail })).OnClick(func() { a.toast = out.detail }).Children(func() { ui.Text("!").Style(s.FontSize(15), s.FontWeight(700), s.TextColor(dangerColor)) })
 					})
-				}
-			})
-			if v.space > 0 {
-				ui.Box(c.Key("failure-caption")).Height(20*v.space).Padding(3, 28*v.space, 0, 0).AlignSelf(ui.Stretch).Children(func() {
-					caption := "尚未送达"
-					if out.uncertain {
-						caption = "发送结果待确认"
-					}
-					ui.Text(c, caption).FontSize(11).TextColor(dangerColor).TextAlign(ui.End).Opacity(v.text).Translate(0, v.textRise)
 				})
-			}
+			})
+			ui.Show(has, func() {
+				ui.Box().Key("failure-caption").Style(s.Height(func() float32 { return 20 * v.Get().space }), s.PaddingTop(3), s.PaddingRight(space), s.AlignSelf(s.Stretch)).Children(func() {
+					ui.Text(now(func() string {
+						if out.uncertain {
+							return "发送结果待确认"
+						}
+						return "尚未送达"
+					})).Style(s.FontSize(11), s.TextColor(dangerColor), s.TextAlign(s.End), ui.LiveOpacity(func() float32 { return v.Get().text }), s.Y(func() float32 { return v.Get().textRise }))
+				})
+			})
 		})
 	})
 }

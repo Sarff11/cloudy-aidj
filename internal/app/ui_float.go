@@ -5,9 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 )
@@ -103,7 +102,7 @@ func (a *app) applyDeskLyrics() {
 		a.desk.vertical = s.DeskVertical
 		// What the window lays out, the characters fly to: none yet.
 		a.deskStood, a.deskLineAt, a.desk.bodyAt = nil, ui.Rect{}, ui.Rect{}
-		a.deskWin = a.floatWindow(" 桌面歌词", x, y, w, h, nui.View(a.deskView), func() {
+		a.deskWin = a.floatWindow(" 桌面歌词", x, y, w, h, ui.View(a.deskView), func() {
 			s.DeskLyrics = false
 			a.applyDeskLyrics()
 		})
@@ -413,7 +412,7 @@ var deskStyles = []struct{ id, label string }{
 // A deskLook is the colors of a style: what they lie on, if anything, the
 // words sung and to come, the line under them, and their edge, if any.
 type deskLook struct {
-	pill, sung, unsung, second, edge ui.Color
+	pill, sung, unsung, second, edge s.Color
 }
 
 // deskLookOf returns the colors of a style, in the color of what plays.
@@ -436,28 +435,28 @@ func (a *app) deskLookOf(id string) deskLook {
 	}
 	switch id {
 	case "light":
-		return deskLook{pill: ui.RGBA(250, 250, 252, 0.94), sung: lamp.Mix(ui.RGB(0, 0, 0), 0.25),
-			unsung: ui.RGBA(20, 20, 24, 0.48), second: ui.RGBA(20, 20, 24, 0.6)}
+		return deskLook{pill: s.RGBA(250, 250, 252, 0.94), sung: lamp.Mix(s.RGB(0, 0, 0), 0.25),
+			unsung: s.RGBA(20, 20, 24, 0.48), second: s.RGBA(20, 20, 24, 0.6)}
 	case "outline":
-		return deskLook{sung: lamp.Mix(white, 0.45), unsung: white, second: white, edge: ui.RGBA(0, 0, 0, 0.82)}
+		return deskLook{sung: lamp.Mix(white, 0.45), unsung: white, second: white, edge: s.RGBA(0, 0, 0, 0.82)}
 	case "color":
-		return deskLook{sung: lamp.Mix(ui.RGB(0, 0, 0), 0.1), unsung: lamp.Mix(white, 0.55), second: lamp.Mix(ui.RGB(0, 0, 0), 0.2), edge: white}
+		return deskLook{sung: lamp.Mix(s.RGB(0, 0, 0), 0.1), unsung: lamp.Mix(white, 0.55), second: lamp.Mix(s.RGB(0, 0, 0), 0.2), edge: white}
 	case "plain":
 		// The line under it in the color of the words, as the listener
 		// sets it: white, it went into white pages behind it (a viewer,
 		// 1.4.0).
 		return deskLook{sung: lamp.Mix(white, 0.45), unsung: white.Alpha(0.62), second: lamp.Mix(white, 0.45).Alpha(0.9)}
 	}
-	return deskLook{pill: ui.RGBA(16, 16, 20, 0.8), sung: lamp.Mix(white, 0.55), unsung: white.Alpha(0.5), second: white.Alpha(0.62)}
+	return deskLook{pill: s.RGBA(16, 16, 20, 0.8), sung: lamp.Mix(white, 0.55), unsung: white.Alpha(0.5), second: white.Alpha(0.62)}
 }
 
 // lumWithin brings c toward black or white until its luminance is within
 // lo and hi, opaque.
-func lumWithin(c ui.Color, lo, hi float64) ui.Color {
+func lumWithin(c s.Color, lo, hi float64) s.Color {
 	c.A = 255
 	switch l := luminance(c); {
 	case l > hi:
-		return c.Mix(ui.RGB(0, 0, 0), float32(1-hi/l))
+		return c.Mix(s.RGB(0, 0, 0), float32(1-hi/l))
 	case l < lo:
 		return c.Mix(white, float32((lo-l)/(1-l)))
 	}
@@ -495,12 +494,12 @@ func (a *app) deskNextChange(lines []lyrics.Line, pos time.Duration) time.Durati
 }
 
 // miniSurface is what the mini window is made of: dark, in the cover's color.
-func (a *app) miniSurface() ui.Color {
-	tint := ui.RGB(70, 70, 78)
+func (a *app) miniSurface() s.Color {
+	tint := s.RGB(70, 70, 78)
 	if art := a.npArt; art != nil && !art.failed {
 		tint = art.tint
 	}
-	return ui.Hex("#141418").Mix(tint, 0.3)
+	return s.Hex("#141418").Mix(tint, 0.3)
 }
 
 // How the player goes between the bar of the main window and the mini window.
@@ -530,7 +529,10 @@ func (a *app) barOnScreen() (bar, cover ui.Rect) {
 	at := func(r ui.Rect) ui.Rect {
 		return ui.Rect{X: float32(cb.X) + r.X, Y: float32(cb.Y) + r.Y, W: r.W, H: r.H}
 	}
-	return at(a.barBox), at(a.barSpot.cover)
+	if !a.barBox.Valid() || !a.barSpot.cover.Valid() {
+		return ui.Rect{}, ui.Rect{} // never built: no way to go from it
+	}
+	return at(a.barBox.Bounds()), at(a.barSpot.cover.Bounds())
 }
 
 // startMorph sends the player between the bar and the mini window at x and y,
@@ -575,7 +577,7 @@ func (a *app) startMorph(x, y int, toMini bool) bool {
 		m.corner[0], m.corner[1] = m.corner[1], m.corner[0]
 		m.round[0], m.round[1] = m.round[1], m.round[0]
 	}
-	m.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: nui.View(a.morphView)})
+	m.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: ui.View(a.morphView)})
 	// Placed before it shows: shown first, it shows a frame where a new
 	// window goes before it moves.
 	m.win.SetPosition(left, top)
@@ -591,8 +593,8 @@ func (a *app) morphView() {
 	a.nFloatTheme(newLive(), true)
 	m := &a.morph
 	t := float32(0)
-	box := nui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(drawn(func(p painter, _ ui.Rect) { a.drawMorph(p, m, t) }))
-	nui.OnFrame(func(f nui.Frame) bool {
+	box := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(drawn(func(p painter, _ ui.Rect) { a.drawMorph(p, m, t) }))
+	ui.OnFrame(func(f ui.Frame) bool {
 		if m.win == nil {
 			return false
 		}
@@ -691,7 +693,7 @@ func (a *app) drawMorph(p painter, m *floatMorph, t float32) {
 		cover = 1 - easeRange(move, 0.8, 1)
 	}
 	corner := lerp(m.corner[0], m.corner[1], k)
-	p.Shadow(box, corner, 0, 12, 30, -10, ui.RGBA(0, 0, 0, 0.45*fill))
+	p.Shadow(box, corner, 0, 12, 30, -10, s.RGBA(0, 0, 0, 0.45*fill))
 	p.Fill(box, a.miniSurface().Alpha(fill), corner)
 	p.Stroke(box, white.Alpha((0.14+0.12*(1-fill))*edge), corner, 1)
 	tr := a.pl.Current()
@@ -699,7 +701,7 @@ func (a *app) drawMorph(p painter, m *floatMorph, t float32) {
 		return
 	}
 	if discs := m.round[0] >= m.disc[0].W/2-0.5 && m.round[1] >= m.disc[1].W/2-0.5; discs && a.spins() {
-		a.drawDisc(p, disc, a.art.get(sizedImage(tr.Album.ImageURL, 120), false), cover, discSmooth)
+		a.drawDisc(p, disc, bitmap(a.art.get(sizedImage(tr.Album.ImageURL, 120), false)), cover, discSmooth)
 		return
 	}
 	// Its corners go from the one end's to the other's, rather than a
@@ -720,7 +722,7 @@ func (a *app) drawMorph(p painter, m *floatMorph, t float32) {
 			drawSquareShade(p, disc, 0, near)
 			return
 		}
-		p.Shadow(disc, r, 0, 6, 18, -6, ui.RGBA(0, 0, 0, 0.4*cover))
+		p.Shadow(disc, r, 0, 6, 18, -6, s.RGBA(0, 0, 0, 0.4*cover))
 		p.Clip(disc, r, func() { drawArt(p, art, disc, cover) })
 	}
 	if m.square {
@@ -756,7 +758,7 @@ func (a *app) makeMini() {
 	if a.miniWin == nil {
 		x, y := a.miniSpot(s.MiniX, s.MiniY)
 		w, h := a.miniSize()
-		a.miniWin = a.floatWindow(" 迷你窗口", x, y, w, h, nui.View(a.miniView), a.closeMini)
+		a.miniWin = a.floatWindow(" 迷你窗口", x, y, w, h, ui.View(a.miniView), a.closeMini)
 		// Kept on the desktop, it goes back under the others once used.
 		a.miniWin.OnFocus(func() { a.post(a.sinkMini) })
 		a.miniWin.OnBlur(func() { a.post(a.sinkMini) })

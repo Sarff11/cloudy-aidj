@@ -6,9 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // What the desktop lyrics' window shows: the lyrics laid out (layDesk), at
@@ -25,13 +24,13 @@ type deskText struct {
 
 	// Lying, it as laid out, how far it is sung, nil for lit whole, and the
 	// lines over it and under it.
-	ink  *nui.TextLayout
+	ink  *ui.TextLayout
 	sung *deskSung
 	by   []deskUnder
 	// Standing, its characters, the color of each and how many are sung, -1
 	// for lit whole, and those of the lines beside it.
 	stood, standBy []deskStood
-	colors         []ui.Color
+	colors         []s.Color
 	lit            float32
 
 	// off is how far it has slid, of run, too long for its room.
@@ -40,7 +39,7 @@ type deskText struct {
 
 // A deskUnder is a line by the one sung, lying.
 type deskUnder struct {
-	ink        *nui.TextLayout
+	ink        *ui.TextLayout
 	x, y, size float32
 }
 
@@ -51,7 +50,7 @@ func (t *deskText) slides() bool { return t.main.scroll }
 type deskScene struct {
 	now, was       deskText // the lyrics, and those before, going (deskSwap)
 	body           ui.Rect  // the lyrics and the capsule around them
-	pill           ui.Color
+	pill           s.Color
 	shown, next    float32 // how much of the line shows, and of those by it (deskFlyShown)
 	in, inY        float32 // how far those now are in, and how low (deskSwapPose)
 	out, outY      float32 // and those before, 0 for gone
@@ -301,16 +300,16 @@ func (t *deskText) moved(x, y float32) *deskText {
 }
 
 // paintDeskBy paints the lines by the one sung.
-func (a *app) paintDeskBy(p nPainter, t *deskText) {
+func (a *app) paintDeskBy(p winPainter, t *deskText) {
 	for _, l := range t.by {
 		paintDeskLine(p, l.ink, l.x, l.y, l.size, t.look, t.look.second, nil, nil)
 	}
-	a.paintDeskStood(p, t.standBy, t.look, func(int) ui.Color { return t.look.second }, -1, nil)
+	a.paintDeskStood(p, t.standBy, t.look, func(int) s.Color { return t.look.second }, -1, nil)
 }
 
 // paintDeskMain paints the line sung, slid as far as it is, within its room.
-func (a *app) paintDeskMain(p nPainter, t *deskText) {
-	color := func(at int) ui.Color {
+func (a *app) paintDeskMain(p winPainter, t *deskText) {
+	color := func(at int) s.Color {
 		if at < len(t.colors) {
 			return t.colors[at]
 		}
@@ -368,10 +367,10 @@ func (a *app) deskView() {
 	l, laid := newLive(), newLive() // laid tells of layDesk
 	a.desk.live = l
 	a.nFloatTheme(l, true)
-	c := nui.Current()
+	c := ui.Current()
 	stop := func() {}
-	var loop *nui.FrameLoop
-	loop = nui.OnFrame(func(f nui.Frame) bool {
+	var loop *ui.FrameLoop
+	loop = ui.OnFrame(func(f ui.Frame) bool {
 		stop()
 		stop = func() {}
 		again := a.layDesk(f.Now)
@@ -381,31 +380,31 @@ func (a *app) deskView() {
 		}
 		return again == 0
 	})
-	nui.Watch(l.rev.Get, func(_, _ int) { loop.Start() })
+	ui.Watch(l.rev.Get, func(_, _ int) { loop.Start() })
 	a.layDesk(c.Now())
 	sc := &a.desk.scene
 
-	hovered := nui.NewSignal(false)
+	hovered := ui.NewSignal(false)
 	// Letting the pointer through, the window may hear of it leaving late.
-	over := nui.NewMemo(from(l, func() bool { return hovered.Get() && !a.desk.through && !a.settings.DeskLock }))
-	nui.Watch(over.Get, func(on, _ bool) { a.desk.over = on; a.updateDeskInput() })
-	nui.Effect(func() { laid.rev.Get(); a.updateDeskInput() })
-	root := nui.Box().OnHover(hovered.Set).Style(s.Width(s.Fill), s.Height(s.Fill))
+	over := ui.NewMemo(from(l, func() bool { return hovered.Get() && !a.desk.through && !a.settings.DeskLock }))
+	ui.Watch(over.Get, func(on, _ bool) { a.desk.over = on; a.updateDeskInput() })
+	ui.Effect(func() { laid.rev.Get(); a.updateDeskInput() })
+	root := ui.Box().OnHover(hovered.Set).Style(s.Width(s.Fill), s.Height(s.Fill))
 	root.Children(func() {
 		a.deskHandle(over.Get)
-		body := nui.Box().PassThrough(true).Role(nui.RoleText).
+		body := ui.Box().PassThrough(true).Role(ui.RoleText).
 			Label(from(laid, func() string { return sc.now.main.shaped() })).
-			Style(deskLayer, nui.LiveOpacity(from(laid, func() float32 { return sc.opacity })))
+			Style(deskLayer, ui.LiveOpacity(from(laid, func() float32 { return sc.opacity })))
 		body.Children(func() {
 			a.deskPill(laid)
 			a.deskWords(laid, &sc.now, from(laid, func() float32 { return sc.in }), from(laid, func() float32 { return sc.inY }))
-			nui.Show(from(laid, func() bool { return sc.out > 0 }), func() {
+			ui.Show(from(laid, func() bool { return sc.out > 0 }), func() {
 				a.deskWords(laid, &sc.was, from(laid, func() float32 { return sc.out }), from(laid, func() float32 { return sc.outY }))
 			})
 		})
 		// The tools over unlocked lyrics. Over locked ones, the button that
 		// unlocks them has a window of its own (showDeskUnlock).
-		nui.Show(from(l, func() bool { return !a.settings.DeskLock }), func() { a.deskTools(l, laid, over.Get) })
+		ui.Show(from(l, func() bool { return !a.settings.DeskLock }), func() { a.deskTools(l, laid, over.Get) })
 	})
 }
 
@@ -413,46 +412,46 @@ func (a *app) deskView() {
 func (a *app) deskWords(laid *live, t *deskText, alpha, y func() float32) {
 	sc := &a.desk.scene
 	now := t == &sc.now // else those before, shown whole as they go
-	painted := func(e nui.Element) nui.Element {
-		nui.Effect(func() { laid.rev.Get(); e.Repaint() })
+	painted := func(e ui.Element) ui.Element {
+		ui.Effect(func() { laid.rev.Get(); e.Repaint() })
 		return e
 	}
-	nui.Box().PassThrough(true).Style(deskLayer, nui.LiveOpacity(alpha),
-		nui.LivePose(func() s.Transform { return s.Transform{Y: y()} }),
+	ui.Box().PassThrough(true).Style(deskLayer, ui.LiveOpacity(alpha),
+		ui.LivePose(func() s.Transform { return s.Transform{Y: y()} }),
 	).Children(func() {
-		painted(nui.Box().PassThrough(true).Style(deskLayer, nui.LiveOpacity(from(laid, func() float32 {
+		painted(ui.Box().PassThrough(true).Style(deskLayer, ui.LiveOpacity(from(laid, func() float32 {
 			if now {
 				return sc.next
 			}
 			return 1
-		}))).Draw(func(p *nui.Painter, r nui.Rect) { a.paintDeskBy(nPainter{p}, t.moved(r.X, r.Y)) }))
-		painted(nui.Box().PassThrough(true).Style(deskLayer).Draw(func(p *nui.Painter, r nui.Rect) {
+		}))).Draw(func(p *ui.Painter, r ui.Rect) { a.paintDeskBy(winPainter{p}, t.moved(r.X, r.Y)) }))
+		painted(ui.Box().PassThrough(true).Style(deskLayer).Draw(func(p *ui.Painter, r ui.Rect) {
 			a.desk.gpu, a.desk.gpuKnown = p.Accelerated(), true
 			if !t.slides() && (!now || sc.shown > 0) {
-				a.paintDeskMain(nPainter{p}, t.moved(r.X, r.Y))
+				a.paintDeskMain(winPainter{p}, t.moved(r.X, r.Y))
 			}
 		}))
 		// Sliding, it fades toward the ends it has more past, as one.
-		nui.Show(from(laid, t.slides), func() {
+		ui.Show(from(laid, t.slides), func() {
 			at := func(of func(ui.Rect) float32) func() float32 { return from(laid, func() float32 { return of(t.at) }) }
 			fade := deskEdgeFade()
-			room := nui.Box().PassThrough(true).Style(s.Position(s.Absolute),
+			room := ui.Box().PassThrough(true).Style(s.Position(s.Absolute),
 				s.Left(at(func(r ui.Rect) float32 { return r.X })), s.Top(at(func(r ui.Rect) float32 { return r.Y })),
 				s.Width(at(func(r ui.Rect) float32 { return r.W })), s.Height(at(func(r ui.Rect) float32 { return r.H })))
 			room.Children(func() {
-				painted(nui.Box().PassThrough(true).Style(deskLayer).Draw(func(p *nui.Painter, r nui.Rect) {
+				painted(ui.Box().PassThrough(true).Style(deskLayer).Draw(func(p *ui.Painter, r ui.Rect) {
 					if !now || sc.shown > 0 {
-						a.paintDeskMain(nPainter{p}, t.moved(r.X-t.at.X, r.Y-t.at.Y))
+						a.paintDeskMain(winPainter{p}, t.moved(r.X-t.at.X, r.Y-t.at.Y))
 					}
 				}))
 			})
 			room.Effect(fade)
-			nui.Effect(func() {
+			ui.Effect(func() {
 				laid.rev.Get()
 				standing := t.ink == nil
-				fade.margin = nui.Point{Y: deskEdgeWidth(t.main.size) + 2}
+				fade.margin = ui.Point{Y: deskEdgeWidth(t.main.size) + 2}
 				if standing {
-					fade.margin = nui.Point{X: fade.margin.Y}
+					fade.margin = ui.Point{X: fade.margin.Y}
 				}
 				fade.set(t.off, t.run, standing)
 				room.Repaint()
@@ -467,24 +466,24 @@ func (a *app) deskWords(laid *live, t *deskText, alpha, y func() float32) {
 // side the lines line up by, grown downward.
 func (a *app) deskPill(laid *live) {
 	sc := &a.desk.scene
-	w, h := nui.NewAnimated(sc.body.W, nui.Animation{}), nui.NewAnimated(sc.body.H, nui.Animation{})
-	size := func() nui.Size { return nui.Size{Width: sc.body.W, Height: sc.body.H} }
-	nui.Watch(from(laid, size), func(to, _ nui.Size) {
-		var anim nui.Animation
+	w, h := ui.NewAnimated(sc.body.W, ui.Animation{}), ui.NewAnimated(sc.body.H, ui.Animation{})
+	size := func() ui.Size { return ui.Size{Width: sc.body.W, Height: sc.body.H} }
+	ui.Watch(from(laid, size), func(to, _ ui.Size) {
+		var anim ui.Animation
 		switch {
 		case sc.vertical || a.settings.DeskStill || a.motion == motionOff:
 			w.Jump(to.Width)
 			h.Jump(to.Height)
 			return
 		case a.motion == motionFull:
-			anim.Spring = nui.SpringOptions{Duration: deskSwapIn}
+			anim.Spring = ui.SpringOptions{Duration: deskSwapIn}
 		default:
 			anim.Duration = deskSwapLiteIn
 		}
 		w.Animate(to.Width, anim)
 		h.Animate(to.Height, anim)
 	})
-	pill := nui.Box().PassThrough(true).Style(deskLayer).Draw(func(p *nui.Painter, layer nui.Rect) {
+	pill := ui.Box().PassThrough(true).Style(deskLayer).Draw(func(p *ui.Painter, layer ui.Rect) {
 		if sc.pill.A == 0 {
 			return
 		}
@@ -494,9 +493,9 @@ func (a *app) deskPill(laid *live) {
 			r.W, r.H, radius = w.Peek(), h.Peek(), 26
 		}
 		r.X, r.Y = r.X+layer.X, r.Y+layer.Y
-		nPainter{p}.Fill(r, sc.pill, min(radius, r.H/2))
+		winPainter{p}.Fill(r, sc.pill, min(radius, r.H/2))
 	})
-	nui.Effect(func() {
+	ui.Effect(func() {
 		laid.rev.Get()
 		w.Get()
 		h.Get()
@@ -511,7 +510,7 @@ func (a *app) deskPill(laid *live) {
 // lyrics deskToolsRoom off the screen's top, the room over them in their
 // window (#109).
 func (a *app) deskHandle(over func() bool) {
-	e := nui.Box().Style(deskLayer, s.Cursor(func() s.CursorShape {
+	e := ui.Box().Style(deskLayer, s.Cursor(func() s.CursorShape {
 		if over() {
 			return s.CursorGrab
 		}
@@ -523,21 +522,21 @@ func (a *app) deskHandle(over func() bool) {
 		return
 	}
 	d := &a.desk.drag
-	e.OnPointer(func(ev nui.PointerEvent) {
+	e.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
-		case nui.PointerPress:
+		case ui.PointerPress:
 			// The window there to move or not, as it is: none in tests.
 			d.on = ev.Button == 0 && !a.settings.DeskLock && a.deskWin != nil && mygo.App.IsReady()
 			if d.on {
 				b := a.deskWin.Bounds()
 				d.from, d.win = mygo.Screen.CursorScreenPoint(), mygo.Point{X: b.X, Y: b.Y}
 			}
-		case nui.PointerMove:
+		case ui.PointerMove:
 			if d.on && a.deskWin != nil {
 				p := mygo.Screen.CursorScreenPoint()
 				a.deskWin.SetPosition(d.win.X+p.X-d.from.X, d.win.Y+p.Y-d.from.Y)
 			}
-		case nui.PointerRelease, nui.PointerCancel:
+		case ui.PointerRelease, ui.PointerCancel:
 			if d.on {
 				d.on = false
 				// Kept on the desktop, back under the others once let go.

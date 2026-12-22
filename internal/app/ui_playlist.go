@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	mygostyle "github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/player"
@@ -39,8 +41,6 @@ type plView struct {
 	// backRow is the row the albums showed at the top as one opened, to go
 	// back to (ui_album_open.go).
 	backRow int
-	// move is an album to open or close as the list builds next.
-	move *albumMove
 }
 
 // albumGroup is an album's songs, together in a list sorted by album: from
@@ -334,31 +334,29 @@ func (a *app) sortShown(tracks []music.Track) {
 
 // toolRows lists tracks as trackRows does, with listTools under the header,
 // and footer, if any, after them.
-func (a *app) toolRows(c *ui.Context, tracks []music.Track, covers bool, header func(c *ui.Context), footer ...func(c *ui.Context)) {
-	if a.plView.route == a.route {
-		a.albumMoved(c.Now())
-	}
-	shown := a.listShown(tracks)
-	var foot []func(c *ui.Context)
-	if len(shown) == 0 && len(tracks) > 0 {
-		foot = append(foot, func(c *ui.Context) { a.empty(c, "没有匹配的歌曲") })
-	}
-	foot = append(foot, footer...)
-	groups := a.plView.groups
-	g, open := a.albumOpen()
-	if open {
-		// The album's own head says which it is: no title over its songs.
-		groups = nil
-	}
-	withTools := func(c *ui.Context) {
-		if open {
-			a.albumHead(c, g, shown)
-		} else {
-			header(c)
+func (a *app) toolRows(tracks func() []music.Track, covers bool, header func(), footer ...func()) {
+	shown := func() []music.Track { return a.listShown(tracks()) }
+	foot := append([]func(){func() {
+		when(func() bool { return len(shown()) == 0 && len(tracks()) > 0 }, func() { a.empty("没有匹配的歌曲") })
+	}}, footer...)
+	groups := func() []albumGroup {
+		shown()
+		if _, open := a.albumOpen(); open {
+			// The album's own head says which it is: no title over its songs.
+			return nil
 		}
-		a.listTools(c, tracks, shown)
+		return a.plView.groups
 	}
-	a.trackRowsGrouped(c, shown, groups, covers, withTools, foot...)
+	a.trackRowsGrouped(shown, groups, covers, func() {
+		// Made anew as an album opens and closes (trackRowKey.of).
+		shown()
+		if g, open := a.albumOpen(); open {
+			a.albumHead(g, shown)
+		} else {
+			header()
+		}
+		a.listTools(tracks, shown)
+	}, foot...)
 }
 
 // pageArt is the picture a page opens under, if it has one: a cover held from
@@ -407,11 +405,11 @@ func (a *app) pageArt() string {
 // headCover is the cover in a page's header, which a flight lands on and
 // leaves from. From the top: the words beside it grow down, or a long name
 // would push it from where its skeleton and the flight to it put it.
-func (a *app) headCover(c *ui.Context, url string) {
-	cover := ui.Box(c).Size(212, 212).Radius(14).Shadow(0, 18, 40, -10, a.pal.cardShade).AlignSelf(ui.Start)
-	a.headAt = cover.LayoutBounds()
-	a.landCover(c, cover)
-	cover.Children(func() { a.pageCover(c, url) })
+func (a *app) headCover(url func() string) {
+	cover := ui.Box().Style(square(212), s.Shrink(0), s.Radius(14), s.Shadow(s.BoxShadow{Y: 18, Blur: 40, Spread: -10, Color: pal.cardShade}), s.AlignSelf(s.Start))
+	a.headAt = cover
+	a.landCover(cover)
+	cover.Children(func() { a.pageCover(now(url)) })
 }
 
 // trackWords is what a song can be found by, in lower case.
@@ -524,26 +522,28 @@ func randomPlayable(tracks []music.Track) int {
 	return ok[rand.IntN(len(ok))]
 }
 
-// pageAura fills the top of a page with a cover, blurred, fading
+// pageAura fills the top of a page with its cover, blurred, fading
 // into the page: it stays as the header scrolls away, fainter, for the songs
 // to read over. It is drawn on the page, under all of it.
-func (a *app) pageAura(page ui.Element, url string) {
-	bmp := backdrop(a.art.get(sizedImage(url, 600), true))
-	in := artIn(page, bmp)
-	if in <= 0 {
-		return
-	}
-	bg := a.pal.bg
-	strength := float32(0.42)
-	if a.pal.dark {
-		strength = 0.6
-	}
-	page.Draw(func(p *ui.Painter, r ui.Rect) {
-		gone := clamp01(a.headGone / 420)
+func (a *app) pageAura() {
+	pic := ui.NewMemo(now(func() *ui.Bitmap { return backdrop(a.art.get(sizedImage(a.pageArt(), 600), true)) }))
+	in := ui.AnimateTo(nArtIn(func() bool { return pic.Get() != nil }).Get, ui.Animation{Duration: time.Nanosecond})
+	box := ui.Box().PassThrough(true).Style(fills)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		bmp, bg := pic.Peek(), a.pal.bg
+		if bmp == nil {
+			return
+		}
+		strength := float32(0.42)
+		if a.pal.dark {
+			strength = 0.6
+		}
+		gone := clamp01(a.headGone() / 420)
 		area := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: min(r.H, 620)}
-		p.ImageRegion(bmp, ui.Rect{}, area, ui.ImageOptions{Tint: white.Alpha(strength * in * (1 - 0.6*gone))})
+		p.ImageRegion(bmp, ui.Rect{}, area, ui.ImageOptions{Tint: white.Alpha(strength * in.Peek() * (1 - 0.6*gone))})
 		p.FillGradient(area, ui.LinearGradient{Angle: 180, Oklab: true, From: bg.Alpha(0.08), To: bg}, 0)
 	})
+	redrawn(box, func() { pic.Get(); in.Get(); a.headGone() })
 }
 
 type stackCover struct {
@@ -554,314 +554,217 @@ type stackCover struct {
 // coverStack piles the covers of the first songs beside what a playlist says,
 // and fans them out under the pointer, as the daily card's. A narrow window
 // has no room for it, nor a list of a single album.
-func (a *app) coverStack(c *ui.Context, tracks []music.Track) {
-	var items []stackCover
-	for i := range tracks {
-		url := tracks[i].Album.ImageURL
-		if url == "" || slices.ContainsFunc(items, func(it stackCover) bool { return it.url == url }) {
-			continue
+func (a *app) coverStack(tracks func() []music.Track) {
+	fits := a.stackFits()
+	a.coverStackItems(fits, func() []stackCover {
+		var items []stackCover
+		tracks := tracks()
+		for i := range tracks {
+			url := tracks[i].Album.ImageURL
+			if url == "" || slices.ContainsFunc(items, func(it stackCover) bool { return it.url == url }) {
+				continue
+			}
+			items = append(items, stackCover{key: a.trackCoverKey(&tracks[i]), url: url})
+			if len(items) == 3 {
+				break
+			}
 		}
-		items = append(items, stackCover{key: a.trackCoverKey(&tracks[i]), url: url})
-		if len(items) == 3 {
-			break
-		}
-	}
-	if !a.stackFits(c) {
-		return // the buttons need the room
-	}
-	a.coverStackItems(c, items)
+		return items
+	})
 }
 
 // coverStackURLs piles the covers of a page's first songs, where there is
 // room for three.
-func (a *app) coverStackURLs(c *ui.Context, urls []string) {
-	items := make([]stackCover, len(urls))
-	for i, url := range urls {
-		items[i] = stackCover{url: url}
-	}
-	a.coverStackItems(c, items)
+func (a *app) coverStackURLs(urls func() []string) {
+	a.coverStackItems(just(true), func() []stackCover {
+		urls := urls()
+		items := make([]stackCover, len(urls))
+		for i, url := range urls {
+			items[i] = stackCover{url: url}
+		}
+		return items
+	})
 }
 
-func (a *app) coverStackItems(c *ui.Context, items []stackCover) {
-	if a.pageWidth(c) < 860 {
-		return
-	}
-	if len(items) < 3 {
-		return
-	}
-	stack := ui.Box(c.Key("stack")).Size(204, 164).Shrink(0).AlignSelf(ui.Center).Label("页面中的封面")
-	if a.motion != motionOff {
-		stack.Transition(ui.ElementTransition{Animation: &motionFade, Colors: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
-	}
-	fanned := stack.Hovered()
-	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 460 * time.Millisecond, Bounce: 0.18}}
-	stack.Children(func() {
-		for i := 2; i >= 0; i-- {
-			k := float32(i)
-			pose := ui.Pose{Rotate: -6 * k, X: -20 * k}
-			if fanned {
-				pose = ui.Pose{Rotate: -11 * k, X: -36 * k, Y: -4 * k}
-			}
-			cov := ui.Box(c.Key(i)).Absolute().Right(0).Top(16).Size(132, 132).Radius(14).
-				Opacity(1-0.14*k).Shadow(0, 10, 22, -6, ui.RGBA(0, 0, 0, 0.4))
-			cov.AnimatePose(pose, spring)
-			cov.Children(func() { a.coverFillBox(c, items[i].key, items[i].url, 240, 96, 14) })
+func (a *app) coverStackItems(fits func() bool, items func() []stackCover) {
+	list := ui.NewMemoFunc(now(items), slices.Equal[[]stackCover])
+	wide := now(func() bool { return a.pageWidth() >= 860 })
+	ui.Show(func() bool { return len(list.Get()) >= 3 && wide() && fits() }, func() {
+		stack := ui.Box().Style(s.Width(204), s.Height(164), s.Shrink(0), s.AlignSelf(s.Center)).Label("页面中的封面")
+		if a.motion != motionOff {
+			stack.Style(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: motionFade}))
 		}
+		fanned := hovering(stack)
+		spring := ui.Animation{Spring: ui.SpringOptions{Duration: 460 * time.Millisecond, Bounce: 0.18}}
+		stack.Children(func() {
+			for i := 2; i >= 0; i-- {
+				k := float32(i)
+				item := func() stackCover {
+					if l := list.Get(); i < len(l) {
+						return l[i]
+					}
+					return stackCover{}
+				}
+				ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(16), square(132), s.Radius(14), s.Opacity(1-0.14*k),
+					s.Shadow(s.BoxShadow{Y: 10, Blur: 22, Spread: -6, Color: s.RGBA(0, 0, 0, 0.4)}),
+					s.Rotate(-6*k), s.X(-20*k), s.When(fanned, s.Rotate(-11*k), s.X(-36*k), s.Y(-4*k)),
+					ui.Animate(&ui.Transition{Pose: true, Animation: spring})).Children(func() {
+					a.coverIn(coverOf{url: func() string { return item().url }, px: just(240), small: 96, same: func() any {
+						if it := item(); it.key != nil {
+							return it.key
+						}
+						return item().url
+					}}, 14, nil)
+				})
+			}
+		})
 	})
 }
 
 // listTools are over a list of songs: how many there are and how long they
 // play, a search among them, and how they are sorted.
-func (a *app) listTools(c *ui.Context, tracks, shown []music.Track) {
-	if len(tracks) == 0 {
-		return
+func (a *app) listTools(tracks, shown func() []music.Track) {
+	v := &a.plView
+	// An album open counts its own songs (ui_album_open.go).
+	_, open := a.albumOpen()
+	when(func() bool { return len(tracks()) > 0 }, func() {
+		ui.Row().Style(s.MinHeight(32), s.Gap(10), s.Align(s.Center), s.Margin(0, 12, 10, 12)).Children(func() {
+			counted := tracks
+			if open {
+				counted = shown
+			}
+			total := ui.NewMemo(now(func() [2]time.Duration {
+				var t time.Duration
+				list := counted()
+				for i := range list {
+					t += list[i].Length()
+				}
+				return [2]time.Duration{t, time.Duration(len(list))}
+			}))
+			count := ui.Text(now(func() string {
+				if strings.TrimSpace(v.query) != "" {
+					return fmt.Sprintf("找到 %d 首", len(shown()))
+				}
+				if all, ok := a.artistSongsInAll(tracks()); ok && !open {
+					// How long they play is known once all are loaded.
+					return fmt.Sprintf("共 %d 首 · 已加载 %d 首", all, len(tracks()))
+				}
+				t := total.Get()
+				return fmt.Sprintf("共 %d 首 · %s", t[1], longTime(t[0]))
+			})).Style(s.FontSize(12.5), s.TextColor(pal.muted), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true))
+			count.Tooltip(now(func() string {
+				if a.orderable(tracks()) != nil {
+					return "拖动歌曲可调整顺序"
+				}
+				return ""
+			}))
+			// In its own order, all of it, there is nothing to search or sort.
+			when(func() bool { return a.route.page != pagePlaylist || !a.ordering(a.openPlaylist()) }, func() { a.listSorting(open) })
+		})
+	})
+}
+
+// listSorting is the search among the songs of a list, and how they are
+// sorted.
+func (a *app) listSorting(open bool) {
+	v := &a.plView
+	// Back to the song playing is a button floating over the list
+	// (listFloats), as it scrolls out of view.
+	// A playlist's and the downloads' own menus start theirs.
+	if pg := a.route.page; pg != pagePlaylist && pg != pageDownloads && pg != pageLocal {
+		a.batchEntry()
 	}
-	p, v := a.pal, &a.plView
-	ui.Row(c.Key("tools")).MinHeight(32).Gap(10).AlignItems(ui.Center).Margin(0, 12, 10, 12).Children(func() {
-		// An album open counts its own songs (ui_album_open.go).
-		_, open := a.albumOpen()
-		counted := tracks
-		if open {
-			counted = shown
-		}
-		var total time.Duration
-		for i := range counted {
-			total += counted[i].Length()
-		}
-		line := fmt.Sprintf("共 %d 首 · %s", len(counted), longTime(total))
-		if all, ok := a.artistSongsInAll(tracks); ok && !open {
-			// How long they play is known once all are loaded.
-			line = fmt.Sprintf("共 %d 首 · 已加载 %d 首", all, len(tracks))
-		}
-		if strings.TrimSpace(v.query) != "" {
-			line = fmt.Sprintf("找到 %d 首", len(shown))
-		}
-		count := ui.Text(c, line).FontSize(12.5).TextColor(p.muted).Grow(1).Shrink(1).MinWidth(0).SingleLine()
-		if a.orderable(tracks) != nil {
-			count.Tooltip("拖动歌曲可调整顺序")
-		}
-		if a.route.page == pagePlaylist && a.ordering(a.openPlaylist()) {
-			// In its own order, all of it: nothing to search or sort.
-			return
-		}
-		// Back to the song playing is a button floating over the list
-		// (listFloats), as it scrolls out of view.
-		// A playlist's and the downloads' own menus start theirs.
-		if pg := a.route.page; pg != pagePlaylist && pg != pageDownloads && pg != pageLocal {
-			a.batchEntry(c)
-		}
-		field := ui.Row(c).Width(210).Height(32).PaddingX(12).Gap(7).Radius(999).AlignItems(ui.Center)
-		if c.Focused(a.filterBox) {
-			field.Background(p.bg).Shadow(0, 0, 0, 3, p.accent.Alpha(0.25)).Border(1, p.accent.Alpha(0.6))
-		} else {
-			field.Background(p.hover).Border(1, p.hairline)
-		}
-		field.Children(func() {
-			ui.Icon(c, iconSearch).Size(13, 13).TextColor(p.muted)
-			ui.TextInputBase(c.Key("filter"), &v.query).Bind(&a.filterBox).Grow(1).MinWidth(0).
-				Placeholder("在列表内搜索").FontSize(12.5).Label("在列表内搜索")
-			if v.query != "" && iconButton(c.Key("clear"), iconX, 11, p.muted, "清除搜索").Size(20, 20).Clicked() {
-				v.query = ""
-			}
+	field := ui.Row().Style(s.Width(210), s.Height(32), s.PaddingX(12), s.Gap(7), s.Radius(999), s.Align(s.Center), s.Background(pal.hover), s.BorderWidth(1), s.BorderColor(pal.hairline),
+		s.FocusWithin(s.Background(pal.bg), s.Shadow(s.BoxShadow{Spread: 3, Color: pal.accent.Alpha(0.25)}), s.BorderColor(pal.accent.Alpha(0.6))))
+	field.Children(func() {
+		ui.Icon(iconSearch).Style(square(13), s.TextColor(pal.muted))
+		query := a.typed(func() *string { return &v.query })
+		a.filterBox = ui.TextInputBase(query).Placeholder("在列表内搜索").Label("在列表内搜索").Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5))
+		ui.Show(func() bool { return query.Get() != "" }, func() {
+			iconButton(iconX, 11, pal.muted, "清除搜索").Style(square(20)).OnClick(func() { query.Set("") })
 		})
-		sort := ui.ButtonBase(c.Key("sort")).Height(32).PaddingX(12).Gap(6).Radius(999).AlignItems(ui.Center).FocusRing(false).Label("排序")
-		bg := p.hover
-		if sort.Hovered() {
-			bg = p.press
+	})
+	when(func() bool { return len(v.all) > 1 }, func() {
+		a.albumIndexButton(v)
+		when(func() bool { return v.sort == sortAlbum && a.albumGridPage() && !open }, a.albumViewSwitch)
+	})
+	sort := ui.ButtonBase().FocusRing(false).Label("排序").Style(s.Height(32), s.PaddingX(12), s.Gap(6), s.Radius(999), s.Align(s.Center),
+		s.Background(pal.hover), s.Hover(s.Background(pal.press)), turnColors)
+	sort.Children(func() {
+		ui.Text(now(func() string { return plSorts[v.sort] })).Style(s.FontSize(12.5), s.SingleLine(true))
+		ui.Icon(iconDown).Style(square(12), s.TextColor(pal.muted))
+	})
+	sort.OnClick(func() {
+		acts := make([]menuAction, len(plSorts))
+		for i, label := range plSorts {
+			acts[i] = menuAction{label: label, checked: i == v.sort, do: func() { v.sort = i }}
 		}
-		sort.Background(sort.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
-		sort.Children(func() {
-			ui.Text(c, plSorts[v.sort]).FontSize(12.5).SingleLine()
-			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.muted)
-		})
-		if len(v.all) > 1 {
-			a.albumIndexButton(c, v)
-			if v.sort == sortAlbum && a.albumGridPage() && !open {
-				a.albumViewSwitch(c)
-			}
-		}
-		if sort.Clicked() {
-			acts := make([]menuAction, len(plSorts))
-			for i, label := range plSorts {
-				acts[i] = menuAction{label: label, checked: i == v.sort, do: func() { v.sort = i }}
-			}
-			a.menuBelow(sort, false, [][]menuAction{acts}, nil)
-		}
+		a.menuBelow(sort, false, [][]menuAction{acts}, nil)
 	})
 }
 
 // playlistTop is a playlist over the page once its header has scrolled away,
 // in the strip along the window's top, by the back button: a click goes back
 // to the header, and the button plays it.
-func (a *app) playlistTop(c *ui.Context) {
-	pl := a.playlists[a.route.ref]
-	if a.route.page != pagePlaylist || pl == nil {
-		return
-	}
-	if a.batchActive(a.route.ref) {
-		return
-	}
-	p := a.pal
-	// As tall as its cover and button with their padding, whatever the
-	// font: Pango's taller line stretched it and the button sat low in
-	// it (#108).
-	bar := ui.Row(c.Key("list-top")).Gap(10).AlignItems(ui.Center).Margin(0, 0, 0, 8).Padding(4, 4, 4, 4).Height(36)
-	k := b2f(a.headGone > 250)
-	if a.motion != motionOff {
-		k = bar.AnimateTo("in", k, motionPane)
-	}
-	if k <= 0 {
-		return
-	}
-	// On a pane of its own: the songs scroll under it.
-	a.pane(bar, 20, false).Opacity(k)
-	if a.motion == motionFull {
-		bar.Translate(0, 6*(1-k))
-	}
-	bar.Children(func() {
-		up := ui.ButtonBase(c.Key("up")).Height(28).Gap(10).AlignItems(ui.Center).FocusRing(false).Label("回到歌单开头")
-		up.Children(func() {
-			a.cover(c, a.playlistCover(a.route.ref, pl), 96, 28, 8)
-			ui.Text(c, pl.Name).FontSize(13.5).FontWeight(700).SingleLine().MaxWidth(320)
-		})
-		if up.Clicked() {
-			a.trackList.ScrollTo(0, ui.Start)
+func (a *app) playlistTop() {
+	list := func() *music.Playlist {
+		if a.route.page != pagePlaylist || a.batchActive(a.route.ref) {
+			return nil
 		}
-		play := iconButton(c.Key("list-play"), iconPlay, 13, p.onAccent, "播放").Size(28, 28).Background(p.accent).AlignSelf(ui.Center)
-		if play.Clicked() {
-			a.playList(pl.Tracks, false)
-		}
-	})
-}
-
-// How the visible rows of a list come in, one after another, once it opens.
-const (
-	rowStep   = 24 * time.Millisecond
-	rowTime   = 280 * time.Millisecond
-	rowSpread = 360 * time.Millisecond
-	// rowsWaitMost is how long the rows wait for the list's first layout
-	// before showing without their entrance: a list that is built but not
-	// laid out, as in a minimized window, would otherwise keep them hidden
-	// and ask for frames on end.
-	rowsWaitMost = 250 * time.Millisecond
-)
-
-// rowsWaitedOut drops the entrance once the rows have waited for the
-// list's layout too long.
-func (a *app) rowsWaitedOut(c *ui.Context) bool {
-	if a.rowsPending && c.Now().Sub(a.rowsWaited) > rowsWaitMost {
-		a.rowsPending, a.rowsStart, a.rowsCount = false, 0, 0
-		return true
+		return a.playlists[a.route.ref]
 	}
-	return false
-}
-
-// listOpened prepares the one-time entrance for the tracks visible when this
-// page's list first lays out: a cover on its way gets a head start, and back
-// to a list, it is there already.
-func (a *app) listOpened(c *ui.Context, items []int, grid bool) {
-	if a.rowsRoute != a.route {
-		if len(items) == 0 {
+	by(func() music.Ref {
+		if list() == nil {
+			return music.Ref{}
+		}
+		return a.route.ref
+	}, func(ref music.Ref) {
+		if ref.IsZero() {
 			return
 		}
-		a.rowsRoute = a.route
-		a.rowsPending, a.rowsStart, a.rowsCount = false, 0, 0
-		if grid || a.pageDir < 0 || a.motion != motionFull {
-			a.rowsAt = time.Time{}
-			return
-		}
-		a.rowsAt = c.Now()
-		if a.flight.url != "" {
-			a.rowsAt = a.rowsAt.Add(180 * time.Millisecond)
-		}
-		// An empty list shown earlier on this route may already have laid out
-		// trackList; reset it so Visible waits for these tracks to lay out.
-		if first, last := a.trackList.Visible(); last >= first {
-			a.trackList = ui.ListState{}
-			a.trackList.Visible()
-		}
-		a.rowsPending, a.rowsWaited = true, c.Now()
-		c.AnimationFrame()
-		return
-	}
-	if !a.rowsPending || a.rowsWaitedOut(c) {
-		return
-	}
-	if grid || len(items) == 0 || a.motion != motionFull {
-		a.rowsPending, a.rowsStart, a.rowsCount = false, 0, 0
-		return
-	}
-	first, last := a.trackList.Visible()
-	if last < first {
-		c.AnimationFrame()
-		return
-	}
-	a.rowsPending = false
-	a.rowsStart, a.rowsCount = visibleTrackRange(items, first, last)
-}
-
-// visibleTrackRange maps trackList's visible row range [first, last] to the
-// contiguous song indices it covers, skipping the header, group titles, and
-// footers.
-func visibleTrackRange(items []int, first, last int) (start, count int) {
-	if last < first || len(items) == 0 {
-		return 0, 0
-	}
-	lo := max(0, first-1)
-	hi := min(len(items)-1, last-1)
-	end := -1
-	for slot := lo; slot <= hi; slot++ {
-		if idx := items[slot]; idx >= 0 {
-			if end < 0 {
-				start = idx
+		held := list()
+		pl := func() *music.Playlist {
+			if got := a.playlists[ref]; got != nil {
+				held = got
 			}
-			end = idx
+			return held
 		}
-	}
-	if end < 0 {
-		return 0, 0
-	}
-	return start, end - start + 1
-}
-
-// rowIn returns how far song i has come in, from 0 to 1.
-func (a *app) rowIn(c *ui.Context, i int) float32 {
-	if a.motion != motionFull {
-		return 1
-	}
-	if a.rowsPending && !a.rowsWaitedOut(c) {
-		c.AnimationFrame()
-		return 0
-	}
-	if a.rowsCount <= 0 || i < a.rowsStart || i >= a.rowsStart+a.rowsCount {
-		return 1
-	}
-	intervals := time.Duration(a.rowsCount - 1)
-	step := min(rowStep, rowSpread/max(1, intervals))
-	elapsed := c.Now().Sub(a.rowsAt)
-	if elapsed >= rowTime+intervals*step {
-		a.rowsCount = 0
-		return 1
-	}
-	t := float32(elapsed-time.Duration(i-a.rowsStart)*step) / float32(rowTime)
-	if t >= 1 {
-		return 1
-	}
-	c.AnimationFrame()
-	t = 1 - clamp01(t)
-	return 1 - t*t*t
+		on := func() bool { return a.headGone() > 250 }
+		k := func() float32 { return b2f(now(on)()) }
+		if a.motion != motionOff {
+			k = easedOn(on, motionPane).Get
+		}
+		ui.Show(func() bool { return k() > 0 }, func() {
+			// As tall as its cover and button with their padding, whatever the
+			// font: Pango's taller line stretched it and the button sat low in
+			// it (#108). On a pane of its own: the songs scroll under it.
+			bar := ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Margin(0, 0, 0, 8), s.Padding(4), s.Height(36), ui.LiveOpacity(k))
+			a.pane(bar, 20, false)
+			if a.motion == motionFull {
+				bar.Style(ui.LivePose(func() s.Transform { return s.Transform{Y: 6 * (1 - k())} }))
+			}
+			bar.Children(func() {
+				ui.ButtonBase().FocusRing(false).Label("回到歌单开头").Style(s.Height(28), s.Gap(10), s.Align(s.Center)).Children(func() {
+					a.cover(now(func() string { return a.playlistCover(ref, pl()) }), 96, 28, 8)
+					ui.Text(now(func() string { return pl().Name })).Style(s.FontSize(13.5), s.FontWeight(700), s.SingleLine(true), s.MaxWidth(320))
+				}).OnClick(func() { a.trackList.ScrollTo(0, s.Start) })
+				iconButton(iconPlay, 13, pal.onAccent, "播放").Style(square(28), s.Background(pal.accent), s.Hover(s.Background(pal.accent)), s.AlignSelf(s.Center)).
+					OnClick(func() { a.playList(pl().Tracks, false) })
+			})
+		})
+	})
 }
 
 // rowTint is the color of a song's cover for its row under the pointer, if
 // the cover is here and has one.
-func (a *app) rowTint(url string) (ui.Color, bool) {
+func (a *app) rowTint(url string) (mygostyle.Color, bool) {
 	art := a.art.peek(sizedImage(url, 96))
 	if art == nil || art.failed {
-		return ui.Color{}, false
+		return mygostyle.Color{}, false
 	}
 	h, s, _ := hsv(float64(art.tint.R)/255, float64(art.tint.G)/255, float64(art.tint.B)/255)
 	if s < 0.15 {
-		return ui.Color{}, false
+		return mygostyle.Color{}, false
 	}
 	v := 0.55
 	if a.pal.dark {

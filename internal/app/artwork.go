@@ -13,10 +13,9 @@ import (
 	"weak"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
 
 	"github.com/nya-owo/cloudy/internal/scene"
 )
@@ -24,20 +23,16 @@ import (
 // artwork is a cover, decoded and ready to draw, with what the player
 // derives from it: its color, and a blurred copy to fill a backdrop.
 type artwork struct {
-	bmp *ui.Bitmap
-	// data is what bmp was decoded from, which it keeps too, and pic the
-	// same picture for the windows on the new engine (picture).
-	data     []byte
-	pic      *nui.Bitmap
+	bmp      *ui.Bitmap
 	sticker  *stickerAnimation
 	backdrop *ui.Bitmap
-	tint     ui.Color // the cover's most vivid color
+	tint     style.Color // the cover's most vivid color
 	// light is how light the cover is on the whole, 0 black to 1 white,
 	// for a cover with a backdrop: a dark one is lifted on a light page.
 	light float32
 	// palette is what the cover is made of, its ground first
 	// (coverPalette), for Now Playing's covers, which have a backdrop.
-	palette []ui.Color
+	palette []style.Color
 	// scene is what 换景 sees of it, for a cover with a backdrop.
 	scene   scene.Cover
 	failed  bool
@@ -263,7 +258,7 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 	if err != nil {
 		return nil, err
 	}
-	a := &artwork{bmp: bmp, data: b, tint: dominantColor(img), size: len(b)}
+	a := &artwork{bmp: bmp, tint: dominantColor(img), size: len(b)}
 	if backdrop {
 		blurred := blurImage(img)
 		a.backdrop = ui.NewBitmap(blurred)
@@ -409,7 +404,7 @@ func meanLight(img image.Image) float32 {
 	small := shrink(img, 16)
 	sum, n := 0.0, 0
 	for i := 0; i < len(small.Pix); i += 4 {
-		sum += luminance(ui.RGB(small.Pix[i], small.Pix[i+1], small.Pix[i+2]))
+		sum += luminance(style.RGB(small.Pix[i], small.Pix[i+1], small.Pix[i+2]))
 		n++
 	}
 	if n == 0 {
@@ -448,7 +443,7 @@ func shrink(img image.Image, n int) *image.RGBA {
 
 // dominantColor returns the most vivid color that covers much of img: the
 // hue that its saturated pixels share most, at their mean.
-func dominantColor(img image.Image) ui.Color {
+func dominantColor(img image.Image) style.Color {
 	small := shrink(img, 24)
 	const buckets = 18
 	var weight [buckets]float64
@@ -474,10 +469,10 @@ func dominantColor(img image.Image) ui.Color {
 	}
 	if weight[best] < 2 {
 		n := float64(len(small.Pix) / 4)
-		return ui.RGB(uint8(gray[0]/n*255), uint8(gray[1]/n*255), uint8(gray[2]/n*255))
+		return style.RGB(uint8(gray[0]/n*255), uint8(gray[1]/n*255), uint8(gray[2]/n*255))
 	}
 	w := weight[best]
-	return ui.RGB(uint8(sum[best][0]/w*255), uint8(sum[best][1]/w*255), uint8(sum[best][2]/w*255))
+	return style.RGB(uint8(sum[best][0]/w*255), uint8(sum[best][1]/w*255), uint8(sum[best][2]/w*255))
 }
 
 func hsv(r, g, b float64) (h, s, v float64) {

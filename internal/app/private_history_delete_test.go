@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -33,6 +33,8 @@ func TestPrivateHistoryRemovesDeletedMessages(t *testing.T) {
 			manual := func(page music.HistoryPage, err error) {
 				chat.err = ""
 				a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.ID, chat.gen, 0, page, err)
+
+				a.redraw()
 			}
 			manual(music.HistoryPage{Items: []music.PrivateMessage{first, middle, last}, Before: first.Time, Authoritative: true}, nil)
 			defer a.stopPrivateInbox()
@@ -59,9 +61,19 @@ func TestPrivateHistoryRemovesDeletedMessages(t *testing.T) {
 				t.Fatal("a failed refresh removed a message")
 			}
 			chat.arriving = map[privateMessageIdentity]*privateBubbleEntrance{privateMessageID(middle): {}}
-			if !reply(page, nil) || chat.historyRows != nil || len(chat.arriving) != 0 || len(chat.messages) != 2 {
+			a.redraw()
+			replied := reply(page, nil)
+			chat.prepareHistoryRows() // remade only if the reply let the old rows go
+			shown := 0
+			for _, row := range chat.historyRows {
+				if row.key.kind == privateHistoryMessage {
+					shown++
+				}
+			}
+			if !replied || shown != 2 || len(chat.arriving) != 0 || len(chat.messages) != 2 {
 				t.Fatal("deleting B did not invalidate rows and discard only its entrance")
 			}
+			a.redraw()
 			tt.Frame()
 			if _, visible := tt.Find(middle.Text); visible {
 				t.Fatal("B is still visible after server deletion")
@@ -72,6 +84,7 @@ func TestPrivateHistoryRemovesDeletedMessages(t *testing.T) {
 			page.Items = page.Items[:1]
 			// Simulate unread remaining on the deleted tail (user had not read it locally).
 			chat.unread, chat.readAt, chat.serverUnreadAt = 1, 0, last.Time
+			a.redraw()
 			reply(page, nil)
 			preview := slices.IndexFunc(a.dm.contacts, func(item music.Conversation) bool { return item.User.ID == user.ID })
 			if a.dm.contacts[preview].Summary != first.Text || a.dm.contacts[preview].Time != first.Time {
@@ -82,6 +95,7 @@ func TestPrivateHistoryRemovesDeletedMessages(t *testing.T) {
 				t.Fatalf("tail deletion left stale serverUnreadAt=%d blocking server zero (unread=%d)", chat.serverUnreadAt, chat.unread)
 			}
 			reply(music.HistoryPage{Items: []music.PrivateMessage{}, Authoritative: true}, nil)
+			a.redraw()
 			tt.Frame()
 			if len(chat.messages) != 0 || len(chat.arriving) != 0 || !slices.ContainsFunc(chat.historyRows, func(row privateHistoryEntry) bool {
 				return row.key.kind == privateHistoryEmpty

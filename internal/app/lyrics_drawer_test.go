@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -41,6 +41,7 @@ func TestLyricsStayPutUnderTheDrawer(t *testing.T) {
 	}
 	tt.Frame()
 	a.pl.Seek(20*8*time.Second + time.Second)
+	a.redraw()
 	settle()
 	// inSight is where the line sung is, failing when it is not built or
 	// not in the view.
@@ -68,9 +69,11 @@ func TestLyricsStayPutUnderTheDrawer(t *testing.T) {
 	}
 	was := inSight("before")
 	a.npComments = true
+	a.redraw()
 	settle()
 	stays("drawer out", was)
 	a.npComments = false
+	a.redraw()
 	settle()
 	stays("drawer back", was)
 }

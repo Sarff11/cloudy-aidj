@@ -9,8 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/audio"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -18,7 +17,7 @@ import (
 
 type testTrayPopup struct {
 	visible, destroyed bool
-	tt                 *nui.Tester // the menu it holds, once shown
+	tt                 *ui.Tester // the menu it holds, once shown
 	view               func()
 	pending            []func()
 	close              func(*mygo.CloseEvent)
@@ -26,7 +25,7 @@ type testTrayPopup struct {
 
 func (w *testTrayPopup) Show() {
 	w.visible = true
-	w.tt = nui.NewTester(w.view, trayPopupWidth, trayPopupHeight)
+	w.tt = ui.NewTester(w.view, trayPopupWidth, trayPopupHeight)
 	w.tt.Frame()
 }
 func (w *testTrayPopup) Hide()            { w.visible = false }
@@ -88,6 +87,8 @@ func TestTrayPopupCommands(t *testing.T) {
 		if !w.destroyed {
 			t.Fatal("closed menu retained its renderer")
 		}
+
+		a.redraw()
 	}
 	// The player's buttons act and leave the menu open, for the next
 	// press (#212).
@@ -105,6 +106,8 @@ func TestTrayPopupCommands(t *testing.T) {
 		if a.trayPopup == nil || !w.visible || w.destroyed {
 			t.Fatalf("%s closed the menu", label)
 		}
+
+		a.redraw()
 	}
 	press("暂停")
 	if a.pl.Playing() {
@@ -122,12 +125,12 @@ func TestTrayPopupCommands(t *testing.T) {
 		t.Fatal("menu has no initial keyboard focus")
 	}
 	for _, next := range []string{"喜欢", "上一首", "暂停"} {
-		tt.Key(0, nui.KeyDown)
+		tt.Key(0, ui.KeyDown)
 		if !tt.Focused(next) {
 			t.Fatalf("Down did not reach %s", next)
 		}
 	}
-	tt.Key(0, nui.KeySpace)
+	tt.Key(0, ui.KeySpace)
 	tt.Frame()
 	if a.pl.Playing() || a.trayPopup == nil {
 		t.Fatal("Space did not pause, leaving the menu open")
@@ -146,12 +149,14 @@ func TestTrayPopupCommands(t *testing.T) {
 		return nil
 	}
 	defer func() { likeSong = realLike }()
+	a.redraw()
 	press("喜欢")
 	flushTestLike(a, 7)
 	if !<-requests || !a.isLiked(a.pl.Current()) {
 		t.Fatal("tray did not like the song")
 	}
 	a.likeAnswered(a.accountGen, neteaseRef(7), true, nil)
+	a.redraw()
 	press("取消喜欢")
 	flushTestLike(a, 7)
 	if <-requests || a.isLiked(a.pl.Current()) {
@@ -161,6 +166,7 @@ func TestTrayPopupCommands(t *testing.T) {
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
 	before := a.settings.DeskLyrics
+	a.redraw()
 	click("桌面歌词")
 	if a.settings.DeskLyrics == before {
 		t.Fatal("tray did not toggle desktop lyrics")
@@ -178,6 +184,7 @@ func TestTrayPopupCommands(t *testing.T) {
 	// changes synchronously before any decoder result is posted.
 	missing := filepath.Join(t.TempDir(), "absent.mp3")
 	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "first", LocalPath: missing}), fixtureTrack(2, music.Track{Name: "second", LocalPath: missing})})
+	a.redraw()
 	press("下一首")
 	if a.pl.Current().ID != "2" {
 		t.Fatal("tray did not advance the queue")
@@ -246,6 +253,8 @@ func TestTrayPopupMiniWindowToggle(t *testing.T) {
 		if a.trayPopup != nil {
 			t.Fatal("the menu stayed open")
 		}
+
+		a.redraw()
 	}
 
 	click("迷你窗口")
@@ -294,7 +303,7 @@ func TestTrayPopupLifecycle(t *testing.T) {
 	second.flush()
 	a.toggleTrayPopup()
 	third := (*windows)[2]
-	third.tt.Key(0, nui.KeyEscape)
+	third.tt.Key(0, ui.KeyEscape)
 	third.tt.Frame()
 	if a.trayPopup != nil || third.visible {
 		t.Fatal("Escape did not hide the menu")
@@ -305,7 +314,7 @@ func TestTrayPopupLifecycle(t *testing.T) {
 	}
 	a.toggleTrayPopup()
 	fourth := (*windows)[3]
-	fourth.tt.Key(0, nui.KeyEnter) // Default "open Cloudy" is safe with no main window.
+	fourth.tt.Key(0, ui.KeyEnter) // Default "open Cloudy" is safe with no main window.
 	fourth.tt.Frame()
 	fourth.flush()
 	if a.trayPopup != nil || !fourth.destroyed {

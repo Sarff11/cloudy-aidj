@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -50,6 +50,8 @@ func TestPrivateStickerCoverRecoversAfterEviction(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.art.add(key, &artwork{bmp: bmp, used: now, size: len(data)})
+
+		a.redraw()
 	}
 	addBitmap(url)
 	if bmp, _ := a.privateStickerTabBitmap("2"); bmp == nil {
@@ -67,10 +69,11 @@ func TestPrivateStickerCoverRecoversAfterEviction(t *testing.T) {
 		t.Fatal("the evicted cover still had a live weak reference")
 	}
 	shown := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		if shown {
-			a.privateStickerTabs(c, a.inkOn(false))
-		}
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		when(func() bool { return shown }, func() {
+			a.privateStickerTabs(a.inkOn(false))
+		})
 	}, 350, 80)
 	for range 3 {
 		tt.Frame()
@@ -87,8 +90,10 @@ func TestPrivateStickerCoverRecoversAfterEviction(t *testing.T) {
 	tt.Frame()
 	for range 2 {
 		shown = false
+		a.redraw()
 		tt.Frame()
 		shown = true
+		a.redraw()
 		tt.Frame()
 	}
 	if bmp, _ := a.privateStickerTabBitmap("2"); bmp == nil || requests.Load() != 1 {
@@ -182,8 +187,8 @@ func TestPrivateStickerPickerClosesWithMotion(t *testing.T) {
 	clickAnchor()
 	assertClosing(r)
 	r = openPicker()
-	tt.Press(r.X+r.W+30, r.Y+62)
-	tt.Release(r.X+r.W+30, r.Y+62)
+	tt.Press(ui.Point{X: r.X + r.W + 30, Y: r.Y + 62}, 0)
+	tt.Release(ui.Point{X: r.X + r.W + 30, Y: r.Y + 62})
 	assertClosing(r)
 }
 
@@ -256,7 +261,9 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	}
 	panel := checkSize()
 	emoji, haveEmoji := tt.Find("Emoji 分类")
-	favorites, haveFavorites := tt.Find("自定义表情")
+	// By its role: the title shows the same words.
+	favoritesTab, haveFavorites := tt.AccessByRole(ui.RoleButton, "自定义表情")
+	favorites := favoritesTab.Bounds
 	inset := emoji.X - panel.X
 	if !haveEmoji || !haveFavorites || inset < privateStickerPanelPadding-1 || inset > privateStickerPanelPadding+1 ||
 		favorites.X != emoji.X+emoji.W+6 || favorites.W != 40 || favorites.H != 40 {
@@ -266,6 +273,8 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	awaitPage([2]string{sticker.Group, ""})
 	answerPage := func(cursor string, page music.StickerPage) {
 		a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, a.dm.stickers.group, cursor, page, nil)
+
+		a.redraw()
 	}
 	answerPage("", music.StickerPage{Items: []music.Sticker{previous, broken}, Cursor: "next"})
 	tt.Frame()
@@ -283,7 +292,9 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	tt.Advance(40 * time.Millisecond)
 	title, haveTitle := tt.Find("表情分组：内置表情")
 	tile, haveTile := tt.Find("表情：合成旧图")
-	tab, haveTab := tt.Find("内置表情")
+	// By its role: the title shows the same words.
+	tabInfo, haveTab := tt.AccessByRole(ui.RoleButton, "内置表情")
+	tab := tabInfo.Bounds
 	if !haveTitle || !haveTile || !haveTab || title.Y+title.H > tile.Y || tile.Y+tile.H > tab.Y {
 		t.Fatal("the title, sticker grid and image tabs are out of order")
 	}
@@ -294,14 +305,16 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 		t.Fatal("a full grid paged before scrolling")
 	}
 	r := checkSize()
-	tt.Scroll(r.X+100, r.Y+120, 0, 800)
+	tt.Scroll(ui.Point{X: r.X + 100, Y: r.Y + 120}, 0, 800)
 	tt.Advance(400 * time.Millisecond)
 	awaitPage([2]string{sticker.Group, "tail"})
 	tt.Frame()
-	if a.dm.stickers.scroll.Y <= 0 || !a.dm.stickers.loading || len(backend.pages) != 0 {
+	if a.dm.stickers.scroll.Y() <= 0 || !a.dm.stickers.loading || len(backend.pages) != 0 {
 		t.Fatal("scrolling failed or triggered another in-flight page")
 	}
-	a.dm.stickers.scroll.Y = 36
+	a.dm.stickers.scroll.ScrollTo(a.dm.stickers.scroll.X(), 36)
+	a.redraw()
+	tt.Frame() // the grid takes the offset as it is laid out
 	answerPage("tail", music.StickerPage{Cursor: "old-next"})
 	tt.Frame()
 	if cached := a.dm.stickers.pages[sticker.Group]; len(cached.Items) != 22 || cached.Cursor != "old-next" {
@@ -309,7 +322,7 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	}
 	click("自定义表情")
 	awaitPage([2]string{"1", ""})
-	if a.dm.stickers.scroll.Y != 0 {
+	if a.dm.stickers.scroll.Y() != 0 {
 		t.Fatal("switching groups kept the old scroll offset")
 	}
 	if got := tt.Image().RGBAAt(int(tab.X+tab.W/2), int(tab.Y+tab.H/2)); got != ink {
@@ -322,21 +335,21 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	if got := tt.Image().RGBAAt(int(old.X+old.W/2), int(old.Y+old.H/2)); got != ink {
 		t.Fatalf("the old thumbnail was not painted at %+v: got %v, want %v", old, got, ink)
 	}
-	tt.Press(old.X+old.W/2, old.Y+old.H/2)
-	tt.Release(old.X+old.W/2, old.Y+old.H/2)
+	tt.Press(ui.Point{X: old.X + old.W/2, Y: old.Y + old.H/2}, 0)
+	tt.Release(ui.Point{X: old.X + old.W/2, Y: old.Y + old.H/2})
 	if chat.sending || !a.dm.stickers.open || len(backend.sends) != 0 {
 		t.Fatal("the retained grid allowed a send during the switch")
 	}
 	oldPanel := checkSize()
-	tt.Scroll(oldPanel.X+100, oldPanel.Y+120, 0, 800)
+	tt.Scroll(ui.Point{X: oldPanel.X + 100, Y: oldPanel.Y + 120}, 0, 800)
 	tt.Advance(400 * time.Millisecond)
-	if a.dm.stickers.scroll.Y <= 0 {
+	if a.dm.stickers.scroll.Y() <= 0 {
 		t.Fatal("the retained grid did not scroll")
 	}
 	answerPage("", music.StickerPage{Items: []music.Sticker{sticker, broken}})
 	tt.Frame()
 	checkSize()
-	if _, visible := tt.Find("表情：合成旧图"); visible || len(a.dm.stickers.page.Items) != 2 || a.dm.stickers.scroll.Y != 0 {
+	if _, visible := tt.Find("表情：合成旧图"); visible || len(a.dm.stickers.page.Items) != 2 || a.dm.stickers.scroll.Y() != 0 {
 		t.Fatal("the first page did not replace the old grid and reset its scroll")
 	}
 	if _, ok := tt.Find("图片加载失败"); !ok {
@@ -359,7 +372,7 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	if a.dm.stickers.open || !chat.sending || chat.draft != "保留草稿" || len(chat.outgoing) != 0 || len(fake.sent) != 0 {
 		t.Fatal("sticker selection altered the draft, text send, or busy state")
 	}
-	a.sendPrivateSticker(chat, sticker, tt.Now())
+	a.sendPrivateSticker(chat, sticker, testerNow(tt))
 	if len(backend.sends) != 0 {
 		t.Fatal("in-flight sticker send was repeated")
 	}
@@ -377,6 +390,7 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	if entry == nil || len(chat.arriving) != 2 {
 		t.Fatal("R23 did not schedule the two server rows")
 	}
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	for _, label := range []string{"表情：合成海豹", "表情：合成来信"} {
@@ -434,9 +448,12 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	}
 	answer := func(group string, err error) {
 		a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, group, "", page, err)
+
+		a.redraw()
 	}
 	openMessages := func() {
 		a.openPrivateMessages(&user)
+		a.redraw()
 		tt.Frame()
 		privateShowContents(tt)
 		tt.Advance(time.Second)
@@ -465,6 +482,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 		t.Fatal("opening private messages did not request the sticker directory")
 	}
 	a.privateStickerGroupsAnswered(a.accountGen, a.dm.epoch, groups, nil)
+	a.redraw()
 	awaitPage("2", "")
 	answer("2", nil)
 	awaitPage("1", "")
@@ -483,6 +501,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	cachedImage := a.art.peek(path)
 	// The visible small-emoji tab already has its own cached icon.
 	a.art.add(a.dm.emoji.urls[a.dm.emoji.small[0]], &artwork{bmp: cachedImage.bmp, used: time.Now()})
+	a.redraw()
 	openPicker()
 	expectReady("2")
 	click("自定义表情")
@@ -491,10 +510,15 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	}
 	click("另一个分组")
 	awaitPage("3", "")
-	a.dm.stickers.scroll.Y = 12
+	a.dm.stickers.scroll.ScrollTo(a.dm.stickers.scroll.X(), 12)
+	a.redraw()
+	tt.Frame()
+	// A grid too short to scroll keeps none of the 12: what is, stays.
+	scroll, y := a.dm.stickers.scroll, a.dm.stickers.scroll.Y()
 	answer("1", nil)
-	if p := &a.dm.stickers; p.group != "3" || p.pageGroup != "2" || !p.loading || p.scroll.Y != 12 {
-		t.Fatal("a background reply changed the selected group, grid or scroll")
+	tt.Frame()
+	if p := &a.dm.stickers; p.group != "3" || p.pageGroup != "2" || !p.loading || p.scroll != scroll || p.scroll.Y() != y {
+		t.Fatalf("a background reply changed the selected group, grid or scroll: group %s, shown %s, loading %t, at %v, was %v", p.group, p.pageGroup, p.loading, p.scroll.Y(), y)
 	}
 	answer("3", nil)
 	awaitPage("4", "")
@@ -506,6 +530,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	first := page
 	first.Cursor = "tail"
 	a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, "4", "", first, nil)
+	a.redraw()
 	tt.Frame()
 	click("最后一个分组")
 	awaitPage("4", "tail")
@@ -520,6 +545,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	if oldContext.Err() == nil {
 		t.Fatal("closing DM did not cancel its prefetch context")
 	}
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	openMessages()
@@ -535,11 +561,13 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	if request := a.dm.stickers.pageRequests["4"]; !request.failed || request.pending {
 		t.Fatal("a failed preload was queued automatically again")
 	}
+	a.redraw()
 	tt.Frame()
 	expectReady("4")
 	click("重试加载表情")
 	awaitPage("4", "tail")
 	a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, "4", "tail", music.StickerPage{}, nil)
+	a.redraw()
 	tt.Frame()
 	expectReady("4")
 	if len(backend.groupsAsked) != 0 || len(backend.pages) != 0 || a.art.peek(path) != cachedImage || len(a.art.busy) != 0 {
@@ -605,6 +633,8 @@ func TestPrivateStickerPickerWarmsFullFirstScreen(t *testing.T) {
 	}
 	answer := func(group, cursor string, page music.StickerPage) {
 		a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, group, cursor, page, nil)
+
+		a.redraw()
 	}
 	for _, group := range []string{"2", "3"} {
 		awaitPage(group, "")
@@ -628,6 +658,7 @@ func TestPrivateStickerPickerWarmsFullFirstScreen(t *testing.T) {
 				t.Fatal("a first-screen bitmap was never published")
 			}
 		}
+		a.redraw()
 	}
 	fillScreen("2")
 	waitForImages(31)
@@ -676,7 +707,7 @@ func TestPrivateStickerPickerWarmsFullFirstScreen(t *testing.T) {
 	tt.Frame()
 	checkGrid("3", 60)
 	panel, _ := tt.Find("选择音源表情")
-	tt.Scroll(panel.X+100, panel.Y+120, 0, 800)
+	tt.Scroll(ui.Point{X: panel.X + 100, Y: panel.Y + 120}, 0, 800)
 	tt.Advance(400 * time.Millisecond)
 	awaitPage("3", "4")
 	click("一起听")

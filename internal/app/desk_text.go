@@ -7,9 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 )
@@ -27,22 +26,22 @@ func (a *app) deskFont(size float32, weight int) s.Attr {
 // deskShape lays out the line sung: word by word if it is sung so, for a
 // line of runs and the same text in one run are not always as wide, kana and
 // hanzi falling back to fonts of their own.
-func (a *app) deskShape(m deskMain) *nui.TextLayout {
+func (a *app) deskShape(m deskMain) *ui.TextLayout {
 	font := a.deskFont(m.size, 800)
 	if len(m.words) == 0 {
-		return nui.ShapeText(m.text, font, 0)
+		return ui.ShapeText(m.text, font, 0)
 	}
-	spans := make([]nui.Span, len(m.words))
+	spans := make([]ui.Span, len(m.words))
 	for i, wd := range m.words {
-		spans[i] = nui.Span{Text: wd.Text}
+		spans[i] = ui.Span{Text: wd.Text}
 	}
-	return nui.ShapeRichText(spans, font, 0)
+	return ui.ShapeRichText(spans, font, 0)
 }
 
 // deskShapeUnder lays out a line that is not the one sung, cut short with an
 // ellipsis if it is longer than the room.
-func (a *app) deskShapeUnder(text string, size float32) *nui.TextLayout {
-	return nui.ShapeText(text, s.Of(a.deskFont(size, 700), s.SingleLine(true), s.Ellipsis("…")), deskRoom)
+func (a *app) deskShapeUnder(text string, size float32) *ui.TextLayout {
+	return ui.ShapeText(text, s.Of(a.deskFont(size, 700), s.SingleLine(true), s.Ellipsis("…")), deskRoom)
 }
 
 // A deskSung is how far along a line the singing is, -1 before its first
@@ -52,7 +51,7 @@ type deskSung struct{ at, edge float32 }
 // deskSungAt returns how far along m, laid out as ink, the singing is at pos:
 // through each word and across it, the spaces after it left out. A word with
 // no ink holds at the end of the last before it that has.
-func deskSungAt(m deskMain, ink *nui.TextLayout, pos time.Duration) deskSung {
+func deskSungAt(m deskMain, ink *ui.TextLayout, pos time.Duration) deskSung {
 	i, f := lyrics.SungAt(m.words, pos)
 	for ; i >= 0; i, f = i-1, 1 {
 		text := m.words[i].Text
@@ -74,7 +73,7 @@ func deskSungAt(m deskMain, ink *nui.TextLayout, pos time.Duration) deskSung {
 
 // paintDeskEdge has put draw a text eight times around where it goes, in the
 // edge's color, if look has one: how an edge is given to text of size.
-func paintDeskEdge(look deskLook, size float32, put func(dx, dy float32, c ui.Color)) {
+func paintDeskEdge(look deskLook, size float32, put func(dx, dy float32, c s.Color)) {
 	if look.edge.A == 0 {
 		return
 	}
@@ -91,18 +90,18 @@ func deskEdgeWidth(size float32) float32 { return max(1.1, size*0.055) }
 // paintDeskLine paints the line laid out as ink at x, y, edged as look has
 // it: in color, or, sung not nil, lit as far as it is sung. fade, if not nil,
 // is how far each character, by its rune, shows, its edge with it.
-func paintDeskLine(p nPainter, ink *nui.TextLayout, x, y, size float32, look deskLook, color ui.Color, sung *deskSung, fade func(rune int) float32) {
-	put := func(x, y float32, c ui.Color) { p.Text(ink, x, y, nc(c)) }
+func paintDeskLine(p winPainter, ink *ui.TextLayout, x, y, size float32, look deskLook, color s.Color, sung *deskSung, fade func(rune int) float32) {
+	put := func(x, y float32, c s.Color) { p.Text(ink, x, y, c) }
 	edge := put
 	if fade != nil {
-		put = func(x, y float32, c ui.Color) {
-			p.TextColored(ink, x, y, nc(c), func(r int) (s.Color, bool) { return nc(deskFaded(c, fade(r))), true })
+		put = func(x, y float32, c s.Color) {
+			p.TextColored(ink, x, y, c, func(r int) (s.Color, bool) { return deskFaded(c, fade(r)), true })
 		}
-		edge = func(x, y float32, c ui.Color) {
-			p.TextColored(ink, x, y, nc(c), func(r int) (s.Color, bool) { return nc(deskEdgeFaded(c, fade(r))), true })
+		edge = func(x, y float32, c s.Color) {
+			p.TextColored(ink, x, y, c, func(r int) (s.Color, bool) { return deskEdgeFaded(c, fade(r)), true })
 		}
 	}
-	paintDeskEdge(look, size, func(dx, dy float32, c ui.Color) { edge(x+dx, y+dy, c) })
+	paintDeskEdge(look, size, func(dx, dy float32, c s.Color) { edge(x+dx, y+dy, c) })
 	if sung == nil {
 		put(x, y, color)
 		return
@@ -158,7 +157,7 @@ func deskPieces(chars []rune, size float32, weight int, family string) []deskPie
 		// Measured in the font it shows in: in the app's, a serif lyric
 		// font's words came out longer than their room, and were cut to
 		// an ellipsis (1.3.10 test.2).
-		w := nui.ShapeText(string(chars[i:j]), s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight)), 0).Width
+		w := ui.ShapeText(string(chars[i:j]), s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight)), 0).Width
 		out = append(out, deskPiece{text: string(chars[i:j]), at: i, sideways: true, h: w + size*0.3})
 		i = j
 	}
@@ -214,9 +213,9 @@ func standDesk(pieces []deskPiece, size float32, weight int, x, y float32) []des
 // color of its first character. lit is how many characters are sung, for the
 // one being sung to be lit down to where the singing is in it, -1 for none
 // lit so; fade, if not nil, how far each shows, its edge with it.
-func (a *app) paintDeskStood(p nPainter, stood []deskStood, look deskLook, color func(at int) ui.Color, lit float32, fade func(at int) float32) {
+func (a *app) paintDeskStood(p winPainter, stood []deskStood, look deskLook, color func(at int) s.Color, lit float32, fade func(at int) float32) {
 	for _, st := range stood {
-		shows := func(c ui.Color, by func(ui.Color, float32) ui.Color) ui.Color {
+		shows := func(c s.Color, by func(s.Color, float32) s.Color) s.Color {
 			if fade == nil {
 				return c
 			}
@@ -227,8 +226,8 @@ func (a *app) paintDeskStood(p nPainter, stood []deskStood, look deskLook, color
 		if st.piece.sideways {
 			turn = 90 // about the middle of its room
 		}
-		put := func(dx, dy float32, c ui.Color) { p.inkAbout(ink, cx+dx, cy+dy, 1, turn, c) }
-		paintDeskEdge(look, st.size, func(dx, dy float32, c ui.Color) { put(dx, dy, shows(c, deskEdgeFaded)) })
+		put := func(dx, dy float32, c s.Color) { p.inkAbout(ink, cx+dx, cy+dy, 1, turn, c) }
+		paintDeskEdge(look, st.size, func(dx, dy float32, c s.Color) { put(dx, dy, shows(c, deskEdgeFaded)) })
 		put(0, 0, shows(color(st.piece.at), deskFaded))
 		if lit < 0 {
 			continue
@@ -242,7 +241,7 @@ func (a *app) paintDeskStood(p nPainter, stood []deskStood, look deskLook, color
 		// the line centered in its room.
 		top, tall := float32(0), st.at.H
 		if !st.piece.sideways {
-			m := nui.Font{Family: a.nDeskFamily(), Size: st.size, Weight: st.weight}.Metrics()
+			m := ui.Font{Family: a.nDeskFamily(), Size: st.size, Weight: st.weight}.Metrics()
 			base := (st.size*deskStep-m.Ascent-m.Descent)/2 + m.Ascent
 			top, tall = base-0.78*st.size, 0.9*st.size
 		}
@@ -257,25 +256,25 @@ func (a *app) paintDeskStood(p nPainter, stood []deskStood, look deskLook, color
 }
 
 // deskInkStanding lays out text as it stands in a column.
-func (a *app) deskInkStanding(text string, size float32, weight int) *nui.TextLayout {
-	return nui.ShapeText(text, s.Of(a.deskFont(size, weight), s.LineHeight(deskStep)), 0)
+func (a *app) deskInkStanding(text string, size float32, weight int) *ui.TextLayout {
+	return ui.ShapeText(text, s.Of(a.deskFont(size, weight), s.LineHeight(deskStep)), 0)
 }
 
 // inkAbout paints ink with its middle at x, y, scaled and turned about it.
-func (p nPainter) inkAbout(ink *nui.TextLayout, x, y, scale, turn float32, c ui.Color) {
-	put := func() { p.Text(ink, x-ink.Width/2, y-ink.Height/2, nc(c)) }
+func (p winPainter) inkAbout(ink *ui.TextLayout, x, y, scale, turn float32, c s.Color) {
+	put := func() { p.Text(ink, x-ink.Width/2, y-ink.Height/2, c) }
 	if scale == 1 && turn == 0 {
 		put()
 		return
 	}
-	p.Transform(ui.Scaling(scale, scale).Then(ui.Rotation(turn)), x, y, put)
+	p.Transform(ui.Scaling(scale, scale).Then(ui.Rotation(turn)).Around(x, y), put)
 }
 
 // deskChars returns the characters of the line sung, and the color of each:
 // lit with its word, as the line lying down lights them.
-func (a *app) deskChars(m deskMain, look deskLook, pos time.Duration) ([]rune, []ui.Color) {
+func (a *app) deskChars(m deskMain, look deskLook, pos time.Duration) ([]rune, []s.Color) {
 	chars := []rune(m.shaped())
-	colors := make([]ui.Color, len(chars))
+	colors := make([]s.Color, len(chars))
 	// Each character sung through is lit, and those to come, the one being
 	// sung among them, are not: standing, that one is cut across where the
 	// singing is (paintDeskStood).

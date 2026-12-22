@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -27,8 +28,8 @@ type historyDaily struct {
 	cache   map[string][]music.Track // the days answered this time
 	err     string
 	loading bool
-	gen     int // bumped as another day is picked, to drop that day's answer
-	scroll  ui.ScrollState
+	gen     int             // bumped as another day is picked, to drop that day's answer
+	scroll  *ui.ScrollState // the row of days
 }
 
 // The account's source's, through variables so tests answer without it.
@@ -147,93 +148,115 @@ func (a *app) playHistory(songs []music.Track, shuffled bool) {
 
 // historyPage shows the days NetEase keeps of the past daily
 // recommendations, and the songs of the one picked.
-func (a *app) historyPage(c *ui.Context) {
-	if a.profile == nil {
-		a.centered(c, "登录后才能查看历史日推", nil)
-		return
-	}
+func (a *app) historyPage() {
+	const (
+		signedOut = iota
+		daysFailed
+		unasked
+		noDays
+		fetching
+		songsFailed
+		noSongs
+		listed
+	)
 	h := &a.hist
-	s := a.pageShimmer(c)
-	if h.daysErr != "" && len(h.days) == 0 {
-		a.centered(c, h.daysErr, func() {
-			h.asked = false
-			a.loadHistoryDays()
-		})
-		return
+	state := func() int {
+		switch {
+		case a.profile == nil:
+			return signedOut
+		case h.daysErr != "" && len(h.days) == 0:
+			return daysFailed
+		case len(h.days) == 0 && !h.asked:
+			return unasked
+		case len(h.days) == 0:
+			return noDays
+		case len(h.songs) > 0:
+			return listed
+		case h.loading:
+			return fetching
+		case h.err != "":
+			return songsFailed
+		}
+		return noSongs
 	}
-	if len(h.days) == 0 {
-		if !h.asked {
-			a.centered(c, "", nil)
+	again := func() {
+		h.asked = false
+		a.loadHistoryDays()
+	}
+	songs := func() []music.Track { return h.songs }
+	by(state, func(state int) {
+		switch state {
+		case signedOut:
+			a.centered(func() string { return "登录后才能查看历史日推" }, nil)
+			return
+		case daysFailed:
+			a.centered(func() string { return h.daysErr }, again)
+			return
+		case unasked:
+			a.centered(func() string { return "" }, nil)
+			return
+		case noDays:
+			a.centered(func() string {
+				if h.note != "" {
+					return h.note
+				}
+				return "还没有可以回看的每日推荐"
+			}, again)
 			return
 		}
-		note := h.note
-		if note == "" {
-			note = "还没有可以回看的每日推荐"
+		sh := a.pageShimmer()
+		header := func() {
+			ui.Column().Style(s.Gap(10), s.Padding(0, 0, 24, 0)).Children(func() {
+				ui.Text("每日推荐").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(pal.accent))
+				ui.Text("历史日推").Style(s.FontSize(30), s.FontWeight(800), s.LetterSpacing(-0.6))
+				ui.Text(now(func() string { return fmt.Sprintf("%s · %s · %d 首", h.date, dayWord(h.date), len(h.songs)) })).Style(s.FontSize(13), s.TextColor(pal.muted))
+				ui.Row().Style(s.Gap(10), s.Margin(8, 0, 0, 0)).Children(func() {
+					pillButton(iconPlay, "播放全部", pal.accent, pal.onAccent).OnClick(func() { a.playHistory(h.songs, false) })
+					pillButton(iconShuffle, "随机播放", pal.solid, pal.text).OnClick(func() { a.playHistory(h.songs, true) })
+					a.batchEntry()
+				})
+				if h.scroll == nil {
+					h.scroll = ui.NewScrollState()
+				}
+				ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(44), s.Gap(8)).TrackScroll(h.scroll).Children(func() {
+					each(func() []string { return h.days }, func(_ int, day *string) {
+						by(func() bool { return *day == h.date }, func(on bool) {
+							bg, fg := pal.solid, pal.text
+							if on {
+								bg, fg = pal.accent, pal.onAccent
+							}
+							pillButton(nil, dayWord(*day), bg, fg).OnClick(func() { a.pickHistoryDay(*day) })
+						})
+					})
+				})
+				when(func() bool { return h.note != "" }, func() {
+					ui.Text(now(func() string { return h.note })).Style(s.FontSize(12), s.TextColor(pal.faint))
+				})
+			})
 		}
-		a.centered(c, note, func() {
-			h.asked = false
-			a.loadHistoryDays()
-		})
-		return
-	}
-	header := func(c *ui.Context) {
-		p := a.pal
-		ui.Column(c).Gap(10).Padding(0, 0, 24, 0).Children(func() {
-			ui.Text(c, "每日推荐").FontSize(12).FontWeight(600).TextColor(p.accent)
-			ui.Text(c, "历史日推").FontSize(30).FontWeight(800).LetterSpacing(-0.6)
-			ui.Text(c, fmt.Sprintf("%s · %s · %d 首", a.hist.date, dayWord(a.hist.date), len(h.songs))).FontSize(13).TextColor(p.muted)
-			ui.Row(c).Gap(10).Margin(8, 0, 0, 0).Children(func() {
-				if pillButton(c.Key("play"), iconPlay, "播放全部", p.accent, p.onAccent).Clicked() {
-					a.playHistory(h.songs, false)
-				}
-				if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-					a.playHistory(h.songs, true)
-				}
-				a.batchEntry(c)
-			})
-			ui.ScrollHorizontal(c.Key("history-days")).TrackScroll(&h.scroll).Height(44).Gap(8).Children(func() {
-				for _, day := range h.days {
-					bg, fg := p.hover.Over(p.bg), p.text
-					if day == h.date {
-						bg, fg = p.accent, p.onAccent
-					}
-					if pillButton(c.Key("day:"+day), nil, dayWord(day), bg, fg).Clicked() {
-						a.pickHistoryDay(day)
-					}
-				}
-			})
-			if h.note != "" {
-				ui.Text(c, h.note).FontSize(12).TextColor(p.faint)
-			}
-		})
-	}
-	if h.loading && len(h.songs) == 0 {
-		a.trackSkeleton(c, s, true, header)
-		return
-	}
-	if h.err != "" && len(h.songs) == 0 {
-		a.trackRows(c, nil, true, header, func(c *ui.Context) {
-			a.historyNothing(c, h.err, func() { a.pickHistoryDay(h.date) })
-		})
-		return
-	}
-	if len(h.songs) == 0 {
-		a.trackRows(c, nil, true, header, func(c *ui.Context) {
-			a.historyNothing(c, "这一天没有记录", func() { a.pickHistoryDay(h.date) })
-		})
-		return
-	}
-	a.trackRows(c, h.songs, true, header)
+		// The day picked, asked for again.
+		retry := func() { a.pickHistoryDay(h.date) }
+		switch state {
+		case fetching:
+			a.trackSkeleton(sh, true, header)
+		case songsFailed:
+			a.trackRows(songs, true, header, func() { a.historyNothing(h.err, retry) })
+		case noSongs:
+			a.trackRows(songs, true, header, func() { a.historyNothing("这一天没有记录", retry) })
+		default:
+			a.trackRows(songs, true, header)
+		}
+	})
 }
 
 // historyNothing says why the day picked shows no songs, with a retry if it
 // can be asked for again.
-func (a *app) historyNothing(c *ui.Context, msg string, retry func()) {
-	w, _ := c.Size()
-	ui.Column(c).Padding(0, 0, 40, 0).Gap(10).Children(func() {
-		ui.Text(c, msg).FontSize(13).TextColor(a.pal.muted).TextAlign(ui.Center).Width(w - 2*pagePad)
-		if retry != nil && ui.Button(c, "重试").Clicked() {
-			retry()
+func (a *app) historyNothing(msg string, retry func()) {
+	ui.Column().Style(s.Padding(0, 0, 40, 0), s.Gap(10)).Children(func() {
+		width := now(func() float32 { return a.wc.Size().Get().Width - 2*pagePad })
+		ui.Text(msg).Style(s.FontSize(13), s.TextColor(pal.muted), s.TextAlign(s.Center), s.Width(width))
+		if retry != nil {
+			ui.Button("重试").OnClick(retry)
 		}
 	})
 }

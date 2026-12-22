@@ -2,10 +2,12 @@ package app
 
 import (
 	"os"
+	"reflect"
 	"strconv"
 	"time"
+	"unsafe"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/download"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -17,10 +19,16 @@ func newTestApp() *app {
 		playlists: map[music.Ref]*music.Playlist{}, loadingPl: map[music.Ref]bool{}, plErr: map[music.Ref]string{},
 		artists: map[music.Ref]*artistData{}, albums: map[music.Ref]*albumData{}, users: map[music.Ref]*userData{},
 		podcasts: map[music.Ref]*podcastData{}, podcastTab: &podcastTab{}, searches: map[route]*searchData{},
-		lyricAt: -1, queueAt: -1, splashed: true,
+		queueAt: -1, splashed: true,
+		pageScroll: ui.NewScrollState(), navScroll: ui.NewScrollState(),
 		// The F11 bubble showed long ago, not to count in what tests see.
 		fullHintAt: time.Unix(1, 0),
 	}
+	// The settings' scrolls, made as the settings first show.
+	for i := range a.settingsView.scroll {
+		a.settingsView.scroll[i] = *ui.NewScrollState()
+	}
+	a.settingsView.searchScroll = *ui.NewScrollState()
 	a.art = newArtCache(func(func()) {})
 	albumCounts = func(music.Ref, string) (music.Counts, error) { return music.Counts{}, os.ErrNotExist }
 	// No chorus is asked of NetEase.
@@ -41,6 +49,24 @@ func newTestApp() *app {
 	return a
 }
 
+// liveHere has a view of a part of the app follow a.redraw, as the main
+// window's view does.
+func (a *app) liveHere() {
+	if a.live == nil {
+		a.live = newLive()
+	}
+	livesIn(a.live)
+	if a.wc == nil {
+		a.wc = ui.Current()
+	}
+}
+
+// testFlight sends a cover of url off from a card at from, as flyFrom does.
+func testFlight(a *app, url string, from ui.Rect) {
+	a.flights0++
+	a.flight = coverFlight{n: a.flights0, url: url, from: from}
+}
+
 // chooseItem clicks through the rows of the menu open, each after the last
 // has shown what it opens.
 // settle lets what is opening grow out of what opened it, as a menu, to
@@ -52,14 +78,10 @@ func settle(tt *ui.Tester) {
 }
 
 func chooseItem(tt *ui.Tester, path ...string) error {
-	for i, label := range path {
-		// What the label before opened grows first. The first opens:
-		// it goes at once, as on Now Playing, whose controls rest.
-		if i > 0 {
-			settle(tt)
-		} else {
-			tt.Frame()
-		}
+	for _, label := range path {
+		// What the label before opened, and a menu already open, grows
+		// first: its rows take no clicks on the way.
+		settle(tt)
 		if err := tt.Click(label); err != nil {
 			return err
 		}
@@ -120,4 +142,11 @@ func numCreate(f func(string) (*music.Playlist, error)) func(string) (*music.Pla
 
 func fixtureFetch(f func(int64) (*music.Playlist, error)) func(music.Ref) (*music.Playlist, error) {
 	return func(r music.Ref) (*music.Playlist, error) { return f(neteaseNum(r.ID)) }
+}
+
+// testerNow is the time on tt's clock, for a test to set what the app
+// stamped with it: the Tester keeps its clock to itself.
+func testerNow(tt *ui.Tester) time.Time {
+	f := reflect.ValueOf(tt).Elem().FieldByName("now")
+	return *(*time.Time)(unsafe.Pointer(f.UnsafeAddr()))
 }

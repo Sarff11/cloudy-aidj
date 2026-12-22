@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -314,7 +314,8 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		// Render at bottom so Read is armed whenever privateChatReadReady becomes true.
 		tt := ui.NewTester(a.view, 1180, 780)
 		tt.Frame()
-		chat.history.ScrollToEnd()
+		chat.bottom = true
+		a.redraw()
 		tt.Frame()
 		if chat.read.attempt != nil {
 			a.privateReadAnswered(a.accountGen, user.ID, *chat.read.attempt, nil)
@@ -340,6 +341,7 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		if len(chat.messages) != 2 || chat.messages[0].ID != msgOld.ID || !a.privateHasPendingTarget(user.ID) {
 			t.Fatalf("older O@200 did not merge cleanly or unblocked Read early: msgs=%d blocked=%t", len(chat.messages), a.privateHasPendingTarget(user.ID))
 		}
+		a.redraw()
 		tt.Frame()
 		select {
 		case <-backend.reads:
@@ -359,6 +361,7 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		if len(chat.messages) != 3 || !a.privateHasPendingTarget(user.ID) {
 			t.Fatalf("self@300 did not merge or unblocked Read early: msgs=%d blocked=%t", len(chat.messages), a.privateHasPendingTarget(user.ID))
 		}
+		a.redraw()
 		tt.Frame()
 		select {
 		case <-backend.reads:
@@ -378,6 +381,7 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		if in.pending != nil || len(chat.messages) != 4 || chat.messages[3].ID != msgB.ID || a.privateHasPendingTarget(user.ID) {
 			t.Fatalf("peer B@400 did not complete catch-up: pending=%+v msgs=%d", in.pending, len(chat.messages))
 		}
+		a.redraw()
 		tt.Frame()
 		tt.Advance(time.Millisecond)
 		tt.Frame()

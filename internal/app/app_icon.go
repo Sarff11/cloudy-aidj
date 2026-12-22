@@ -15,10 +15,9 @@ import (
 	"sync"
 	"time"
 
-	xdraw "golang.org/x/image/draw"
-
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
+	xdraw "golang.org/x/image/draw"
 
 	"github.com/nya-owo/cloudy/internal/cloudmark"
 )

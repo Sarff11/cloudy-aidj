@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -20,7 +20,7 @@ func TestMiniLock(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000})})
-	tt := nui.NewTester(a.miniView, miniW, miniH)
+	tt := ui.NewTester(a.miniView, miniW, miniH)
 	defer tt.Close()
 	tt.Frame()
 	if _, ok := tt.Find("调整迷你窗口大小"); !ok {
@@ -65,7 +65,7 @@ func TestMiniDrags(t *testing.T) {
 	}{{"strip", 360, 64}, {"standard", miniW, miniH}, {"card", 300, 200}, {"square", 320, 320}} {
 		t.Run(l.name, func(t *testing.T) {
 			a.settings.MiniLocked = false
-			tt := nui.NewTester(a.miniView, float32(l.w), float32(l.h))
+			tt := ui.NewTester(a.miniView, float32(l.w), float32(l.h))
 			defer tt.Close()
 			tt.Advance(100 * time.Millisecond)
 			at, ok := miniDragSpot(tt, l.w, l.h)
@@ -93,15 +93,15 @@ func TestMiniDrags(t *testing.T) {
 }
 
 // miniDragSpot is a place on the mini window where a press moves it.
-func miniDragSpot(tt *nui.Tester, w, h int) (nui.Point, bool) {
+func miniDragSpot(tt *ui.Tester, w, h int) (ui.Point, bool) {
 	for y := float32(4); y < float32(h); y += 8 {
 		for x := float32(4); x < float32(w); x += 8 {
-			if p := (nui.Point{X: x, Y: y}); tt.DragRegionAt(p) {
+			if p := (ui.Point{X: x, Y: y}); tt.DragRegionAt(p) {
 				return p, true
 			}
 		}
 	}
-	return nui.Point{}, false
+	return ui.Point{}, false
 }
 
 // The record turns unless kept still, or motion is less (#204).
@@ -152,7 +152,7 @@ func TestMiniMorePanel(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000}), fixtureTrack(8, music.Track{Name: "别回头", Duration: 190000})})
-	tt := nui.NewTester(a.miniMoreView, miniMoreW+2*deskMoreEdge, miniMoreH+2*deskMoreEdge)
+	tt := ui.NewTester(a.miniMoreView, miniMoreW+2*deskMoreEdge, miniMoreH+2*deskMoreEdge)
 	defer tt.Close()
 	tt.Advance(time.Second)
 	if err := tt.Click("固定在桌面"); err != nil {
@@ -228,8 +228,8 @@ func TestMiniMoreFrames(t *testing.T) {
 	}{{"strip", 420, 80}, {"standard", miniW, miniH}, {"card", 480, 220}, {"square", 300, 300}} {
 		for _, locked := range []bool{false, true} {
 			a.settings.MiniLocked = locked
-			tt := nui.NewTester(a.miniView, float32(l.w), float32(l.h))
-			tt.MoveTo(nui.Point{X: float32(l.w) - 20, Y: 20})
+			tt := ui.NewTester(a.miniView, float32(l.w), float32(l.h))
+			tt.MoveTo(ui.Point{X: float32(l.w) - 20, Y: 20})
 			tt.Advance(time.Second)
 			name := "mini-" + l.name
 			if locked {
@@ -238,6 +238,6 @@ func TestMiniMoreFrames(t *testing.T) {
 			save(name, tt)
 		}
 	}
-	tt := nui.NewTester(a.miniMoreView, miniMoreW+2*deskMoreEdge, miniMoreH+2*deskMoreEdge)
+	tt := ui.NewTester(a.miniMoreView, miniMoreW+2*deskMoreEdge, miniMoreH+2*deskMoreEdge)
 	save("mini-panel", tt)
 }

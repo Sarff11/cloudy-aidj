@@ -5,8 +5,9 @@ import (
 	"math/rand/v2"
 	"sync"
 
-	"github.com/egoist/mygo/legacy/ui"
-	"github.com/egoist/mygo/legacy/ui/shader"
+	mygostyle "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 )
 
 // The living backdrop of Now Playing (settings.Fog) has more scenes than
@@ -461,7 +462,7 @@ type backdropScene struct {
 	shader    func() *shader.Shader
 	// colors returns the shade behind the scene and its three lights for
 	// a cover of hue h and saturation s.
-	colors func(h, s float64) (deep, a, b, c ui.Color)
+	colors func(h, s float64) (deep, a, b, c mygostyle.Color)
 	// stars is how many stars are painted over it, 1 a sky full, 0
 	// none; horizon the height of the picture they stop at; and shoot
 	// whether one shoots now and then.
@@ -500,26 +501,26 @@ var backdropScenes = []backdropScene{
 	{id: "latent", label: "隐现", shader: latentShader, latent: true},
 	{id: "bokeh", label: "光斑", shader: sync.OnceValue(func() *shader.Shader { return shader.MustCompile(bokehSource) }),
 		lights: sync.OnceValue(bokehLights),
-		colors: func(h, s float64) (deep, a, b, c ui.Color) {
+		colors: func(h, s float64) (deep, a, b, c mygostyle.Color) {
 			return hsvColor(h, s, 0.19), hsvColor(h, s*0.85, 0.95), hsvColor(turnHue(h, 14), s*0.6, 0.95), hsvColor(turnHue(h, -10), s*0.25, 1)
 		}},
 	{id: "aurora", label: "极光", shader: sync.OnceValue(func() *shader.Shader { return shader.MustCompile(auroraSource) }),
-		colors: func(h, s float64) (deep, a, b, c ui.Color) {
+		colors: func(h, s float64) (deep, a, b, c mygostyle.Color) {
 			return hsvColor(h, s*0.9, 0.12), hsvColor(h, s, 0.95), hsvColor(turnHue(h, 28), s*0.6, 0.85), hsvColor(h, s*0.25, 1)
 		}, stars: 0.75, horizon: 0.8},
 	{id: "stars", label: "星空", shader: sync.OnceValue(func() *shader.Shader { return shader.MustCompile(starsSource) }),
-		colors: func(h, s float64) (deep, a, b, c ui.Color) {
+		colors: func(h, s float64) (deep, a, b, c mygostyle.Color) {
 			return hsvColor(h, s*0.85, 0.09), hsvColor(h, s*0.75, 0.46), hsvColor(h, s*0.45, 0.8), hsvColor(h, s*0.4, 1)
 		}, stars: 1, horizon: 1.3, shoot: true},
 	{id: "deep", label: "深海", shader: sync.OnceValue(func() *shader.Shader { return shader.MustCompile(deepSource) }),
-		colors: func(h, s float64) (deep, a, b, c ui.Color) {
+		colors: func(h, s float64) (deep, a, b, c mygostyle.Color) {
 			return hsvColor(h, s, 0.16), hsvColor(h, s, 0.75), hsvColor(turnHue(h, -12), s*0.55, 0.95), hsvColor(h, s*0.22, 1)
 		}},
 	{id: "ripple", label: "波纹", shader: sync.OnceValue(func() *shader.Shader { return shader.MustCompile(poolSource) }),
 		over:   sync.OnceValue(func() *shader.Shader { return shader.MustCompile(poolOverSource) }),
 		colors: poolColors, own: true, drops: true},
 	{id: "moon", label: "月夜", shader: sync.OnceValue(func() *shader.Shader { return shader.MustCompile(moonSource) }),
-		colors: func(h, s float64) (deep, a, b, c ui.Color) {
+		colors: func(h, s float64) (deep, a, b, c mygostyle.Color) {
 			return hsvColor(h, s*0.9, 0.11), hsvColor(h, s, 0.8), hsvColor(turnHue(h, 18), s*0.6, 0.9), hsvColor(h, s*0.2, 1)
 		}, stars: 1, horizon: 0.27, drops: true, moon: [4]float32{0.6, 0.215, 0.028}},
 }
@@ -527,19 +528,19 @@ var backdropScenes = []backdropScene{
 // sceneTints are the colors the scenes paint in while they keep to
 // their own (not in settings.SceneCover), as if they were a cover's: each
 // what its scene is in the world. The fog has none: it is the cover's.
-var sceneTints = map[string]ui.Color{
-	"bokeh":  ui.RGB(240, 150, 60), // lamps at dusk
-	"aurora": ui.RGB(50, 210, 140), // the green of an aurora
-	"stars":  ui.RGB(96, 92, 226),  // a night sky's violet blue
-	"deep":   ui.RGB(24, 120, 210), // sea water
-	"ripple": ui.RGB(40, 172, 199), // a pool
-	"moon":   ui.RGB(64, 112, 230), // moonlight
+var sceneTints = map[string]mygostyle.Color{
+	"bokeh":  mygostyle.RGB(240, 150, 60), // lamps at dusk
+	"aurora": mygostyle.RGB(50, 210, 140), // the green of an aurora
+	"stars":  mygostyle.RGB(96, 92, 226),  // a night sky's violet blue
+	"deep":   mygostyle.RGB(24, 120, 210), // sea water
+	"ripple": mygostyle.RGB(40, 172, 199), // a pool
+	"moon":   mygostyle.RGB(64, 112, 230), // moonlight
 }
 
 // tintOf returns the color the scene of id paints in for a cover of
 // tint: its own, or if it is among SceneCover, or has none, the
 // cover's.
-func (s *settings) tintOf(id string, tint ui.Color) ui.Color {
+func (s *settings) tintOf(id string, tint mygostyle.Color) mygostyle.Color {
 	if own, ok := sceneTints[id]; ok && !s.SceneCover[id] {
 		return own
 	}
@@ -591,7 +592,7 @@ func turnHue(h, d float64) float64 {
 // sceneColors returns the colors of sc for a cover of tint: the cover's
 // hue, rich, at the same depths whatever the cover, so that white reads
 // over it. A gray cover stays gray, its lights dimmer, being white.
-func sceneColors(sc *backdropScene, tint ui.Color) (deep, a, b, c ui.Color) {
+func sceneColors(sc *backdropScene, tint mygostyle.Color) (deep, a, b, c mygostyle.Color) {
 	h, s, _ := hsv(float64(tint.R)/255, float64(tint.G)/255, float64(tint.B)/255)
 	if sc.own {
 		return sc.colors(h, s)
@@ -601,7 +602,7 @@ func sceneColors(sc *backdropScene, tint ui.Color) (deep, a, b, c ui.Color) {
 	}
 	deep, a, b, c = sc.colors(h, s)
 	if s <= 0.12 {
-		dark := ui.RGB(0, 0, 0)
+		dark := mygostyle.RGB(0, 0, 0)
 		a, b, c = a.Mix(dark, 0.4), b.Mix(dark, 0.4), c.Mix(dark, 0.3)
 	}
 	return deep, a, b, c
@@ -611,7 +612,7 @@ func sceneColors(sc *backdropScene, tint ui.Color) (deep, a, b, c ui.Color) {
 // seconds, lit by bass: what of it is soft enough for a canvas smaller
 // than the window. Its water, if it has any, takes drops as music
 // would let them fall.
-func drawScene(p *ui.Painter, r ui.Rect, style string, tint ui.Color, drift, bass float32) {
+func drawScene(p *ui.Painter, r ui.Rect, style string, tint mygostyle.Color, drift, bass float32) {
 	drawSceneDrops(p, r, style, tint, drift, bass, nil, nil, nil)
 }
 
@@ -619,7 +620,7 @@ func drawScene(p *ui.Painter, r ui.Rect, style string, tint ui.Color, drift, bas
 // beatState.uniform gives them, and the leaves afloat on it, as
 // leafState.uniform does; and for the silk, what it takes besides, or
 // nil for a picture of it.
-func drawSceneDrops(p *ui.Painter, r ui.Rect, style string, tint ui.Color, drift, bass float32, drops, leaves []float32, silk *silkInput) {
+func drawSceneDrops(p *ui.Painter, r ui.Rect, style string, tint mygostyle.Color, drift, bass float32, drops, leaves []float32, silk *silkInput) {
 	sc := backdropSceneOf(style)
 	if sc.shader == nil {
 		drawFog(p, r, tint, drift, bass)
@@ -660,7 +661,7 @@ func drawSceneDrops(p *ui.Painter, r ui.Rect, style string, tint ui.Color, drift
 // own size, what is too fine for its canvas: its stars, or what of it
 // has edges, as opaque as the scene is; with the drops the beat let
 // fall, or those of music playing for none.
-func drawSceneOver(p *ui.Painter, r ui.Rect, style string, tint ui.Color, drift, bass, opacity float32, drops, leaves []float32) {
+func drawSceneOver(p *ui.Painter, r ui.Rect, style string, tint mygostyle.Color, drift, bass, opacity float32, drops, leaves []float32) {
 	sc := backdropSceneOf(style)
 	if opacity <= 0 || sc.over == nil && sc.stars <= 0 {
 		return

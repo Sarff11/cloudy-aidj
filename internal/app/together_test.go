@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -393,18 +393,22 @@ func TestTogetherFrames(t *testing.T) {
 			}
 			tg.open = false
 			tg.them = togetherTold{song: "1", playing: true, pos: 112 * time.Second, at: time.Now()}
+			a.redraw()
 			tt.Advance(time.Second)
 			tt.Frame()
 			save(tt, "together-bar-"+theme)
 			a.nowPlaying = true
+			a.redraw()
 			tt.Advance(2 * time.Second)
 			tt.Frame()
 			save(tt, "together-np-apart-"+theme)
 			tg.them = togetherTold{song: "1", playing: true, pos: a.pl.Position() + 400*time.Millisecond, at: time.Now()}
+			a.redraw()
 			tt.Advance(time.Second)
 			tt.Frame()
 			save(tt, "together-np-met-"+theme)
 			a.npPane = paneQueue
+			a.redraw()
 			tt.Advance(time.Second)
 			tt.Frame()
 			save(tt, "together-np-queue-"+theme)

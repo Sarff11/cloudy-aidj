@@ -10,9 +10,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/cloudmark"
 )
@@ -39,32 +38,27 @@ func embeddedBitmap(b []byte) func() *ui.Bitmap {
 
 // markView is the icon's C alone, in one colour: what shows where a page
 // has nothing to show.
-func markView(c *ui.Context, size float32, color ui.Color) ui.Element {
-	return ui.Box(c).Size(size, size).Draw(func(p *ui.Painter, r ui.Rect) {
+func markView(size float32, color s.Color) ui.Element {
+	return ui.Box().Style(s.Width(size), s.Height(size)).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.FillPath(markPath(cloudmark.Mark(), r.X+r.W/2, r.Y+r.H/2, r.W*.42), color)
 	})
 }
 
 // nMark is markView for the new engine.
-func nMark(size func() float32, color s.Color) nui.Element {
-	return nui.Box().Style(s.Width(size), s.Height(size)).Draw(func(p *nui.Painter, r nui.Rect) {
-		p.FillPath(nPath(markPath(cloudmark.Mark(), r.X+r.W/2, r.Y+r.H/2, r.W*.42)), color)
+func nMark(size func() float32, color s.Color) ui.Element {
+	return ui.Box().Style(s.Width(size), s.Height(size)).Draw(func(p *ui.Painter, r ui.Rect) {
+		p.FillPath(markPath(cloudmark.Mark(), r.X+r.W/2, r.Y+r.H/2, r.W*.42), color)
 	})
 }
 
 // aboutLink is a link at the foot of 关于: its words and an arrow out.
-func aboutLink(c *ui.Context, ink paneInk, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(28).PaddingX(6).Gap(4).Radius(8).AlignItems(ui.Center).Shrink(0).FocusRing(false).Label(label)
-	bg := ui.Transparent
-	if b.Hovered() {
-		bg = ink.hover
-	}
-	b.Background(b.AnimateColor("bg", bg, motionHover)).TextColor(ink.text)
-	b.Children(func() {
-		ui.Text(c, label).FontSize(13).SingleLine()
-		ui.Icon(c, iconExternal).Size(12, 12)
+func aboutLink(ink paneInk, label string) ui.Element {
+	b := ui.ButtonBase().Style(s.Height(28), s.PaddingX(6), s.Gap(4), s.Radius(8), s.Align(s.Center), s.Shrink(0),
+		s.TextColor(ink.text), s.Hover(s.Background(ink.hover)), turnColors).FocusRing(false).Label(label)
+	return b.Children(func() {
+		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true))
+		ui.Icon(iconExternal).Style(square(12))
 	})
-	return b
 }
 
 // openLink opens a page in the browser, off the frame.
@@ -94,7 +88,7 @@ const (
 
 // splash is the start of the app (above), over the window. It takes no
 // clicks, for nothing to wait on it.
-func (a *app) splash(c *ui.Context) {
+func (a *app) splash() {
 	if a.splashed {
 		return
 	}
@@ -102,24 +96,22 @@ func (a *app) splash(c *ui.Context) {
 		a.splashed = true
 		return
 	}
-	now := c.Now()
+	c := ui.Current()
 	if a.splashAt.IsZero() {
-		a.splashAt = now
+		a.splashAt = c.Now()
 	}
-	gone := now.Sub(a.splashAt)
-	if gone >= splashTotal {
+	c.After(splashTotal-c.Now().Sub(a.splashAt), func() {
 		a.splashed = true
-		return
-	}
-	// A build once it is over, to take it away; the frames until then only paint.
-	c.After(splashTotal - gone)
-	bg, dark := a.pal.bg, a.pal.dark
-	ui.Box(c.Key("splash")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-		gone := p.Now().Sub(a.splashAt)
-		if gone < splashTotal {
-			p.AnimationFrame()
-		}
-		a.drawSplash(p, r, float32(splashTime(gone).Milliseconds()), bg, dark)
+		a.redraw()
+	})
+	when(func() bool { return !a.splashed }, func() {
+		ui.Box().Style(fills).PassThrough(true).Draw(func(p *ui.Painter, r ui.Rect) {
+			gone := p.Now().Sub(a.splashAt)
+			if gone < splashTotal {
+				p.AnimationFrame()
+			}
+			a.drawSplash(p, r, float32(splashTime(gone).Milliseconds()), pal.bg, p.Theme().Dark)
+		})
 	})
 }
 
@@ -151,7 +143,7 @@ func splashCenter(r ui.Rect) (x, y float32) {
 }
 
 // drawSplash paints the start at t ms.
-func (a *app) drawSplash(p *ui.Painter, r ui.Rect, t float32, bg ui.Color, dark bool) {
+func (a *app) drawSplash(p *ui.Painter, r ui.Rect, t float32, bg s.Color, dark bool) {
 	S := float32(splashTile)
 	side := a.sideWidth(r.W)
 	// In the middle of the window, as the veil covers all of it, the
@@ -222,7 +214,7 @@ func (a *app) drawSplash(p *ui.Painter, r ui.Rect, t float32, bg ui.Color, dark 
 	ux, uy, uR := cx+S*.06, cy-S*.04, S*splashLiftR
 	rx, ry, R := lerp(ox, ux, lift), lerp(oy, uy, lift), lerp(oR, uR, lift)
 	shade := lift
-	to := a.barSpot.cover
+	to := a.barSpot.cover.Bounds()
 	if to.W <= 0 {
 		to = ui.Rect{X: r.X + side + 24, Y: r.Y + r.H - 70, W: 48, H: 48}
 	}
@@ -242,14 +234,14 @@ func (a *app) drawSplash(p *ui.Painter, r ui.Rect, t float32, bg ui.Color, dark 
 	if land := span(1000, 1080); land < 1 && R > .5 {
 		disc := ui.Rect{X: rx - R, Y: ry - R, W: 2 * R, H: 2 * R}
 		if sh := .45 * (1 - land) * max(record, lift); sh > 0 {
-			p.Shadow(disc, R, 0, R*(.06+.08*shade), R*(.25+.25*shade), 0, ui.RGBA(0, 0, 0, sh))
+			p.Shadow(disc, R, 0, R*(.06+.08*shade), R*(.25+.25*shade), 0, s.RGBA(0, 0, 0, sh))
 		}
 		if land == 0 && record > 0 {
 			drawRecord(p, disc, nil, angle)
 			splashLabel(p, disc, look, angle)
 		}
 		if c := 1 - record; c > 0 {
-			p.Transform(ui.Rotation(angle), rx, ry, func() {
+			p.Transform(ui.Rotation(angle).Around(rx, ry), func() {
 				p.FillPathGradient(markPath(cloudmark.Mark(), rx, ry, R), splashGradient(look.Mark, c))
 				if fill > 0 {
 					p.FillPathGradient(markPath(cloudmark.Disc(), rx, ry, R), splashGradient(look.Mark, c*fill))
@@ -260,20 +252,20 @@ func (a *app) drawSplash(p *ui.Painter, r ui.Rect, t float32, bg ui.Color, dark 
 
 	// The name under the icon while it shows.
 	if name := out3(span(60, 200)) * (1 - out3(span(380, 560))) * veil; name > 0 {
-		ink := ui.RGBA(29, 29, 31, .82*name)
+		ink := s.RGBA(29, 29, 31, .82*name)
 		if dark {
-			ink = ui.RGBA(242, 242, 244, .86*name)
+			ink = s.RGBA(242, 242, 244, .86*name)
 		}
 		const size = 17
-		w, _ := p.MeasureText(0, ui.Span{Text: "Cloudy", Size: size})
-		p.Text(cx-w/2, cy+S*.5+28+8*(1-out3(span(60, 200))), "Cloudy", size, ink)
+		l := p.ShapeText("Cloudy", s.FontSize(size), 0)
+		p.Text(l, cx-l.Width/2, cy+S*.5+28+8*(1-out3(span(60, 200))), ink)
 	}
 
 	// Landing: a soft ring out of the bar's cover.
 	if land := span(1000, 1180); land > 0 && land < 1 {
 		g := 18 * out3(land)
 		ring := ui.Rect{X: tx - tR - g, Y: ty - tR - g, W: 2 * (tR + g), H: 2 * (tR + g)}
-		p.Stroke(ring, splashTint(splashLook(a.settings.IconLook, dark).Mark, 1).Alpha(.45*(1-land)), tR+g, 2)
+		p.Border(ring, splashTint(splashLook(a.settings.IconLook, dark).Mark, 1).Alpha(.45*(1-land)), 2, tR+g)
 	}
 }
 
@@ -316,14 +308,14 @@ func splashGradient(stops []string, alpha float32) ui.LinearGradient {
 	}
 	g := ui.LinearGradient{Angle: 151}
 	for i, h := range stops {
-		g.Stops = append(g.Stops, ui.GradientStop{Color: ui.Hex(h).Alpha(alpha), At: float32(i) / float32(len(stops)-1)})
+		g.Stops = append(g.Stops, ui.GradientStop{Color: s.Hex(h).Alpha(alpha), At: float32(i) / float32(len(stops)-1)})
 	}
 	return g
 }
 
 // splashTint is a look's colour at its start (0) or end (1).
-func splashTint(stops []string, at int) ui.Color {
-	return ui.Hex(stops[min(at, len(stops)-1)])
+func splashTint(stops []string, at int) s.Color {
+	return s.Hex(stops[min(at, len(stops)-1)])
 }
 
 // splashLabel is the start's record label: the icon's C, turning, on
@@ -333,10 +325,10 @@ func splashLabel(p *ui.Painter, disc ui.Rect, look cloudmark.Look, angle float32
 	lr := disc.W * .18
 	label := ui.Rect{X: cx - lr, Y: cy - lr, W: 2 * lr, H: 2 * lr}
 	p.FillGradient(label, splashGradient(look.Mark, 1), lr)
-	p.Transform(ui.Rotation(angle), cx, cy, func() {
+	p.Transform(ui.Rotation(angle).Around(cx, cy), func() {
 		p.FillPathGradient(markPath(cloudmark.Mark(), cx, cy, lr*.62), splashGradient(look.Tile, 1))
 	})
-	p.Stroke(label, ui.RGBA(0, 0, 0, 0.35), lr, 1.5)
+	p.Border(label, s.RGBA(0, 0, 0, 0.35), 1.5, lr)
 }
 
 // markPath is an outline of the icon's grid, its disc at (x, y) of r.

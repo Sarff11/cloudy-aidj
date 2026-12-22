@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/audio"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -113,7 +113,7 @@ func TestPrivateContactSelectionKeepsBounds(t *testing.T) {
 	// Sample only the row's empty right padding to check background coverage.
 	x, y := int(row.X+row.W-4), int(row.Y+row.H/2)
 	neutral := tt.Image().RGBAAt(x, y)
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	checkBounds()
 	hover := tt.Image().RGBAAt(x, y)
@@ -124,7 +124,7 @@ func TestPrivateContactSelectionKeepsBounds(t *testing.T) {
 		if err := tt.Click("会话：" + user.Name); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(0, 0)
+		tt.MoveTo(ui.Point{X: 0, Y: 0})
 		tt.Frame()
 		if a.dm.selected != user.ID {
 			t.Fatal("contact click did not select its chat")
@@ -154,7 +154,8 @@ func TestPrivateMessagesComposerKeys(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Type("测试")
-	tt.TypeKey(0, ui.KeySpace, " ")
+	tt.Key(0, ui.KeySpace)
+	tt.Type(" ")
 	tt.Frame()
 	chat := a.dm.chats["90002"]
 	if chat.draft != "测试 " || !a.pl.Playing() {
@@ -199,6 +200,7 @@ func TestPrivateMessagesComposerKeys(t *testing.T) {
 		t.Fatal("in-flight Enter changed the draft or sent again")
 	}
 	a.privateSendAnswered(a.accountGen, a.dm.epoch, "90002", chat.outgoing[0].key, errors.New("offline"))
+	a.redraw()
 	tt.Frame()
 	if chat.draft != "继续输入" || !chat.outgoing[0].failed {
 		t.Fatal("failure lost new input or the local failed message")
@@ -215,12 +217,14 @@ func TestPrivateMessagesComposerKeys(t *testing.T) {
 		t.Fatal("button did not send")
 	}
 	a.privateSendAnswered(a.accountGen, a.dm.epoch, "90002", chat.outgoing[1].key, nil)
+	a.redraw()
 	tt.Type("  ")
 	tt.Key(0, ui.KeyEnter)
 	if chat.draft != "  " || chat.sending || len(chat.outgoing) != 2 || !tt.Focused("私信内容") {
 		t.Fatal("blank Enter sent, inserted a newline or lost focus")
 	}
 	a.closePrivateMessages()
+	a.redraw()
 	tt.Frame()
 	tt.Key(0, ui.KeySpace)
 	tt.Frame()
@@ -253,7 +257,7 @@ func TestPrivateMessagesSwitchAndSend(t *testing.T) {
 	tt.Frame()
 	click("会话：演示联系人甲")
 	click("发送")
-	a.sendPrivateMessage(tt.Now())
+	a.sendPrivateMessage(testerNow(tt))
 	select {
 	case call := <-f.sent:
 		if call.id != 90002 || call.text != "保留的草稿" {
@@ -371,7 +375,7 @@ func TestPrivateMessagesFrames(t *testing.T) {
 		chat := a.dm.chats["90002"]
 		chat.draft = "这是一份未发送的演示草稿。"
 		chat.messages = []music.PrivateMessage{{ID: "1", To: music.User{System: true}, Key: "1", Time: 1794801600000, From: chat.user, Text: "你好，这里是私信界面的离线演示。", EchoText: "你好，这里是私信界面的离线演示。"}, {ID: "2", To: music.User{System: true}, Key: "2", Time: 1794801660000, From: music.User{ID: "90001"}, Text: "会话、草稿和消息仅保存在本次运行中。", EchoText: "会话、草稿和消息仅保存在本次运行中。"}}
-		tt := ui.NewTester(a.view, size.w, size.h)
+		tt := ui.NewTester(a.view, float32(size.w), float32(size.h))
 		tt.SetDark(true)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 		tt.Frame()

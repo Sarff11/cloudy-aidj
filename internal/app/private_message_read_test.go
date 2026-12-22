@@ -5,7 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -57,6 +58,8 @@ func TestPrivateReadConversation(t *testing.T) {
 	load := func() {
 		t.Helper()
 		a.privateHistoryAnswered(a.accountGen, a.dm.epoch, "90002", chat.gen, 0, music.HistoryPage{Items: chat.messages}, nil)
+
+		a.redraw()
 	}
 	a.markPrivateRead(chat)
 	noRequest() // Closed panels and background cached history cannot mark read.
@@ -64,12 +67,13 @@ func TestPrivateReadConversation(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 780)
 	tt.Frame()
 	noRequest() // Local loaded cache is insufficient while latest History loads.
-	chat.history.ScrollTo(0, ui.Start)
+	chat.history.ScrollTo(0, s.Start)
 	tt.Frame()
 	load()
 	tt.Frame()
 	noRequest() // Successful history alone is insufficient in the middle.
-	chat.history.ScrollToEnd()
+	chat.bottom = true
+	a.redraw()
 	tt.Frame()
 	tt.Frame()
 	first := request() // Local unread was zero: old history still needs a read.
@@ -86,24 +90,29 @@ func TestPrivateReadConversation(t *testing.T) {
 		t.Fatal("old read reply cleared or confirmed a newer unread message")
 	}
 	a.selectPrivateChat(chat.user)
+	a.redraw()
 	load()
 	tt.Frame()
 	tt.Frame()
 	second := request()
 	a.privateReadAnswered(a.accountGen, "90002", second, context.DeadlineExceeded)
 	for range 3 {
+		a.redraw()
 		tt.Frame()
 	}
+	a.redraw()
 	noRequest()
 	if *chat.read.confirmed == privateMessageID(fresh) {
 		t.Fatal("failed request was treated as server-confirmed")
 	}
 	a.loadPrivateHistory(false)
+	a.redraw()
 	load()
 	tt.Frame()
 	retry := request() // A new successful load permits one retry after failure.
 	a.closePrivateMessages()
 	a.openPrivateMessages(nil)
+	a.redraw()
 	load()
 	tt.Frame()
 	tt.Frame()
@@ -113,6 +122,7 @@ func TestPrivateReadConversation(t *testing.T) {
 		t.Fatal("closed panel's reply completed the new read")
 	}
 	a.privateReadAnswered(a.accountGen, "90002", latest, nil)
+	a.redraw()
 	tt.Frame()
 	tt.Frame()
 	noRequest()
@@ -120,11 +130,13 @@ func TestPrivateReadConversation(t *testing.T) {
 		t.Fatal("latest read did not confirm once and settle")
 	}
 	a.loadPrivateHistory(false)
+	a.redraw()
 	load()
 	tt.Frame()
 	noRequest() // A successful business ACK survives a later refresh.
 	a.closePrivateMessages()
 	a.openPrivateMessages(nil)
+	a.redraw()
 	load()
 	tt.Frame()
 	tt.Frame()
@@ -141,6 +153,7 @@ func TestPrivateReadConversation(t *testing.T) {
 			From: music.User{ID: sid(a.uid())}, Text: "合成跨端发送", EchoText: "合成跨端发送"})
 	}
 	a.updatePrivateHistory("90002", 0, music.HistoryPage{Items: items}, true, -1)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(20 * time.Millisecond)
 	got := request()
@@ -155,6 +168,7 @@ func TestPrivateReadConversation(t *testing.T) {
 	sameMsSmaller.ID, sameMsSmaller.Key = "98", "98" // Smaller than delayed.ID (100) and distinct from fresh.ID (99).
 	sameMsSmaller.Text, sameMsSmaller.EchoText = "同毫秒较小 ID 来信", "同毫秒较小 ID 来信"
 	a.updatePrivateHistory("90002", 0, music.HistoryPage{Items: []music.PrivateMessage{sameMsSmaller, delayed}}, true, -1)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -163,6 +177,7 @@ func TestPrivateReadConversation(t *testing.T) {
 	} else {
 		a.privateReadAnswered(a.accountGen, "90002", sameMs, nil)
 	}
+	a.redraw()
 	tt.Frame()
 	noRequest()
 }

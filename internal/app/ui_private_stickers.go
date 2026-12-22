@@ -3,7 +3,8 @@ package app
 import (
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -25,7 +26,9 @@ type privateStickerPicker struct {
 	group, err                  string
 	page                        music.StickerPage
 	pageGroup                   string // The group on screen can lag behind the requested group.
-	scroll                      ui.ScrollState
+	scroll                      *ui.ScrollState
+	emojiAt                     map[string]*ui.ScrollState
+	tabsScroll                  *ui.ScrollState
 	emoji, smallEmoji, classic  bool
 	emojiCaret                  *int
 }
@@ -59,11 +62,16 @@ func (p *privateStickerPicker) title() string {
 	return "表情"
 }
 
-func (a *app) privateStickerButton(c *ui.Context, chat *privateChat, ink paneInk) {
+func (a *app) privateStickerButton(chat *privateChat, ink paneInk) {
 	p := &a.dm.stickers
-	button := iconButton(c.Key("dm-stickers"), iconPrivateSmile, 18, ink.muted, "音源表情").Size(32, 32).Disabled(chat.sending)
+	button := iconButton(iconPrivateSmile, 18, ink.muted, "音源表情").Key("dm-stickers").Style(s.Width(32), s.Height(32)).Disabled(now(func() bool { return chat.sending }))
+	// The press on the button also lands outside the picker, which shuts it
+	// before the click: the click goes by how the picker was as it was pressed.
+	wasOpen := false
+	button.OnPressInside(func() { wasOpen = p.open })
 	button.OnClick(func() {
-		p.open = !p.open
+		p.open = !p.open && !wasOpen
+		wasOpen = false
 		if !p.open || p.loading {
 			return
 		}
@@ -73,174 +81,176 @@ func (a *app) privateStickerButton(c *ui.Context, chat *privateChat, ink paneInk
 	})
 	const key = "dm-sticker-picker"
 	// It grows up out of its button, and goes back into it.
-	k := a.growK(c, key, p.open, growOpen)
-	if k <= growGone && !p.open {
-		return
-	}
-	from := button.Bounds()
-	content := func(panel ui.Element) {
-		panel.AttachTo(button, ui.AnchorTopStart, ui.AnchorBottomStart).Size(privateStickerPanelWidth, 310).TextColor(ink.text)
-		if p.open {
-			panel.Label("选择音源表情")
-		}
-		a.growInside(c, panel, key, k, p.open, from, 14, 20, privateStickerPanelWidth, 310, func(body ui.Element) {
-			body.Padding(privateStickerPanelPadding).Gap(8)
-			body.Children(func() {
-				title := p.title()
-				ui.Text(c.Key("sticker-title"), title).FontSize(16).FontWeight(600).Shrink(0).
-					SingleLine().Label("表情分组：" + title)
+	a.pop(popSpec{key: key, open: func() bool { return p.open }, shut: func() { p.open = false }, anchor: button, anchorR: 14, above: true, align: s.Start, width: privateStickerPanelWidth, radius: 20, height: just(float32(310))}, func(body ui.Element, g *grown) {
+		body.Label("选择音源表情").Style(s.Padding(privateStickerPanelPadding), s.Gap(8), s.TextColor(ink.text)).Children(func() {
+			title := now(p.title)
+			ui.Text(title).Key("sticker-title").Style(s.FontSize(16), s.FontWeight(600), s.Shrink(0), s.SingleLine(true)).Label(func() string { return "表情分组：" + title() })
+			// Where each list of emoji is scrolled to, while the picker shows.
+			p.emojiAt, p.tabsScroll = map[string]*ui.ScrollState{}, ui.NewScrollState()
+			type state struct {
+				group                        string
+				open, emoji, small, classic  bool
+				groups, smallSet, classicSet listID
+			}
+			by(func() state {
+				return state{p.group, p.open, p.emoji, p.smallEmoji, p.classic, sliceID(p.groups), sliceID(a.dm.emoji.small), sliceID(a.dm.emoji.classic)}
+			}, func(state) {
 				if p.emoji || p.smallEmoji || p.classic {
-					a.privateEmojiGrid(c, chat, ink)
-					a.privateStickerTabs(c, ink)
-					return
-				}
-				ui.Scroll(c.Key("sticker-grid")).Grow(1).MinHeight(0).Gap(5).TrackScroll(&p.scroll).Children(func() {
-					passive := !p.open || p.loading && p.pageGroup != p.group
-					ui.Row(c.Key("sticker-tiles")).Wrap().Gap(5).AlignItems(ui.Center).Children(func() {
-						for _, sticker := range p.page.Items {
-							a.privateStickerTile(c, chat, sticker, passive, ink)
-						}
-					})
-					err := p.err
-					if p.group == "" {
-						err = p.groupsErr
+					a.privateEmojiGrid(chat, ink)
+				} else {
+					// Kept as the grid is made anew, as the picker closes too.
+					if p.scroll == nil {
+						p.scroll = ui.NewScrollState()
 					}
-					switch {
-					case p.loading || p.group == "" && p.groupsLoading:
-						ui.Text(c, "正在加载表情…").FontSize(12).TextColor(ink.muted)
-					case err != "":
-						ui.Text(c, err).FontSize(12).TextColor(ink.muted)
-						textLink(c.Key("sticker-retry"), "重试", ink.text).Label("重试加载表情").OnClick(func() {
-							if !p.open {
-								return
-							}
+					scroll := p.scroll
+					ui.ScrollView().Key("sticker-grid").Style(s.Grow(1), s.MinHeight(0), s.Gap(5)).TrackScroll(scroll).Children(func() {
+						type page struct {
+							items                             listID
+							loading, groupsLoading            bool
+							pageGroup, err, groupsErr, cursor string
+						}
+						by(func() page {
+							return page{sliceID(p.page.Items), p.loading, p.groupsLoading, p.pageGroup, p.err, p.groupsErr, p.page.Cursor}
+						}, func(page) {
+							passive := !p.open || p.loading && p.pageGroup != p.group
+							ui.Row().Key("sticker-tiles").Style(s.Wrap(true)).Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+								for _, sticker := range p.page.Items {
+									a.privateStickerTile(chat, sticker, passive, ink)
+								}
+							})
+							err := p.err
 							if p.group == "" {
-								a.loadPrivateStickerGroups()
-							} else {
-								a.loadPrivateStickerPage()
+								err = p.groupsErr
+							}
+							switch {
+							case p.loading || p.group == "" && p.groupsLoading:
+								ui.Text("正在加载表情…").Style(s.FontSize(12), s.TextColor(ink.muted))
+							case err != "":
+								ui.Text(err).Style(s.FontSize(12), s.TextColor(ink.muted))
+								textLink("重试", ink.text).Key("sticker-retry").Label("重试加载表情").OnClick(func() {
+									if !p.open {
+										return
+									}
+									if p.group == "" {
+										a.loadPrivateStickerGroups()
+									} else {
+										a.loadPrivateStickerPage()
+									}
+								})
+							case p.page.Cursor != "":
+								// A short page can have a cursor without providing anything to scroll.
+								textLink("加载更多表情", ink.text).Key("sticker-more").OnClick(func() {
+									if p.open {
+										a.loadPrivateStickerPage()
+									}
+								})
+								follow(func() bool { return p.open && scroll.Y() > 0 && scroll.MaxY()-scroll.Y() <= 20 }, func(load, _ bool) {
+									if load {
+										a.loadPrivateStickerPage()
+										a.redraw()
+									}
+								})
+							case len(p.page.Items) == 0:
+								ui.Text("暂无可用表情").Style(s.FontSize(12), s.TextColor(ink.muted))
 							}
 						})
-					case p.page.Cursor != "":
-						// A short page can have a cursor without providing anything to scroll.
-						textLink(c.Key("sticker-more"), "加载更多表情", ink.text).OnClick(func() {
-							if p.open {
-								a.loadPrivateStickerPage()
-							}
-						})
-						if p.open && p.scroll.Y > 0 && p.scroll.MaxY-p.scroll.Y <= 20 {
-							a.loadPrivateStickerPage()
-						}
-					case len(p.page.Items) == 0:
-						ui.Text(c, "暂无可用表情").FontSize(12).TextColor(ink.muted)
-					}
-				})
-				a.privateStickerTabs(c, ink)
+					})
+				}
+				a.privateStickerTabs(ink)
 			})
 		})
-	}
-	if p.open {
-		ui.PopoverBase(c.Key(key), button, &p.open, content)
-	} else {
-		// Keep the anchored surface in front of the dialog without the popover's dismissal scope.
-		ui.Overlay(c, func() {
-			panel := ui.Box(c.Key(key)).Inert()
-			panel.Children(func() { content(panel) })
-		})
-	}
+	})
 }
 
-func (a *app) privateStickerTile(c *ui.Context, chat *privateChat, sticker music.Sticker, passive bool, ink paneInk) {
+func (a *app) privateStickerTile(chat *privateChat, sticker music.Sticker, passive bool, ink paneInk) {
 	size, imageSize := float32(52), float32(42)
 	if sticker.Width > 0 && sticker.Height > 0 && max(sticker.Width, sticker.Height) <= 64 {
 		size, imageSize = 40, 30
 	}
-	key := c.Key(sticker.ID)
 	var cell ui.Element
 	if passive {
-		// Keep the artwork at full opacity without a send action.
-		cell = ui.Row(key).Shrink(0)
+		cell = ui.Row().Style(s.Shrink(0))
 	} else {
 		label := "发送表情"
 		if sticker.Name != "" {
 			label += "：" + sticker.Name
 		}
-		cell = ui.ButtonBase(key).Label(label).Tooltip(label).Disabled(chat.sending)
+		cell = ui.ButtonBase().Label(label).Tooltip(label).Style(s.Hover(s.Background(ink.hover)))
 	}
-	cell.Size(size, size).Center().Radius(8)
-	if !passive && cell.Hovered() {
-		cell.Background(ink.hover)
+	var src func() string
+	cell.Key(sticker.ID).Style(square(size), centered, s.Radius(8)).Children(func() { src = a.privateStickerImage(sticker, imageSize, false) })
+	if !passive {
+		c := ui.Current()
+		cell.Disabled(now(func() bool { return chat.sending || src() == "" })).OnClick(func() { st := sticker; st.URL = src(); a.sendPrivateSticker(chat, st, c.Now()) })
 	}
-	cell.Children(func() { sticker.URL = a.privateStickerImage(c, sticker, imageSize, false) })
-	if passive {
-		return
-	}
-	cell.Disabled(chat.sending || sticker.URL == "")
-	cell.OnClick(func() { a.sendPrivateSticker(chat, sticker, c.Now()) })
 }
 
-func (a *app) privateStickerTabs(c *ui.Context, ink paneInk) {
-	ui.Box(c.Key("sticker-tabs-divider")).Height(1).Shrink(0).AlignSelf(ui.Stretch).
-		MarginX(-privateStickerPanelPadding).Background(ink.line)
+func (a *app) privateStickerTabs(ink paneInk) {
+	ui.Box().Key("sticker-tabs-divider").Style(s.Height(1), s.Shrink(0)).Style(s.AlignSelf(s.Stretch), s.Margin(0, -privateStickerPanelPadding)).Style(s.Background(ink.line))
 	p := &a.dm.stickers
 	const size, gap = 40, 6
 	const width = privateStickerPanelWidth - 2*privateStickerPanelPadding
 	tabButton := func(key, name, hint string) ui.Element {
 		if !p.open {
-			return ui.Row(c.Key(key)).Size(size, size).Shrink(0).Center().TextColor(ink.muted)
+			return ui.Row().Key(key).Style(s.Width(size), s.Height(size), s.Shrink(0), centered).Style(s.TextColor(ink.muted))
 		}
-		return ui.ButtonBase(c.Key(key)).Size(size, size).Radius(8).
-			Label(name).Tooltip(hint).TextColor(ink.muted)
+		return ui.ButtonBase().Key(key).Style(s.Width(size), s.Height(size), s.Radius(8)).Label(name).Tooltip(hint).Style(s.TextColor(ink.muted))
 	}
 	tabContent := func(tab ui.Element, selected bool, content func()) {
 		if selected {
-			tab.TextColor(ink.text)
+			tab.Style(s.TextColor(ink.text))
 		}
 		tab.Children(func() {
 			if selected {
-				pill := ui.Box(c.Key("dm-sticker-tab-pill")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-					Radius(8).PassThrough().Background(ink.hover)
+				pill := ui.Box().Key("dm-sticker-tab-pill").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Radius(8)).PassThrough(true).Style(s.Background(ink.hover))
 				if a.motion == motionFull {
-					pill.Transition(ui.ElementTransition{Animation: &motionPane, Match: dmContactPillMatch{stickers: true}})
+					pill.Style(ui.Animate(&ui.Transition{Animation: motionPane, Position: true, Size: true, Match: dmContactPillMatch{stickers: true}}))
 				}
 			}
 			// Keep the glyph above the absolute selection background.
-			ui.Row(c.Key("dm-sticker-tab-icon")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Center().PassThrough().Children(content)
+			ui.Row().Key("dm-sticker-tab-icon").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), centered).PassThrough(true).Children(content)
 		})
 	}
 	remoteTab := func(group music.StickerGroup, favorites bool) {
 		id, name := group.ID, privateStickerGroupName(group)
-		var bmp *ui.Bitmap
-		hint := name
-		if !favorites {
-			var detail string
-			bmp, detail = a.privateStickerTabBitmap(id)
-			if detail != "" {
-				hint += " · " + detail
-			}
+		type cover struct {
+			pic    *ui.Bitmap
+			detail string
 		}
-		tab := tabButton(id, name, hint)
-		tabContent(tab, !p.emoji && !p.smallEmoji && !p.classic && id == p.group, func() {
+		by(func() cover {
 			if favorites {
-				ui.Icon(c, iconHeart).Size(22, 22).TextColor(ink.text)
-			} else if bmp != nil {
-				ui.Image(c, bmp).Size(26, 26).Fit(ui.Contain)
-			} else {
-				ui.Box(c).Size(16, 16).Radius(4).Background(ink.hover).Border(1, ink.muted)
+				return cover{}
 			}
-		})
-		if p.open {
-			tab.OnClick(func() {
-				p.emoji, p.smallEmoji, p.classic = false, false, false
-				if p.group != id {
-					a.selectPrivateStickerGroup(id)
+			pic, note := a.privateStickerTabBitmap(id)
+			return cover{pic, note}
+		}, func(c cover) {
+			bmp, hint := c.pic, name
+			if c.detail != "" {
+				hint += " · " + c.detail
+			}
+			tab := tabButton(id, name, hint)
+			tabContent(tab, !p.emoji && !p.smallEmoji && !p.classic && id == p.group, func() {
+				if favorites {
+					ui.Icon(iconHeart).Style(s.Width(22), s.Height(22), s.TextColor(ink.text))
+				} else if bmp != nil {
+					ui.Image(bmp).Style(s.Width(26), s.Height(26))
+				} else {
+					ui.Box().Style(s.Width(16), s.Height(16), s.Radius(4), s.Background(ink.hover), s.BorderWidth(1), s.BorderColor(ink.muted))
 				}
 			})
-		}
+			if p.open {
+				tab.OnClick(func() {
+					p.emoji, p.smallEmoji, p.classic = false, false, false
+					if p.group != id {
+						a.selectPrivateStickerGroup(id)
+					}
+				})
+			}
+		})
 	}
 	tabs := func() {
 		emoji := tabButton("local-emoji", "Emoji 分类", "Emoji")
-		tabContent(emoji, p.emoji, func() { ui.Icon(c, iconPrivateSmile).Size(22, 22).TextColor(ink.text) })
+		tabContent(emoji, p.emoji, func() { ui.Icon(iconPrivateSmile).Style(s.Width(22), s.Height(22), s.TextColor(ink.text)) })
 		if p.open {
 			emoji.OnClick(func() { p.emoji, p.smallEmoji, p.classic = true, false, false })
 		}
@@ -252,21 +262,22 @@ func (a *app) privateStickerTabs(c *ui.Context, ink paneInk) {
 		small := tabButton("local-small-emoji", privateSmallEmojiTitle, privateSmallEmojiTitle)
 		tabContent(small, p.smallEmoji, func() {
 			if len(a.dm.emoji.small) == 0 {
-				ui.Text(c, "多").FontSize(16).FontWeight(600)
+				ui.Text("多").Style(s.FontSize(16), s.FontWeight(600))
 				return
 			}
 			marker := a.dm.emoji.small[0]
-			var bmp *ui.Bitmap
-			if p.open {
-				bmp = a.privateSmallEmojiBitmap(marker)
-			} else {
-				bmp = bitmap(a.art.peek(a.dm.emoji.urls[marker]))
-			}
-			if bmp != nil {
-				ui.Image(c, bmp).Size(26, 26).Fit(ui.Contain)
-			} else {
-				ui.Text(c, "多").FontSize(16).FontWeight(600).SingleLine()
-			}
+			by(func() *ui.Bitmap {
+				if p.open {
+					return a.privateSmallEmojiBitmap(marker)
+				}
+				return bitmap(a.art.peek(a.dm.emoji.urls[marker]))
+			}, func(bmp *ui.Bitmap) {
+				if bmp != nil {
+					ui.Image(bmp).Style(s.Width(26), s.Height(26))
+				} else {
+					ui.Text("多").Style(s.FontSize(16), s.FontWeight(600), s.SingleLine(true))
+				}
+			})
 		})
 		if p.open {
 			small.OnClick(func() { p.emoji, p.smallEmoji, p.classic = false, true, false })
@@ -274,17 +285,18 @@ func (a *app) privateStickerTabs(c *ui.Context, ink paneInk) {
 		classic := tabButton("local-classic-emoji", privateClassicEmojiTitle, privateClassicEmojiTitle)
 		tabContent(classic, p.classic, func() {
 			if len(a.dm.emoji.classic) == 0 {
-				ui.Text(c, "经典").FontSize(11).FontWeight(600)
+				ui.Text("经典").Style(s.FontSize(11), s.FontWeight(600))
 				return
 			}
 			marker := a.dm.emoji.classic[0]
 			// Only a picture already loaded: the tab alone never asks for one.
-			bmp := bitmap(a.art.peek(a.dm.emoji.urls[marker]))
-			if bmp != nil {
-				ui.Image(c, bmp).Size(21, 21).Fit(ui.Contain)
-			} else {
-				ui.Text(c, "经典").FontSize(11).FontWeight(600).SingleLine()
-			}
+			by(func() *ui.Bitmap { return bitmap(a.art.peek(a.dm.emoji.urls[marker])) }, func(bmp *ui.Bitmap) {
+				if bmp != nil {
+					ui.Image(bmp).Style(s.Width(21), s.Height(21))
+				} else {
+					ui.Text("经典").Style(s.FontSize(11), s.FontWeight(600), s.SingleLine(true))
+				}
+			})
 		})
 		if p.open {
 			classic.OnClick(func() { p.emoji, p.smallEmoji, p.classic = false, false, true })
@@ -296,9 +308,13 @@ func (a *app) privateStickerTabs(c *ui.Context, ink paneInk) {
 		}
 	}
 	if (len(p.groups)+3)*size+(len(p.groups)+2)*gap <= width {
-		ui.Row(c.Key("sticker-groups")).Height(size).Shrink(0).Gap(gap).Justify(ui.Start).Children(tabs)
+		ui.Row().Key("sticker-groups").Style(s.Height(size), s.Shrink(0), s.Gap(gap), s.Justify(s.Start)).Children(tabs)
 	} else {
-		ui.ScrollHorizontal(c.Key("sticker-groups")).Height(size).Shrink(0).Gap(gap).Justify(ui.Start).Children(tabs)
+		// Kept as a chosen tab makes them anew.
+		if p.tabsScroll == nil {
+			p.tabsScroll = ui.NewScrollState()
+		}
+		ui.ScrollView().TrackScroll(p.tabsScroll).Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX)).Key("sticker-groups").Style(s.Height(size), s.Shrink(0), s.Gap(gap), s.Justify(s.Start)).Children(tabs)
 	}
 }
 
@@ -345,54 +361,56 @@ func (a *app) privateStickerGet(src string, animate bool) *artwork {
 }
 
 // Return the same official image URL the picker is showing.
-func (a *app) privateStickerImage(c *ui.Context, sticker music.Sticker, size float32, animate bool) string {
-	art, src := a.privateStickerArtwork(sticker, animate)
-	bmp := bitmap(art)
+func (a *app) privateStickerImage(sticker music.Sticker, size float32, animate bool) func() string {
+	type image struct {
+		pic    *ui.Bitmap
+		art    *artwork
+		src    string
+		failed bool
+		motion bool
+	}
+	state := ui.NewMemo(now(func() image {
+		art, src := a.privateStickerArtwork(sticker, animate)
+		failed := art != nil && art.failed
+		if failed {
+			src = ""
+		}
+		return image{bitmap(art), art, src, failed, a.motion != motionOff}
+	}))
 	label := "表情"
 	if sticker.Name != "" {
 		label += "：" + sticker.Name
 	}
-	if !animate && bmp != nil {
-		ui.Image(c.Key("sticker-image"), bmp).Size(size, size).Fit(ui.Contain).Label(label)
-		return src
-	}
-	box := ui.Box(c.Key("sticker-image")).Size(size, size).Center().Role(ui.RoleImage).Label(label)
-	if bmp == nil {
-		if animate {
-			box.Jump("art", 0)
+	// Only history fades in; a thumbnail shows at once, with nothing moving.
+	in := nArtIn(func() bool { return animate && state.Get().pic != nil })
+	ui.DynamicOn(state.Get, func(v image) {
+		if !animate && v.pic != nil {
+			ui.Image(v.pic).Key("sticker-image").Style(square(size)).Label(label)
+			return
 		}
-		box.Radius(8).Background(a.pal.hover)
-		if art != nil && art.failed {
-			box.Role(ui.RoleGroup).Label("图片加载失败").Children(func() {
-				ui.Text(c, "加载失败").FontSize(10).TextColor(a.pal.muted)
-			})
-			return ""
+		box := ui.Box().Key("sticker-image").Style(square(size), centered, s.Radius(8)).Role(ui.RoleImage).Label(label)
+		if v.pic == nil {
+			box.Style(s.Background(pal.hover))
+			if v.failed {
+				box.Role(ui.RoleGroup).Label("图片加载失败").Children(func() { ui.Text("加载失败").Style(s.FontSize(10), s.TextColor(pal.muted)) })
+			}
+			return
 		}
-		return src
-	}
-	in := float32(1)
-	if a.motion != motionOff {
-		in = artIn(box, bmp)
-	} else {
-		box.Jump("art", 1)
-	}
-	if in < 1 {
-		box.Radius(8).Background(a.pal.hover.Alpha(1 - in))
-	}
-	if in == 0 {
-		return src
-	}
-	box.Children(func() {
-		if animate && art.sticker != nil && a.motion != motionOff {
-			ui.Box(c).Size(size, size).Opacity(in).Draw(func(p *ui.Painter, r ui.Rect) {
-				// Keep the cache entry alive for as long as its frames are drawn.
-				art.sticker.paint(p, r)
-			})
-		} else {
-			ui.Image(c, bmp).Size(size, size).Fit(ui.Contain).Opacity(in)
+		shown := func() float32 {
+			if !v.motion {
+				return 1
+			}
+			return in.Get()
 		}
+		box.Style(s.Background(now(func() s.Color { return a.pal.hover.Alpha(1 - shown()) }))).Children(func() {
+			if animate && v.art.sticker != nil && v.motion {
+				ui.Box().Style(square(size), ui.LiveOpacity(shown)).Draw(v.art.sticker.paint)
+			} else {
+				ui.Image(v.pic).Style(square(size), ui.LiveOpacity(shown))
+			}
+		})
 	})
-	return src
+	return func() string { return state.Get().src }
 }
 
 // Use the server history row for a sent sticker, so it only enters once.

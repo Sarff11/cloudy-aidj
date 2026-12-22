@@ -3,6 +3,8 @@ package app
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/nya-owo/cloudy/internal/download"
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/player"
@@ -82,17 +84,18 @@ func TestBackKeepsPlaylistSearch(t *testing.T) {
 	ar := route{page: pageArtist, ref: neteaseRef(42)}
 	a.route = pl
 	a.plView = plView{route: pl, query: "周杰伦", sort: 2}
-	a.pageScroll.Y = 120
+	kept := a.pageScroll
 	a.pushHistory(a.route)
 	a.keepPage()
 	a.route = ar
 	a.plView = plView{route: ar}
+	a.pageScroll = ui.NewScrollState()
 	a.restorePage(pl)
 	if a.plView.route != pl || a.plView.query != "周杰伦" || a.plView.sort != 2 {
 		t.Fatalf("back: %+v, want the search kept", a.plView)
 	}
-	if a.restoreY != 120 {
-		t.Errorf("back: page at %v, want 120", a.restoreY)
+	if a.pageScroll != kept {
+		t.Error("back: the page is not scrolled where it was left")
 	}
 	// Gone from the history, its keep goes too.
 	a.history = nil

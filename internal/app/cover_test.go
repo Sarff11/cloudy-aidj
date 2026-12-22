@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/picture"
@@ -37,15 +37,15 @@ func coverApp(t *testing.T) (*app, *ui.Tester, ui.Rect) {
 // after hold, still.
 func drag(tt *ui.Tester, r ui.Rect, dx float32, hold time.Duration) {
 	x, y := r.X+r.W/2, r.Y+r.H/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for i := 1; i <= 6; i++ {
 		tt.Advance(16 * time.Millisecond)
-		tt.Move(x+dx*float32(i)/6, y)
+		tt.MoveTo(ui.Point{X: x + dx*float32(i)/6, Y: y})
 	}
 	if hold > 0 {
 		tt.Advance(hold)
 	}
-	tt.Release(x+dx, y)
+	tt.Release(ui.Point{X: x + dx, Y: y})
 	tt.Advance(time.Second)
 	tt.Frame()
 }
@@ -87,7 +87,7 @@ func TestSwipeCover(t *testing.T) {
 	a, tt, r := coverApp(t)
 	x, y := r.X+r.W/2, r.Y+r.H/2
 	for range 10 {
-		tt.Scroll(x, y, r.W*0.06, 0)
+		tt.Scroll(ui.Point{X: x, Y: y}, r.W*0.06, 0)
 		tt.Advance(16 * time.Millisecond)
 	}
 	tt.Advance(time.Second)
@@ -110,9 +110,9 @@ func TestCoverSlidesWithTheSong(t *testing.T) {
 		dir  float32
 	}{{"next", a.pl.Next, 3, 1}, {"prev", a.pl.Prev, 2, -1}} {
 		step.play()
+		a.redraw()
 		tt.Frame()
-		tt.Advance(60 * time.Millisecond)
-		tt.Frame()
+		tt.Advance(48 * time.Millisecond)
 		if id := trackNum(a.pl.Current()); id != step.id {
 			t.Fatalf("%s: playing %d", step.name, id)
 		}
@@ -183,10 +183,10 @@ func TestCoverTiltTransitionsOnNowPlayingToggle(t *testing.T) {
 	}
 	// Rest the pointer near a corner so the cover tilts in 3D perspective.
 	mx, my := r.X+r.W*0.15, r.Y+r.H*0.15
-	tt.Move(mx, my)
+	tt.MoveTo(ui.Point{X: mx, Y: my})
 	settle()
 
-	settledTilt := a.npSpot.tilt
+	settledTilt := a.npSpot.stands().tilt
 	if math.Abs(float64(settledTilt.X)) < 2 || math.Abs(float64(settledTilt.Y)) < 2 {
 		t.Fatalf("expected settled off-center tilt, got %+v", settledTilt)
 	}
@@ -199,8 +199,8 @@ func TestCoverTiltTransitionsOnNowPlayingToggle(t *testing.T) {
 	var prevFlying bool
 	var closeHandoverDiff float64
 	a.nowPlaying = false
+	a.redraw()
 	for i := 0; i < 6; i++ {
-		tt.Advance(motionFrame)
 		tt.Frame()
 		cur := grab(tt)
 		flying := a.npFlying()
@@ -220,6 +220,7 @@ func TestCoverTiltTransitionsOnNowPlayingToggle(t *testing.T) {
 
 	// Ctrl+L #2: re-enter Now Playing with the pointer still resting on the cover.
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	prev = grab(tt)
 	prevFlying = false
@@ -228,23 +229,22 @@ func TestCoverTiltTransitionsOnNowPlayingToggle(t *testing.T) {
 	var tiltSteps int
 	var lastTilt ui.Point
 	for i := 0; i < 80; i++ {
-		tt.Advance(motionFrame)
 		tt.Frame()
 		cur := grab(tt)
 		flying := a.npFlying()
 		d := coverRegionDiff(prev, cur, pad, scale)
 		if flying {
-			tiltBeforeLand = a.npSpot.tilt
+			tiltBeforeLand = a.npSpot.stands().tilt
 		}
 		if prevFlying && !flying {
 			landDiff = d
 		}
 		if !flying && i > 0 {
-			if math.Abs(float64(a.npSpot.tilt.X-lastTilt.X))+math.Abs(float64(a.npSpot.tilt.Y-lastTilt.Y)) > 0.15 {
+			if math.Abs(float64(a.npSpot.stands().tilt.X-lastTilt.X))+math.Abs(float64(a.npSpot.stands().tilt.Y-lastTilt.Y)) > 0.15 {
 				tiltSteps++
 			}
 		}
-		lastTilt = a.npSpot.tilt
+		lastTilt = a.npSpot.stands().tilt
 		prevFlying = flying
 		prev = cur
 	}
@@ -255,9 +255,9 @@ func TestCoverTiltTransitionsOnNowPlayingToggle(t *testing.T) {
 		t.Errorf("re-enter landing snapped (cover diff %.2f on landing frame)", landDiff)
 	}
 	if tiltSteps < 5 {
-		t.Errorf("cover did not animate into perspective tilt after landing (only %d moving frames, final tilt %+v)", tiltSteps, a.npSpot.tilt)
+		t.Errorf("cover did not animate into perspective tilt after landing (only %d moving frames, final tilt %+v)", tiltSteps, a.npSpot.stands().tilt)
 	}
-	if math.Abs(float64(a.npSpot.tilt.X-settledTilt.X)) > 0.3 || math.Abs(float64(a.npSpot.tilt.Y-settledTilt.Y)) > 0.3 {
-		t.Errorf("cover did not reach settled tilt %+v, got %+v", settledTilt, a.npSpot.tilt)
+	if math.Abs(float64(a.npSpot.stands().tilt.X-settledTilt.X)) > 0.3 || math.Abs(float64(a.npSpot.stands().tilt.Y-settledTilt.Y)) > 0.3 {
+		t.Errorf("cover did not reach settled tilt %+v, got %+v", settledTilt, a.npSpot.stands().tilt)
 	}
 }

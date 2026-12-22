@@ -5,8 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/legacy/plugins/glass"
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -17,73 +18,112 @@ import (
 
 // A paneInk holds the colors of what is on a pane.
 type paneInk struct {
-	text, muted, faint ui.Color
-	hover, press, line ui.Color
+	text, muted, faint s.Color
+	hover, press, line s.Color
 }
+
+// darkInk and themeInk are the colors on a pane that is dark whatever the
+// theme, and on one that is as the theme is.
+var (
+	darkInk  = paneInk{white, white.Alpha(0.6), white.Alpha(0.42), white.Alpha(0.1), white.Alpha(0.16), white.Alpha(0.1)}
+	themeInk = func() paneInk {
+		ink := s.Hex("#1d1d1f")
+		on := func(light, dark float32) s.Color { return s.LightDark(ink.Alpha(light), white.Alpha(dark)) }
+		return paneInk{on(1, 1), on(0.62, 0.6), on(0.42, 0.42), on(0.07, 0.1), on(0.12, 0.16), on(0.1, 0.1)}
+	}()
+)
 
 // inkOn returns the colors for a pane, white where it is dark. onDark is for
 // a pane over Now Playing, which is dark whatever the theme.
 func (a *app) inkOn(onDark bool) paneInk {
-	if onDark || a.pal.dark {
-		return paneInk{white, white.Alpha(0.6), white.Alpha(0.42), white.Alpha(0.1), white.Alpha(0.16), white.Alpha(0.1)}
+	if onDark {
+		return darkInk
 	}
-	ink := ui.Hex("#1d1d1f")
-	return paneInk{ink, ink.Alpha(0.62), ink.Alpha(0.42), ink.Alpha(0.07), ink.Alpha(0.12), ink.Alpha(0.1)}
+	return themeInk
 }
+
+// paneShade is the shadow under a pane.
+var paneShade = s.Shadow(s.BoxShadow{Y: 18, Blur: 44, Spread: -12, Color: s.RGBA(0, 0, 0, 0.45)})
 
 // pane gives e the look of a pane, rounded by radius: a menu's, a
 // popover's or a toast's (sceneMenu). Glass lightens what shows through in
 // a light theme: a dark pane there takes more of its tint.
 func (a *app) pane(e ui.Element, radius float32, onDark bool) ui.Element {
-	e.Shadow(0, 18, 44, -12, ui.RGBA(0, 0, 0, 0.45))
-	return a.paneSurfaceAt(e, radius, onDark, 0, sceneMenu)
+	return a.paneSurface(e.Style(paneShade), radius, onDark)
 }
 
 // dialogPane is pane for a dialog or the settings (sceneDialog), which may
 // be glazed apart from the menus.
 func (a *app) dialogPane(e ui.Element, radius float32, onDark bool) ui.Element {
-	e.Shadow(0, 18, 44, -12, ui.RGBA(0, 0, 0, 0.45))
-	return a.paneSurfaceAt(e, radius, onDark, 0, sceneDialog)
+	return a.paneSurfaceAt(e.Style(paneShade, s.Radius(radius)), onDark, nil, sceneDialog)
 }
 
 // paneGrowing is pane for a pane on its way to its size, whose shorter side
 // there is basis: its glass is the one of that size all the way, rather
-// than changing, blurring more and more, with each size on the way.
-func (a *app) paneGrowing(e ui.Element, radius float32, onDark bool, basis float32) ui.Element {
-	e.Shadow(0, 18, 44, -12, ui.RGBA(0, 0, 0, 0.45))
-	return a.paneSurfaceAt(e, radius, onDark, basis, sceneMenu)
+// than changing, blurring more and more, with each size on the way. It
+// rounds itself.
+func (a *app) paneGrowing(e ui.Element, onDark bool, basis func() float32) ui.Element {
+	return a.paneSurfaceAt(e.Style(paneShade), onDark, basis, sceneMenu)
 }
 
 // paneSurface is pane without its shadow, for a pane that casts its own.
 func (a *app) paneSurface(e ui.Element, radius float32, onDark bool) ui.Element {
-	return a.paneSurfaceAt(e, radius, onDark, 0, sceneMenu)
+	return a.paneSurfaceAt(e.Style(s.Radius(radius)), onDark, nil, sceneMenu)
 }
 
 // paneSurfaceAt is paneSurface in the material of a pane whose shorter
-// side is basis, if not 0, whatever its size now, glazed as the listener
-// chose for its scene: liquid glass, by default, or frosted.
-func (a *app) paneSurfaceAt(e ui.Element, radius float32, onDark bool, basis float32, scene glassScene) ui.Element {
-	e.Radius(radius)
-	dark := onDark || a.pal.dark
-	switch {
-	case !a.settings.glassIn(scene):
-		return a.plainPane(e, onDark)
-	case !a.settings.frosted(scene):
-		return e.Material(a.paneGlass(dark, basis, scene))
+// side is basis, if given, whatever its size now, glazed as the listener
+// chose for its scene: liquid glass, by default, or frosted, or solid, with
+// a hairline, in the palette's pane, where there is no glass. It follows
+// what they choose.
+func (a *app) paneSurfaceAt(e ui.Element, onDark bool, basis func() float32, scene glassScene) ui.Element {
+	l := here()
+	side := func() float32 {
+		if basis == nil {
+			return 0
+		}
+		return basis()
 	}
-	return a.frostPane(e, onDark, basis)
-}
-
-// frostPane glazes e in frosted glass, the glass plugin's, tinted for the
-// words on it to read over anything.
-func (a *app) frostPane(e ui.Element, onDark bool, basis float32) ui.Element {
-	switch {
-	case a.pal.dark:
-		return e.Material(glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.62), Basis: basis}).Border(0.5, white.Alpha(0.14))
-	case onDark:
-		return e.Material(glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.86), Basis: basis}).Border(0.5, white.Alpha(0.14))
-	}
-	return e.Material(glass.Glass{Tint: ui.RGBA(250, 250, 252, 0.58), Basis: basis}).Border(0.5, ui.RGBA(0, 0, 0, 0.1))
+	dark := func() bool { return onDark || a.pal.dark }
+	plain := from(l, func() bool { return !a.settings.glassIn(scene) })
+	lined := from(l, func() bool { return !a.settings.glassIn(scene) || a.settings.frosted(scene) })
+	e.MaterialFunc(func() ui.Material {
+		l.rev.Get()
+		switch {
+		case !a.settings.glassIn(scene):
+			return nil
+		case !a.settings.frosted(scene):
+			return a.paneGlass(dark(), side(), scene)
+		case a.pal.dark:
+			return glass.Glass{Tint: s.RGBA(14, 14, 18, 0.62), Basis: side()}
+		case onDark:
+			return glass.Glass{Tint: s.RGBA(14, 14, 18, 0.86), Basis: side()}
+		}
+		return glass.Glass{Tint: s.RGBA(250, 250, 252, 0.58), Basis: side()}
+	})
+	return e.Style(
+		s.Background(from(l, func() s.Color {
+			switch {
+			case !plain():
+				return s.Transparent
+			case dark():
+				return a.paneOverDark()
+			}
+			return a.pal.pane
+		})),
+		s.BorderWidth(func() float32 { return 0.5 * b2f(lined()) }),
+		s.BorderColor(from(l, func() s.Color {
+			switch {
+			case plain() && dark():
+				return white.Alpha(0.12)
+			case plain():
+				return s.RGBA(0, 0, 0, 0.12)
+			case dark():
+				return white.Alpha(0.14)
+			}
+			return s.RGBA(0, 0, 0, 0.1)
+		})),
+	)
 }
 
 // A menuAction is a row of a menu: what it does, or more rows it opens.
@@ -119,22 +159,13 @@ type paneMenu struct {
 	up       float32 // what it rises from, where there is no room below y
 	onDark   bool
 	groups   [][]menuAction
-	head     func(c *ui.Context, ink paneInk)
-	sub      *menuAction // what shows in place of groups, if anything
-	anchor   ui.Handle   // the control it opens under, for a window that changes size
-	anchored bool
-	closedAt time.Time // when a press outside closed it
-	query    string    // what a long list in it is searched for
-	at       ui.Rect   // where it showed, which it goes from as it closes
-	from     ui.Rect   // what it grows out of: its button, or a little of itself round the pointer
-	fromR    float32   // the corner radius of from
-	source   uint64    // the element pressed for it with the secondary button, which keeps its hover
-	src      ui.Handle // that element, to close the menu once it moves, as its list scrolls
-	srcAt    ui.Rect   // where it was laid out as the menu opened
-	natural  float32   // how tall the page showing is, laid out, for the pane to ease to as pages change
-	rise     bool      // it opened upward from up, chosen as it opened
-	page     string    // the page showing: "" the menu, else the label of its sub
-	pageAt   time.Time // when page came, for the page coming in to wait for the one going
+	head     func(ink paneInk)
+	sub      *menuAction        // what shows in place of groups, if anything
+	anchor   ui.Element         // the control it opens under, for a window that changes size
+	closedAt time.Time          // when a press outside closed it
+	query    *ui.Signal[string] // what a long list in it is searched for
+	source   ui.Element         // the element pressed for it with the secondary button, which keeps its hover
+	srcAt    ui.Rect            // where it was laid out as the menu opened
 }
 
 // menuSearchFrom is how many rows a menu's list has for a search over it:
@@ -243,261 +274,220 @@ func (m *paneMenu) room(winH float32) float32 {
 }
 
 // openMenu opens a menu at x, y, rising from up where there is no room below.
-func (a *app) openMenu(x, y, up float32, onDark bool, groups [][]menuAction, head func(c *ui.Context, ink paneInk)) {
-	a.menu = paneMenu{open: true, x: x, y: y, up: up, onDark: onDark, groups: groups, head: head}
+func (a *app) openMenu(x, y, up float32, onDark bool, groups [][]menuAction, head func(ink paneInk)) {
+	a.menu = paneMenu{open: true, x: x, y: y, up: up, onDark: onDark, groups: groups, head: head, query: ui.NewSignal("")}
+	a.redraw()
+}
+
+// shutMenu closes the menu open. The page showing stays as it goes: put back
+// to the menu's first page now, it would change pages and height while it
+// shrank.
+func (a *app) shutMenu() {
+	if !a.menu.open {
+		return // a press on it as it goes: closed already, by a choice
+	}
+	a.menu.open, a.menu.closedAt = false, time.Now()
 	a.redraw()
 }
 
 // menuBelow opens a menu under b, a button, unless the press on b just closed
 // it: a click on a button of an open menu closes it, as a press outside it.
-func (a *app) menuBelow(b ui.Element, onDark bool, groups [][]menuAction, head func(c *ui.Context, ink paneInk)) {
+func (a *app) menuBelow(b ui.Element, onDark bool, groups [][]menuAction, head func(ink paneInk)) {
 	if time.Since(a.menu.closedAt) < 300*time.Millisecond {
 		return
 	}
 	r := b.Bounds()
 	a.openMenu(r.X, r.Y+r.H+8, r.Y-8, onDark, groups, head)
-	b.Bind(&a.menu.anchor)
-	a.menu.anchored = true
+	a.menu.anchor = b
+	a.growFromRect("menu", r, min(min(r.W, r.H)/2, 14))
 }
 
 // contextMenu opens a menu where the secondary button presses el.
-func (a *app) contextMenu(el ui.Element, onDark bool, groups func() [][]menuAction, head func(c *ui.Context, ink paneInk)) {
-	if a.menu.open && a.menu.source != 0 && a.menu.source == el.ID() {
-		el.Bind(&a.menu.src) // each frame, to find it where it is now
-	}
-	if !el.RightClicked() {
-		return
-	}
-	// A second right click closes the menu open, wherever it lands, rather
-	// than open another (1.3.12, the user's ask): the press closed it as a
-	// press outside, just now, or it is still open, its overlay built later.
-	if a.menu.open || time.Since(a.menu.closedAt) < 300*time.Millisecond {
-		a.menu.open, a.menu.closedAt = false, time.Now()
-		return
-	}
-	// Asked only now: an element asking for the pointer is built each time
-	// it moves over it, which over the rows of a list adds up.
-	x, y, _ := el.PointerPosition()
-	r := el.Bounds()
-	a.openMenu(r.X+x, r.Y+y, r.Y+y, onDark, groups(), head)
-	a.menu.source = el.ID()
-	el.Bind(&a.menu.src)
-}
-
-// menuOverlay builds the menu open, if one is: grown out of the button that
-// opened it, or out of the pointer, and going back into it as it closes.
-func (a *app) menuOverlay(c *ui.Context) {
-	m := &a.menu
-	k := a.growK(c, "menu", m.open, growOpen)
-	if !m.open && k <= growGone {
-		m.source = 0
-		return
-	}
-	w, h := c.Size()
-	ink := a.inkOn(m.onDark)
-	x, y := m.at.X, m.at.Y
-	if m.open && m.source != 0 {
-		// What it was opened on moved, or left: its list scrolled, under
-		// the wheel. The menu goes, as a context menu does (1.3.12).
-		// Laid out, not as posed: a row easing in as its page does moves
-		// by its pose, which is no scroll.
-		e := c.Resolve(m.src)
-		// Gone is not moved: the bar's cover is another as the song
-		// changes, its menu still for the song it opened on. A row
-		// scrolled out of its list moved on its way out.
-		if b := e.LayoutBounds(); e.Valid() && b.H > 0 {
-			if m.srcAt.H == 0 {
-				m.srcAt = b
-			} else if abs32(b.Y-m.srcAt.Y) > 2 || abs32(b.X-m.srcAt.X) > 2 {
-				m.open, m.closedAt = false, time.Now()
-			}
+func (a *app) contextMenu(el ui.Element, onDark bool, groups func() [][]menuAction, head func(ink paneInk)) {
+	el.ContextMenu(noMenu).OnMenuPress(func(at ui.Point) {
+		// A press reaches the handlers of every element around the one
+		// pressed, innermost first: only that one's menu is meant.
+		if a.menuPressed {
+			return
 		}
-	}
-	if m.open {
-		var button ui.Rect
-		if m.anchored {
-			r := m.anchor.Bounds(c)
-			if e := c.Resolve(m.anchor); e.Valid() {
-				r = e.LayoutBounds()
-			}
-			if r.W <= 0 || r.H <= 0 {
-				m.open, m.sub = false, nil
-				return
-			}
-			m.x, m.y, m.up = r.X, r.Y+r.H+8, r.Y-8
-			button = r
+		a.menuPressed = true
+		ui.AfterFrame(func() { a.menuPressed = false })
+		// A second right click closes the menu open, wherever it lands, rather
+		// than open another (1.3.12, the user's ask): the press closed it as a
+		// press outside, just now, or it is still open.
+		if a.menu.open || time.Since(a.menu.closedAt) < 300*time.Millisecond {
+			a.shutMenu()
+			return
 		}
-		x, y = min(max(m.x, 8), w-menuWidth-8), m.y
-		tall := m.height(h)
-		if m.at.W == 0 {
-			// Up or down is chosen once, as it opens: a page of it
-			// taller or shorter keeps the side it opened to.
-			m.rise = y+tall > h-8
-		}
-		if m.rise {
-			y = max(m.up-tall, 8)
-		}
-		if g := a.growKeep("menu"); g.h > 0 && m.at.W > 0 {
-			tall = g.h // as laid out, once it has been
-		}
-		m.at = ui.Rect{X: x, Y: y, W: menuWidth, H: tall}
-		if button.W > 0 {
-			m.from, m.fromR = button, min(min(button.W, button.H)/2, 14)
-		} else {
-			// Out of the pointer: a little of itself round it, as the
-			// menus grew. Risen, it grows up out of where it rose from,
-			// pushed down from the window's top or not.
-			ox, oy := m.x, m.y
-			if m.rise {
-				oy = m.up
-			}
-			const s = 0.86
-			m.from = ui.Rect{X: ox + (x-ox)*s, Y: oy + (y-oy)*s, W: menuWidth * s, H: tall * s}
-			m.fromR = 20
-		}
-	}
-	ui.Overlay(c, func() {
-		// Its height eases to the page showing, once it is open: a list in
-		// it is taller or shorter than the menu.
-		fullH := float32(0)
-		if m.natural > 0 {
-			hv := ui.Box(c.Key("menu-height")).Absolute().Size(0, 0)
-			if k < 1 || !m.open {
-				hv.Jump("h", m.natural)
-			}
-			fullH = hv.AnimateTo("h", m.natural, motionPane)
-			if m.open {
-				// Placed by the height on its way, not the page's: risen
-				// from its button, its top would jump to where a page
-				// shorter or taller ends while its height still eased.
-				if m.rise {
-					y = max(m.up-fullH, 8)
-				} else {
-					y = max(min(m.y, h-8-fullH), 8)
-				}
-				m.at.Y, m.at.H = y, fullH
-			}
-		}
-		spec := growSpec{key: "menu", k: k, open: m.open, from: m.from, fromRadius: m.fromR, full: ui.Rect{X: x, Y: y, W: menuWidth, H: fullH}, guess: m.at.H, radius: 20, onDark: m.onDark}
-		if m.rise && fullH > 0 {
-			spec.rest = h // its pages rest on its bottom, by its button
-		}
-		shape, _ := a.growPane(c, spec, func(panel ui.Element) {
-			panel.Padding(6).Gap(1).TextColor(ink.text).Role(ui.RoleMenu).FocusGroup(ui.Vertical).Label("菜单")
-			panel.Children(func() {
-				// The menu and a list of it are pages: the list comes in from the
-				// right as the menu goes out to the left, and back the other way.
-				if sub := m.sub; sub != nil {
-					page := ui.Column(c.Key("menu-page-" + sub.label)).Gap(1).Shrink(0).Transition(menuPage(1))
-					m.measure(page)
-					m.pageIn(page, "sub:"+sub.label)
-					page.Children(func() {
-						slot := menuSlot(sub.sub)
-						if a.menuRowIn(c.Key("back"), menuAction{label: "返回", title: sub.label, icon: iconBack}, false, max(slot, menuIcon), ink).Clicked() {
-							m.sub, m.query = nil, ""
-						}
-						menuLine(c.Key("back-line"), ink)
-						a.menuSearch(c, ink)
-						ui.Scroll(c.Key("menu-list")).MaxHeight(menuListHeight).Gap(1).Children(func() { a.menuGroups(c, matching(sub.sub, m.query), max(slot, menuIcon), ink) })
-					})
-					return
-				}
-				page := ui.Column(c.Key("menu-page")).Gap(1).Shrink(0).Transition(menuPage(-1))
-				m.measure(page)
-				m.pageIn(page, "")
-				page.Children(func() {
-					if m.head != nil {
-						m.head(c, ink)
-						menuLine(c.Key("head-line"), ink)
-					}
-					a.menuSearch(c, ink)
-					groups, slot := matching(m.groups, m.query), menuSlot(m.groups)
-					if room := m.room(h); menuRows(m.groups) > room {
-						ui.Scroll(c.Key("menu-groups")).MaxHeight(room).Gap(1).Children(func() { a.menuGroups(c, groups, slot, ink) })
-					} else {
-						a.menuGroups(c, groups, slot, ink)
-					}
-				})
-			})
-		})
-		if m.open && (shape.PressedOutside() || shape.OverlayShortcut(0, ui.KeyEscape)) {
-			// The page showing stays as it goes: put back to the menu's first
-			// page now, it would change pages and height while it shrank.
-			// It opens next at its first page (openMenu).
-			m.open, m.closedAt = false, time.Now()
-		}
+		a.openMenu(at.X, at.Y, at.Y, onDark, groups(), head)
+		a.menu.source, a.menu.srcAt = el, el.LayoutBounds()
 	})
 }
 
 // menuHeld reports whether el is what the menu open was opened for with the
 // secondary button: it keeps its hover while the menu shows, as on macOS.
 func (a *app) menuHeld(el ui.Element) bool {
-	return a.menu.source != 0 && a.menu.source == el.ID() && a.menu.open
+	return a.menu.open && a.menu.source.Valid() && a.menu.source.ID() == el.ID()
+}
+
+// menuOverlay shows the menu open, if one is: grown out of the button that
+// opened it, or out of the pointer, and going back into it as it closes.
+func (a *app) menuOverlay() {
+	c := ui.Current()
+	// Another menu opened as one goes takes its place.
+	by(func() *ui.Signal[string] { return a.menu.query }, func(q *ui.Signal[string]) {
+		if q == nil {
+			return
+		}
+		m := &a.menu
+		a.growing("menu", func() bool { return m.open && m.query == q }, growOpen, func(g *grown) {
+			win := c.Size().Peek()
+			tall := m.height(win.Height)
+			// Up or down is chosen once, as it opens: a page of it taller or
+			// shorter keeps the side it opened to.
+			rise := m.y+tall > win.Height-8
+			l, x, y, up := here(), m.x, m.y, m.up
+			anchor := m.anchor
+			full := func() ui.Rect {
+				l.rev.Get()
+				size := c.Size().Get()
+				if r := anchor.LayoutBounds(); r.W > 0 {
+					x, y, up = r.X, r.Y+r.H+8, r.Y-8
+				}
+				at := ui.Rect{X: min(max(x, 8), size.Width-menuWidth-8), W: menuWidth}
+				if rise {
+					at.H = max(up, g.h+8)
+					return at
+				}
+				at.Y = max(min(y, size.Height-8-g.h), 8)
+				return at
+			}
+			if !anchor.Valid() {
+				// Out of the pointer: a little of itself round it. Risen, it
+				// grows up out of where it rose from.
+				at, oy := ui.Untrack(full), y
+				top := at.Y
+				if rise {
+					oy, top = up, at.H-tall
+				}
+				const k = 0.86
+				g.from, g.radius, g.use = ui.Rect{X: x + (at.X-x)*k, Y: oy + (top-oy)*k, W: menuWidth * k, H: tall * k}, 20, true
+			}
+			g.h = 0
+			ui.Overlay(func() {
+				ink := a.inkOn(m.onDark)
+				shape := a.growPane(g, growSpec{full: full, guess: tall, radius: 20, onDark: m.onDark, easeH: true, up: rise}, func(panel ui.Element) {
+					panel.Style(s.Padding(6), s.TextColor(ink.text)).Role(ui.RoleMenu).FocusGroup(ui.Vertical).Label("菜单")
+					// The menu and a list of it are pages: the list comes in from the
+					// right as the menu goes out to the left, and back the other way.
+					by(func() *menuAction { return m.sub }, func(sub *menuAction) { a.menuPage(sub, win.Height, ink) })
+				})
+				shape.OnPressOutside(a.shutMenu)
+				escapes(shape, g.open, a.shutMenu)
+				ui.AfterFrame(func() {
+					// What it was opened on moved: its list scrolled, under the
+					// wheel. The menu goes, as a context menu does (1.3.12). Laid
+					// out, not as posed: a row easing in as its page does moves by
+					// its pose, which is no scroll. Gone is not moved: the bar's
+					// cover is another as the song changes, its menu still for the
+					// song it opened on.
+					if b := m.source.LayoutBounds(); m.open && b.H > 0 && (abs32(b.Y-m.srcAt.Y) > 2 || abs32(b.X-m.srcAt.X) > 2) {
+						a.shutMenu()
+					}
+				})
+			})
+		})
+	})
+}
+
+// menuPageIn is how the page coming in shows: once the one going has mostly
+// gone, so that the two are not read through each other.
+var menuPageIn = ui.Animation{Duration: 200 * time.Millisecond, Delay: 90 * time.Millisecond, Ease: motionEase}
+
+// menuPage is the page of the menu open that shows sub's list, or with none
+// the menu's own groups. The menu itself comes from and goes to the left, a
+// list of it from and to the right, sliding a little as it fades.
+func (a *app) menuPage(sub *menuAction, winH float32, ink paneInk) {
+	m, side := &a.menu, float32(-1)
+	if sub != nil {
+		side = 1
+	}
+	page := ui.Column().Style(s.Gap(1), s.Shrink(0), ui.Animate(&ui.Transition{Animation: menuPageIn, Opacity: true, Pose: true,
+		ExitDuration: 160 * time.Millisecond, ExitDelay: -1}), s.Enter(s.Opacity(0), s.X(36*side)), s.Exit(s.Opacity(0), s.X(36*side)))
+	groups, room := m.groups, m.room(winH)
+	slot := menuSlot(groups)
+	if sub != nil {
+		groups, room = sub.sub, menuListHeight
+		slot = max(menuSlot(groups), menuIcon)
+	}
+	page.Children(func() {
+		switch {
+		case sub != nil:
+			a.menuRowIn(menuAction{label: "返回", title: sub.label, icon: iconBack}, false, slot, ink).OnClick(func() {
+				m.query.Set("")
+				m.sub = nil
+			})
+			menuLine(ink)
+		case m.head != nil:
+			m.head(ink)
+			menuLine(ink)
+		}
+		if m.searchable() {
+			a.menuSearch(groups, ink)
+		}
+		list := func() {
+			ui.DynamicOn(m.query.Get, func(q string) { a.menuGroups(matching(groups, q), slot, ink) })
+		}
+		if menuRows(groups) > room {
+			ui.ScrollView().Style(s.MaxHeight(room), s.Gap(1)).Children(list)
+		} else {
+			list()
+		}
+	})
 }
 
 // menuSearch searches a long list of the menu open, as of the playlists to
 // add a song to; a list that finds nothing says so.
-func (a *app) menuSearch(c *ui.Context, ink paneInk) {
-	m := &a.menu
-	if !m.searchable() {
-		return
-	}
-	field := ui.Row(c.Key("menu-search-row")).Height(32).Margin(0, 2, 6, 2).PaddingX(10).Gap(7).Radius(14).AlignItems(ui.Center).Background(ink.hover)
-	field.Children(func() {
-		ui.Icon(c, iconSearch).Size(13, 13).TextColor(ink.muted)
-		ui.TextInputBase(c.Key("menu-search"), &m.query).AutoFocus().Grow(1).MinWidth(0).
-			Placeholder("搜索").FontSize(12.5).Label("搜索")
-		if m.query != "" && iconButton(c.Key("menu-search-clear"), iconX, 11, ink.muted, "清除搜索").Size(20, 20).Clicked() {
-			m.query = ""
-		}
+func (a *app) menuSearch(groups [][]menuAction, ink paneInk) {
+	q := a.menu.query
+	ui.Row().Style(s.Height(32), s.Margin(0, 2, 6, 2), s.PaddingX(10), s.Gap(7), s.Radius(14), s.Align(s.Center), s.Background(ink.hover)).Children(func() {
+		ui.Icon(iconSearch).Style(square(13), s.TextColor(ink.muted))
+		ui.TextInputBase(q).Placeholder("搜索").Label("搜索").AutoFocus().Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5))
+		ui.Show(func() bool { return q.Get() != "" }, func() {
+			iconButton(iconX, 11, ink.muted, "清除搜索").Style(square(20)).OnClick(func() { q.Set("") })
+		})
 	})
-	if len(matching(m.listed(), m.query)) == 0 {
-		ui.Text(c.Key("menu-search-none"), "没有找到").FontSize(12.5).TextColor(ink.muted).Padding(10, 12)
-	}
+	ui.Show(func() bool { return len(matching(groups, q.Get())) == 0 }, func() {
+		ui.Text("没有找到").Style(s.FontSize(12.5), s.TextColor(ink.muted), s.Padding(10, 12))
+	})
 }
 
 // menuGroups lists groups in the menu, a line between them; slot is the
 // room of the icons of its page's rows, as menuSlot finds it.
-func (a *app) menuGroups(c *ui.Context, groups [][]menuAction, slot float32, ink paneInk) {
-	// Rows of one label and no key of their own are told apart by how
-	// many came before: with one key, they would be one row to the pointer.
-	seen := map[string]int{}
+func (a *app) menuGroups(groups [][]menuAction, slot float32, ink paneInk) {
 	for i, group := range groups {
 		if i > 0 {
-			menuLine(c.Key(i), ink)
+			menuLine(ink)
 		}
 		for _, act := range group {
-			if act.key == nil {
-				if n := seen[act.label]; n > 0 {
-					act.key = menuRepeat{act.label, n}
-				}
-				seen[act.label]++
-			}
-			if row := a.menuRowIn(c, act, act.sub != nil, slot, ink); row.Clicked() {
-				if act.locked != "" {
+			row := a.menuRowIn(act, act.sub != nil, slot, ink)
+			row.OnClick(func() {
+				switch {
+				case act.locked != "":
 					a.toast = act.locked
-					continue
-				}
-				if act.sub != nil {
-					a.menu.sub, a.menu.query = &act, ""
-				} else {
+				case act.sub != nil:
+					a.menu.query.Set("")
+					a.menu.sub = &act
+				default:
 					a.menu.open = false // on the page it was chosen on, as it goes
 					a.pressedFrom(row, 14)
 					act.do()
 				}
-			}
+				a.redraw()
+			})
 		}
 	}
 }
-
-// menuRepeat keys the nth row of a label another row of the menu has.
-type menuRepeat struct {
-	label string
-	n     int
-}
-
-// menuPlaylist keys a row that names the listener's playlist of that ref.
-type menuPlaylist music.Ref
 
 // How wide the icons of a menu's rows are: icons, and covers. A page of
 // covers puts the icons of its other rows in the middle of as wide a room,
@@ -529,287 +519,189 @@ func menuSlot(groups [][]menuAction) float32 {
 // menuRow is a row of a menu, its corners concentric with the pane's,
 // lighter under the pointer; opens says that it opens more, icons that rows
 // of the menu have icons.
-func (a *app) menuRow(c *ui.Context, act menuAction, opens, icons bool, ink paneInk) ui.Element {
-	slot := float32(0)
-	if icons {
-		slot = menuIcon
-	}
-	return a.menuRowIn(c, act, opens, slot, ink)
+func (a *app) menuRow(act menuAction, opens, icons bool, ink paneInk) ui.Element {
+	return a.menuRowIn(act, opens, menuIcon*b2f(icons), ink)
 }
 
 // menuRowIn is menuRow with its icon in a room slot wide.
-func (a *app) menuRowIn(c *ui.Context, act menuAction, opens bool, slot float32, ink paneInk) ui.Element {
-	var key any = act.label
-	if act.key != nil {
-		key = act.key
-	}
-	b := ui.ButtonBase(c.Key(key)).Role(ui.RoleMenuItem).Label(act.label).Height(38).PaddingX(10).Gap(11).Radius(14).
-		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
-	bg := ui.Transparent
-	switch {
-	case act.locked != "":
+func (a *app) menuRowIn(act menuAction, opens bool, slot float32, ink paneInk) ui.Element {
+	b := ui.ButtonBase().Role(ui.RoleMenuItem).Label(act.label).FocusRing(false).Group().Style(s.Height(38), s.PaddingX(10), s.Gap(11), s.Radius(14),
+		s.Align(s.Center), s.Justify(s.Start), s.Background(s.Transparent), ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 100 * time.Millisecond}}))
+	if act.locked != "" {
 		// Dimmed, and still: its tooltip says why.
-		b.Opacity(0.42).Tooltip(act.locked)
-	case b.Pressed():
-		bg = ink.press
-	case b.Hovered() || b.FocusVisible():
-		bg = ink.hover
+		b.Style(s.Opacity(0.42)).Tooltip(act.locked)
+	} else {
+		b.Style(s.Hover(s.Background(ink.hover)), s.FocusVisible(s.Background(ink.hover)), s.Pressed(s.Background(ink.press)))
 	}
-	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
+	red := s.Attr{}
+	if act.danger {
+		red = s.Of(turnColors, s.GroupHover(s.TextColor(dangerColor)), s.GroupFocusWithin(s.TextColor(dangerColor)))
+	}
 	title := act.title
 	if title == "" {
 		title = act.label
 	}
-	mark, words := ink.muted, ink.text
-	if act.danger {
-		if b.Hovered() || b.FocusVisible() {
-			mark, words = dangerColor, dangerColor
-		}
-		mark, words = b.AnimateColor("mark", mark, motionHover), b.AnimateColor("words", words, motionHover)
-	}
-	b.Children(func() {
+	return b.Children(func() {
 		switch {
 		case act.pictured:
-			a.cover(c.Key("cover"), act.cover, 96, menuCover, 8).Shrink(0)
-		case act.icon != nil && slot > menuIcon:
-			ui.Box(c.Key("icon-room")).Size(slot, menuIcon).Shrink(0).Center().Children(func() {
-				ui.Icon(c, act.icon).Size(menuIcon, menuIcon).TextColor(mark)
-			})
+			a.cover(act.cover, 96, menuCover, 8)
 		case act.icon != nil:
-			ui.Icon(c, act.icon).Size(menuIcon, menuIcon).Shrink(0).TextColor(mark)
+			ui.Box().Style(s.Width(max(slot, menuIcon)), s.Height(menuIcon), s.Shrink(0), centered).Children(func() {
+				ui.Icon(act.icon).Style(square(menuIcon), s.TextColor(ink.muted), red)
+			})
 		case slot > 0:
-			ui.Box(c.Key("no-icon")).Size(slot, menuIcon).Shrink(0)
+			ui.Box().Style(s.Width(slot), s.Height(menuIcon), s.Shrink(0))
 		}
-		ui.Text(c, title).FontSize(13.5).FontWeight(500).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(words)
-		needsTag(c, act.needs)
+		ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(s.Medium), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.TextColor(ink.text), red)
+		needsTag(act.needs)
 		if act.note != "" {
-			ui.Text(c, act.note).FontSize(12).TextColor(ink.faint).Shrink(0)
+			ui.Text(act.note).Style(s.FontSize(12), s.TextColor(ink.faint), s.Shrink(0))
 		}
 		if act.checked {
-			ui.Icon(c, iconCheck).Size(15, 15).Shrink(0).TextColor(a.pal.accent)
+			ui.Icon(iconCheck).Style(square(15), s.Shrink(0), s.TextColor(pal.accent))
 		}
 		if opens {
-			ui.Icon(c, iconForward).Size(14, 14).Shrink(0).TextColor(ink.faint)
+			ui.Icon(iconForward).Style(square(14), s.Shrink(0), s.TextColor(ink.faint))
 		}
+	})
+}
+
+// menuLine parts groups of a menu.
+func menuLine(ink paneInk) {
+	ui.Box().Style(s.Height(0.5), s.Margin(4, 10), s.Background(ink.line))
+}
+
+// A choice is what a select chooses between.
+type choice struct {
+	label   string
+	at      func() string
+	options func() []string
+	pick    func(string)
+	// family, if given, is the font each option is shown in, and needs the
+	// membership it takes, marked.
+	family func(option string) string
+	needs  func(option string) *music.Needs
+}
+
+// valueSelect is a select as the settings' rows have it: the value and its
+// ⌄, with no capsule round it, its list a pane grown out of it.
+func (a *app) valueSelect(o choice) ui.Element {
+	const wide, rowH, rowGap, pad = 190, 34, 1, 6
+	c, ink := ui.Current(), a.inkOn(false)
+	open, up := ui.NewSignal(false), ui.NewSignal(false)
+	at := now(o.at)
+	named := func(option func() string, st ...s.Attr) {
+		t := ui.Text(option).Style(s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Style(st...)
+		if o.family != nil {
+			t.Style(s.Font(func() string { return o.family(option()) }))
+		}
+		if o.needs != nil {
+			ui.DynamicOn(option, func(v string) { needsTag(o.needs(v)) })
+		}
+	}
+	key := "select:" + o.label
+	b := ui.ButtonBase().Label(o.label).Tooltip(at).Value(at).HasPopup(ui.PopupListBox).Expanded(open).FocusRing(false).Style(
+		s.MinWidth(0), s.MaxWidth(320), s.Height(32), s.PaddingX(10), s.Gap(6), s.Radius(8), s.Align(s.Center),
+		s.Background(s.Transparent), s.Hover(s.Background(ink.hover)), s.FocusVisible(s.Background(ink.hover)),
+		ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 100 * time.Millisecond}}))
+	height := func() float32 { return float32(len(o.options())*(rowH+rowGap) - rowGap + 2*pad) }
+	b.OnClick(func() {
+		if !a.growJustShut(key) {
+			open.Set(!open.Peek())
+		}
+	})
+	b.Children(func() {
+		named(at, s.FontSize(14), s.TextColor(ink.muted))
+		// Its ⌄ points where the list opens: up where there is no room
+		// for it below.
+		turn := ui.AnimateTo(func() float32 { return 180 * b2f(up.Get()) }, motionHover)
+		ui.Icon(iconDown).Style(square(12), s.Shrink(0), s.TextColor(ink.faint), ui.LivePose(ui.AnimatedPose{Rotate: turn}))
+	})
+	ui.AfterFrame(func() {
+		r, h, win := b.LayoutBounds(), height(), c.Size().Peek().Height
+		up.Set(r.Y+r.H+6+h > win-8 && r.Y-6-h > win-(r.Y+r.H+6+h))
+	})
+	a.pop(popSpec{key: key, open: open.Get, shut: func() { open.Set(false) }, anchor: b, anchorR: 16, gap: 6, width: wide, radius: 20,
+		height: func() float32 { return min(height(), c.Size().Get().Height-16) }}, func(body ui.Element, g *grown) {
+		options := o.options()
+		hl, held := ui.NewSignal(slices.Index(options, o.at())), ui.NewSignal(false)
+		body.Style(s.Padding(pad), s.TextColor(ink.text)).Role(ui.RoleListBox).Label(o.label).FocusGroup(ui.Vertical)
+		body.Children(func() {
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(rowGap)).Children(func() {
+				// The highlight slides from row to row under the pointer,
+				// rising into a lens of liquid glass on its way, or as its row
+				// is held, and landing as it gets there.
+				to := func() float32 { return float32(max(hl.Get(), 0)) }
+				pos, lift := ui.AnimateTo(to, lensSlide), func() float32 { return 0 }
+				liquid := a.liquidOK()
+				if liquid {
+					lift = lensLift(pos, to, held.Get)
+				} else {
+					pos = ui.AnimateTo(to, ui.Animation{Duration: time.Nanosecond})
+				}
+				ui.Show(func() bool { return hl.Get() >= 0 }, func() {
+					ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(rowH), s.Radius(14), s.Background(ink.hover),
+						ui.LivePose(func() s.Transform { return s.Transform{Y: pos.Get() * (rowH + rowGap)} }), ui.LiveOpacity(func() float32 { return 1 - lift() }))
+				})
+				for i, v := range options {
+					row := ui.ButtonBase().Role(ui.RoleOption).Label(v).FocusRing(false).AccessSelected(func() bool { return at() == v }).
+						Style(s.Height(rowH), s.PaddingX(10), s.Gap(8), s.Radius(14), s.Align(s.Center), s.Shrink(0), s.FontSize(13))
+					if v == o.at() {
+						row.AutoFocus()
+					}
+					row.OnHover(func(in bool) {
+						if in {
+							hl.Set(i)
+						}
+					}).OnFocus(func(on bool) {
+						if on {
+							hl.Set(i)
+						}
+					}).OnPress(held.Set).OnClick(func() {
+						open.Set(false)
+						if v != o.at() {
+							o.pick(v)
+						}
+					})
+					row.Children(func() {
+						named(just(v), s.Grow(1))
+						ui.Show(func() bool { return at() == v }, func() { ui.Icon(iconCheck).Style(square(14), s.Shrink(0), s.TextColor(pal.accent)) })
+					})
+				}
+				if liquid {
+					a.liquidLens(func() ui.Rect {
+						return ui.Rect{Y: pos.Get() * (rowH + rowGap), W: wide - 2*pad, H: rowH}
+					}, lift, 0.04, 0.2)
+				}
+			})
+		})
 	})
 	return b
 }
 
-// menuLine parts groups of a menu.
-func menuLine(c *ui.Context, ink paneInk) {
-	ui.Box(c).Height(0.5).Margin(4, 10).Background(ink.line)
-}
-
-// valueSelect is paneSelect as the settings' rows have it: the value and
-// its ⌄, with no capsule round it.
-func (a *app) valueSelect(c *ui.Context, label string, selected *string, options []string, family ...func(option string) string) bool {
-	a.selectPlain = true
-	defer func() { a.selectPlain = false }()
-	return a.paneSelect(c, label, selected, options, family...)
-}
-
-// paneSelect is a select of options, its list a pane, reporting a change.
-// family, if given, is the font each option is shown in.
-func (a *app) paneSelect(c *ui.Context, label string, selected *string, options []string, family ...func(option string) string) bool {
-	before := *selected
-	needs := func(option string) {}
-	if marks := a.selectNeeds; len(marks) == len(options) {
-		needs = func(option string) { needsTag(c, marks[slices.Index(options, option)]) }
-	}
-	font := func(e ui.Element, option string) {
-		if len(family) > 0 {
-			e.Font(family[0](option))
-		}
-	}
-	ink := a.inkOn(false)
-	sel := ui.SelectBase(c, selected)
-	const rowH, rowGap, pad = 34, 1, 6
-	if a.selectPlain {
-		// Its ⌄ points where the list opens: up where there is no room
-		// for it below, as the popup is placed (ui's alongTarget).
-		turn := float32(0)
-		if selectOpensUp(c, sel.Trigger.Bounds(), len(options)*(rowH+rowGap)-rowGap+2*pad+6) {
-			turn = 180
-		}
-		// In the settings, a value and its ⌄, with no capsule round it:
-		// the rows there have three controls, not a capsule of each kind.
-		bg := ui.Transparent
-		if sel.Trigger.Hovered() {
-			bg = ink.hover
-		}
-		sel.Trigger.MinWidth(0).MaxWidth(320).Height(32).PaddingX(10).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(label).Tooltip(*selected).
-			Background(sel.Trigger.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).Children(func() {
-			font(ui.Text(c, *selected).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(ink.muted), *selected)
-			needs(*selected)
-			ui.Icon(c, iconDown).Size(12, 12).Shrink(0).TextColor(ink.faint).Rotate(sel.Trigger.AnimateTo("turn", turn, motionHover))
-		})
-	} else {
-		bg := ink.hover
-		if sel.Trigger.Hovered() {
-			bg = ink.press
-		}
-		sel.Trigger.MinWidth(112).MaxWidth(220).Height(32).PaddingX(14).Gap(8).Radius(999).Border(0.5, ink.line).AlignItems(ui.Center).FocusRing(false).Label(label).
-			Background(sel.Trigger.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).Children(func() {
-			font(ui.Text(c, *selected).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(ink.text), *selected)
-			needs(*selected)
-			ui.Icon(c, iconUpDown).Size(13, 13).Shrink(0).TextColor(ink.faint)
-		})
-	}
-	// The list grows out of the button, and goes back into it: the select
-	// builds it no more once it closes, so it goes as rows built where it
-	// was (growGhost).
-	key := "select:" + label
-	open := sel.Open()
-	grown := a.growK(c, key, open, growOpen)
-	from := sel.Trigger.Bounds()
-	list := func(item func(o string) ui.Element, after func()) func(body ui.Element) {
-		return func(body ui.Element) {
-			body.Padding(pad).Gap(rowGap)
-			body.Children(func() {
-				for _, o := range options {
-					row := item(o).Height(rowH).PaddingX(10).Gap(8).Radius(14).AlignItems(ui.Center)
-					row.Children(func() {
-						font(ui.Text(c, o).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0), o)
-						needs(o)
-						if o == *selected {
-							ui.Icon(c, iconCheck).Size(14, 14).Shrink(0).TextColor(a.pal.accent)
-						}
-					})
-				}
-				if after != nil {
-					after()
-				}
-			})
-		}
-	}
-	sel.Popup(func(panel ui.Element) {
-		panel.Width(190).Margin(6, 0, 0, 0).TextColor(ink.text)
-		a.growInside(c, panel, key, grown, true, from, 16, 20, 190, 0, func(body ui.Element) {
-			// The highlight slides from row to row under the pointer,
-			// rising into a lens of liquid glass on its way, or as its row
-			// is held, and landing as it gets there.
-			liquid := a.liquidOK()
-			hl, held, i := -1, false, 0
-			var pos, lift float32
-			if liquid {
-				body.Draw(func(p *ui.Painter, b ui.Rect) {
-					if hl < 0 || lift >= 0.999 {
-						return
-					}
-					f := ink.hover
-					p.Fill(ui.Rect{X: b.X + pad, Y: b.Y + pad + pos*(rowH+rowGap), W: b.W - 2*pad, H: rowH}, f.Alpha(1-lift), 14)
-				})
-			}
-			list(func(o string) ui.Element {
-				item := sel.Item(o)
-				if item.Highlighted() {
-					hl, held = i, item.Pressed()
-					if !liquid {
-						item.Background(ink.hover)
-					}
-				}
-				i++
-				return item
-			}, func() {
-				if !liquid || hl < 0 {
-					return
-				}
-				pos = body.AnimateTo("hl", float32(hl), lensSlide)
-				lift = lensLift(body, pos, float32(hl), held)
-				if lift > 0.01 {
-					a.liquidLens(c, "hl-lens", ui.Rect{X: pad, Y: pad + pos*(rowH+rowGap), W: 190 - 2*pad, H: rowH}, lift, 0.04, 0.2)
-				}
-			})(body)
-		})
+// paneToasts has the window's toasts be panes, above the player.
+func (a *app) paneToasts() {
+	ui.ToastViewportBase(func(v ui.Element) {
+		// Over the whole window, it takes the pointer only where a toast is.
+		v.PassThrough(true).Style(fills, s.Padding(0, 0, playerBarHeight+10, 0), s.Align(s.Center), s.Justify(s.End), s.Gap(8))
+	}, func(t ui.ToastParts) {
+		a.pane(t.Root, 20, a.nowPlaying).Style(s.Direction(s.Horizontal), s.Padding(10, 16), s.TextColor(a.inkOn(a.nowPlaying).text),
+			ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Opacity(0), s.Y(8)), s.Exit(s.Opacity(0)))
+		t.Root.Children(func() { ui.Text(t.Title).Style(s.FontSize(13), s.FontWeight(s.Medium)) })
 	})
-	if !open {
-		a.growGhost(c, key, grown, from, 16, 20, 190, 0, func(body ui.Element) {
-			body.TextColor(ink.text)
-			list(func(o string) ui.Element { return ui.Row(c.Key(o)) }, nil)(body)
-		})
-	}
-	return *selected != before
-}
-
-// paneToasts builds the window's toasts as panes, above the player.
-func (a *app) paneToasts(c *ui.Context) {
-	ink := a.inkOn(a.nowPlaying)
-	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.Padding(0, 0, playerBarHeight+10, 0).AlignItems(ui.Center).Justify(ui.End).Gap(8)
-		for _, t := range toasts {
-			toast := ui.ToastBase(c, t)
-			a.pane(toast.Root, 20, a.nowPlaying)
-			toast.Root.Row().Padding(10, 16).TextColor(ink.text).
-				Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Y: 8}, Exit: &ui.Motion{}})
-			toast.Root.Children(func() { ui.Text(c, t.Title).FontSize(13).FontWeight(500) })
-		}
-	})
-}
-
-// plainPane paints e as a pane with no glass: solid, with a hairline, in
-// the palette's pane.
-func (a *app) plainPane(e ui.Element, onDark bool) ui.Element {
-	plate, line := a.pal.pane, ui.RGBA(0, 0, 0, 0.12)
-	if onDark || a.pal.dark {
-		plate, line = a.paneOverDark(), white.Alpha(0.12)
-	}
-	return e.Background(plate).Border(0.5, line)
 }
 
 // paneOverDark is a pane's grey where it shows over a dark stage: the
 // palette's in the dark, and in the light theme, where Now Playing's toasts
 // keep a dark pane, the dark theme's: in the color chosen, as there, and
 // neither the cover's nor the default red when none is.
-func (a *app) paneOverDark() ui.Color {
+func (a *app) paneOverDark() s.Color {
 	if a.pal.dark {
 		return a.pal.pane
 	}
-	plate := ui.Hex("#232327")
+	plate := s.Hex("#232327")
 	if chosen := a.chosenAccent(); chosen != "" {
 		plate = themeAccent(palette{dark: true, pane: plate}, chosen).pane
 	}
 	return plate
-}
-
-// menuPage is how a page of a menu comes and goes: the menu itself from
-// and to the left (side -1), a list of it from and to the right (side 1),
-// sliding a little as it fades, over the pane's own time.
-func menuPage(side float32) ui.ElementTransition {
-	return ui.ElementTransition{Animation: &motionPane, Position: true,
-		Enter: &ui.Motion{X: 36 * side, Opacity: 1}, Exit: &ui.Motion{X: 36 * side}}
-}
-
-// menuPageIn is how the page coming in fades: once the one going has mostly
-// gone, so that the two are not read through each other.
-var menuPageIn = ui.Animation{Duration: 200 * time.Millisecond, Delay: 90 * time.Millisecond, Ease: motionEase}
-
-// pageIn fades page, named name, in as it takes the place of another page;
-// the menu's first page comes with the pane, as it grows.
-func (m *paneMenu) pageIn(page ui.Element, name string) {
-	if name != m.page {
-		m.page = name
-		page.Jump("in", 0)
-	}
-	if f := page.AnimateTo("in", 1, menuPageIn); f < 1 {
-		page.Opacity(f)
-	}
-}
-
-// measure notes how tall page, the page of m showing, was laid out, with
-// the pane's padding round it.
-func (m *paneMenu) measure(page ui.Element) {
-	if b := page.LayoutBounds(); b.H > 0 {
-		m.natural = b.H + 12
-	}
-}
-
-// selectOpensUp reports whether a select's list, h tall under trigger,
-// opens above it: as package ui places a popup, where it overflows the
-// window less than below.
-func selectOpensUp(c *ui.Context, trigger ui.Rect, h int) bool {
-	_, win := c.Size()
-	const margin = 4
-	over := func(y float32) float32 { return max(0, margin-y) + max(0, y+float32(h)-(win-margin)) }
-	below, above := over(trigger.Y+trigger.H), over(trigger.Y-float32(h))
-	return below > 0 && above < below
 }

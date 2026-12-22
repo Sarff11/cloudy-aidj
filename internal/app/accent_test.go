@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -65,7 +66,7 @@ func TestSidebarDropsCover(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.pal = paletteFor(&ui.Theme{Dark: true})
-	a.npArt = &artwork{tint: ui.RGB(255, 0, 0)}
+	a.npArt = &artwork{tint: style.RGB(255, 0, 0)}
 	if got := a.sidebarColor(); got != a.pal.sidebar {
 		t.Errorf("the sidebar took the cover playing: %v over %v", got, a.pal.sidebar)
 	}

@@ -9,9 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 )
@@ -46,21 +45,21 @@ func TestDeskGlyphsLandOnTheLine(t *testing.T) {
 				m := deskTestLine(words)
 				look := a.deskLookOf(style.id)
 				pos := 900 * time.Millisecond
-				draw := func(fn func(p nPainter)) *image.RGBA {
+				draw := func(fn func(p winPainter)) *image.RGBA {
 					// On nothing, as the lyrics' window is.
-					tt := nui.NewTester(func() {
-						nui.Box().Style(deskLayer).Draw(func(p *nui.Painter, _ nui.Rect) { fn(nPainter{p}) })
+					tt := ui.NewTester(func() {
+						ui.Box().Style(deskLayer).Draw(func(p *ui.Painter, _ ui.Rect) { fn(winPainter{p}) })
 					}, 760, 120)
 					defer tt.Close()
 					tt.Frame()
 					return tt.Image()
 				}
-				own := draw(func(p nPainter) {
+				own := draw(func(p winPainter) {
 					line := a.deskLie(m, "", pos, look, 1, 0, nil)
 					line.move(40.4, 30.6)
 					a.paintDeskMain(p, &line)
 				})
-				flown := draw(func(p nPainter) {
+				flown := draw(func(p winPainter) {
 					a.paintDeskGlyphs(p, m, look, pos, 40.4, 30.6, func(int, ui.Rect) (float32, float32) { return 1, 0 }, 0, 0)
 				})
 				if n := pixelsApart(own, flown, 2); n > 0 {
@@ -114,9 +113,9 @@ func TestDeskFlyFrames(t *testing.T) {
 				desk: ui.Point{X: 40, Y: 10}, at: ui.Rect{X: 120, Y: 50, W: 600, H: 45}}
 			_, total := deskFlyLags(len(deskGlyphs(a.deskShape(m), m)))
 			for i, gone := 0, time.Duration(0); gone <= total+40*time.Millisecond; i, gone = i+1, gone+40*time.Millisecond {
-				tt := nui.NewTester(func() {
-					nui.Box().Style(deskLayer, s.Background(nc(ui.Hex("#5b6b7a")))).Draw(func(p *nui.Painter, _ nui.Rect) {
-						a.paintDeskFly(nPainter{p}, f, min(gone, total))
+				tt := ui.NewTester(func() {
+					ui.Box().Style(deskLayer, s.Background(s.Hex("#5b6b7a"))).Draw(func(p *ui.Painter, _ ui.Rect) {
+						a.paintDeskFly(winPainter{p}, f, min(gone, total))
 					})
 				}, 980, 380)
 				tt.Frame()
@@ -140,12 +139,12 @@ func TestDeskStandingLitDownTheGlyph(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	look := a.deskLookOf("plain")
-	look.unsung, look.sung, look.edge = ui.RGB(0, 0, 255), ui.RGB(255, 0, 0), ui.Color{}
+	look.unsung, look.sung, look.edge = s.RGB(0, 0, 255), s.RGB(255, 0, 0), s.Color{}
 	const size = 64
 	pieces := []deskPiece{{text: "爱", h: size * deskStep}}
-	tt := nui.NewTester(func() {
-		nui.Box().Style(deskLayer, s.Background(s.RGB(0, 0, 0))).Draw(func(p *nui.Painter, _ nui.Rect) {
-			a.paintDeskStood(nPainter{p}, standDesk(pieces, size, 800, 10, 10), look, func(int) ui.Color { return look.unsung }, 0.5, nil)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(deskLayer, s.Background(s.RGB(0, 0, 0))).Draw(func(p *ui.Painter, _ ui.Rect) {
+			a.paintDeskStood(winPainter{p}, standDesk(pieces, size, 800, 10, 10), look, func(int) s.Color { return look.unsung }, 0.5, nil)
 		})
 	}, 100, 120)
 	defer tt.Close()

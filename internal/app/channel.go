@@ -132,15 +132,17 @@ func (a *app) channelRow(k *settingsKit) {
 	}
 	k.row("发布渠道", "切换后点「检查更新」，就会更新到那个渠道的版本；从预览版也可以回到稳定版", func() {
 		channels := updateChannels()
-		labels, tips, chosen := make([]string, len(channels)), make([]string, len(channels)), 0
+		labels, tips := make([]string, len(channels)), make([]string, len(channels))
 		for i, ch := range channels {
 			labels[i], tips[i] = ch.label, ch.about
-			if ch.channel == a.settings.UpdateChannel {
-				chosen = i
+		}
+		k.pickWithTips("update-channel", func() int {
+			for i, ch := range channels {
+				if ch.channel == a.settings.UpdateChannel {
+					return i
+				}
 			}
-		}
-		if k.pickTips("update-channel", &chosen, tips, labels...) {
-			a.setUpdateChannel(channels[chosen].channel)
-		}
+			return 0
+		}, tips, func(i int) { a.setUpdateChannel(channels[i].channel) }, labels...)
 	})
 }

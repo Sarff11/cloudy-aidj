@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/nya-owo/cloudy/internal/onnx"
 )
@@ -122,14 +123,15 @@ func (m *demucsModel) segment(mix []float32) ([]float32, error) {
 }
 
 // segWeight is how much a frame of a segment counts where segments
-// overlap: a triangle, as Demucs's own apply_model weighs them.
-var segWeight = func() []float32 {
+// overlap: a triangle, as Demucs's own apply_model weighs them. Made when
+// first asked for, as filterbank is.
+var segWeight = sync.OnceValue(func() []float32 {
 	w := make([]float32, stemSeg)
 	for i := range w {
 		w[i] = float32(min(i+1, stemSeg-i))
 	}
 	return w
-}()
+})
 
 // separate parts left and right, n frames each at StemRate, into drums,
 // bass and vocals, each left then right: the segments laid over each other
@@ -142,6 +144,7 @@ func (m *demucsModel) separate(left, right []float32) ([6][]float32, error) {
 	}
 	sum := make([]float32, n)
 	mix := make([]float32, 2*stemSeg)
+	weight := segWeight()
 	for at := 0; ; at += stemStride {
 		clear(mix)
 		copy(mix[:stemSeg], left[at:min(n, at+stemSeg)])
@@ -156,12 +159,12 @@ func (m *demucsModel) separate(left, right []float32) ([6][]float32, error) {
 				src := stems[(2*s+c)*stemSeg:]
 				dst := acc[2*k+c]
 				for i := 0; i < stemSeg && at+i < n; i++ {
-					dst[at+i] += src[i] * segWeight[i]
+					dst[at+i] += src[i] * weight[i]
 				}
 			}
 		}
 		for i := 0; i < stemSeg && at+i < n; i++ {
-			sum[at+i] += segWeight[i]
+			sum[at+i] += weight[i]
 		}
 		if at+stemSeg >= n {
 			break

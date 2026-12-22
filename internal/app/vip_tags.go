@@ -8,7 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -25,22 +26,21 @@ const (
 
 // planTag is a small mark of a membership: by a quality that needs it, or by
 // the listener's name. It is filled with color, or grey where that is none.
-func planTag(c *ui.Context, text, color string, size float32) ui.Element {
+func planTag(text, color string, size float32) ui.Element {
 	bg, ok := hexColor(color)
 	if !ok {
 		bg = neutralColor
 	}
-	return ui.Text(c, text).FontSize(size).FontWeight(800).LetterSpacing(0.2).LineHeight(1.25).TextColor(planInk(bg)).Background(bg).
-		Padding(0, size/2).Radius(4).MaxWidth(size * 11).Shrink(0).SingleLine()
+	return ui.Text(text).Style(s.FontSize(size), s.FontWeight(800), s.LetterSpacing(0.2), s.LineHeight(1.25), s.TextColor(planInk(bg)), s.Background(bg), s.Padding(0, size/2), s.Radius(4), s.MaxWidth(size*11), s.NoShrink(true), s.SingleLine(true))
 }
 
 // planInk is the color words read best in on bg: white, or bg all but black.
 // On the vinyl's black they are its gold.
-func planInk(bg ui.Color) ui.Color {
+func planInk(bg s.Color) s.Color {
 	if black, _ := hexColor(vinylBlack); bg == black {
-		return ui.Hex("#f0d3a0")
+		return s.Hex("#f0d3a0")
 	}
-	dark := bg.Mix(ui.RGB(0, 0, 0), 0.85)
+	dark := bg.Mix(s.RGB(0, 0, 0), 0.85)
 	if contrast(white, bg) >= contrast(dark, bg) {
 		return white
 	}
@@ -49,8 +49,8 @@ func planInk(bg ui.Color) ui.Color {
 
 // contrast is the WCAG contrast ratio of a and b, as their sRGB shows
 // them.
-func contrast(a, b ui.Color) float64 {
-	rel := func(c ui.Color) float64 {
+func contrast(a, b s.Color) float64 {
+	rel := func(c s.Color) float64 {
 		lin := func(v uint8) float64 {
 			x := float64(v) / 255
 			if x <= 0.04045 {
@@ -95,9 +95,9 @@ func namedPlans(plans []music.MemberPlan) []music.MemberPlan {
 }
 
 // needsTag marks what needs a membership, if it does.
-func needsTag(c *ui.Context, n *music.Needs) {
+func needsTag(n *music.Needs) {
 	if n != nil {
-		planTag(c, n.Label, n.Color, 9.5)
+		planTag(n.Label, n.Color, 9.5)
 	}
 }
 
@@ -106,7 +106,7 @@ func needsName(n *music.Needs) string { return cmp.Or(n.Name, n.Label) }
 
 // memberTag marks a membership by the listener's name: its name and level,
 // in full, or short where room is short ("SVIP 7").
-func memberTag(c *ui.Context, m music.MemberPlan, short bool) ui.Element {
+func memberTag(m music.MemberPlan, short bool) ui.Element {
 	name, size := m.Name, float32(9.5)
 	if short {
 		name, size = strings.TrimPrefix(name, "黑胶"), 8.5
@@ -114,7 +114,7 @@ func memberTag(c *ui.Context, m music.MemberPlan, short bool) ui.Element {
 	if m.Level > 0 {
 		name += fmt.Sprintf(pick2(short, " %d", " · Lv.%d"), m.Level)
 	}
-	return planTag(c, name, m.Color, size)
+	return planTag(name, m.Color, size)
 }
 
 // loadMemberships asks the account's source what memberships the listener

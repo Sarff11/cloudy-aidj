@@ -7,7 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 )
@@ -43,58 +44,59 @@ func (a *app) stageAmp() float64 {
 
 // stageStyleButton names the stage's style, and opens the menu of the
 // others.
-func (a *app) stageStyleButton(c *ui.Context) {
-	label := stageStyles[0].label
-	for _, s := range stageStyles {
-		if s.id == a.settings.StageStyle {
-			label = s.label
+func (a *app) stageStyleButton() {
+	b := ui.ButtonBase().Style(style.Padding(6, 10, 6, 14), style.Radius(999), style.Gap(4), style.Align(style.Center), style.Background(style.Transparent), style.Hover(style.Background(white.Alpha(0.06))), turnColors).FocusRing(false).Label("律动效果").Tooltip("律动效果")
+	hover := hovering(b)
+	fg := func() style.Color {
+		if hover.Get() {
+			return white.Alpha(0.8)
 		}
+		return white.Alpha(0.55)
 	}
-	b := ui.ButtonBase(c.Key("stage-style")).Padding(6, 10, 6, 14).Radius(999).Gap(4).AlignItems(ui.Center).
-		FocusRing(false).Label("律动效果").Tooltip("律动效果")
-	bg, fg := ui.Transparent, white.Alpha(0.55)
-	if b.Hovered() {
-		bg, fg = white.Alpha(0.06), white.Alpha(0.8)
-	}
-	b.Background(b.AnimateColor("bg", bg, motionHover))
 	b.Children(func() {
-		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
-		ui.Icon(c, iconDown).Size(12, 12).TextColor(fg)
+		ui.Text(now(func() string {
+			for _, s := range stageStyles {
+				if s.id == a.settings.StageStyle {
+					return s.label
+				}
+			}
+			return stageStyles[0].label
+		})).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(fg))
+		ui.Icon(iconDown).Style(square(12), style.TextColor(fg))
 	})
-	if !b.Clicked() {
-		return
-	}
-	var styles []menuAction
-	for _, s := range stageStyles {
-		styles = append(styles, menuAction{label: s.label, checked: a.settings.StageStyle == s.id, do: func() {
-			a.settings.StageStyle = s.id
-			a.settings.save()
-		}})
-	}
-	intensity := menuAction{label: "动画强度"}
-	var levels []menuAction
-	for _, level := range []struct{ id, label string }{{"calm", "平静"}, {"", "标准"}, {"chaotic", "混乱"}} {
-		checked := a.settings.StageIntensity == level.id
-		if checked {
-			intensity.note = level.label
+	b.OnClick(func() {
+		var styles []menuAction
+		for _, s := range stageStyles {
+			styles = append(styles, menuAction{label: s.label, checked: a.settings.StageStyle == s.id, do: func() {
+				a.settings.StageStyle = s.id
+				a.settings.save()
+			}})
 		}
-		levels = append(levels, menuAction{label: level.label, checked: checked, do: func() {
-			a.settings.StageIntensity = level.id
+		intensity := menuAction{label: "动画强度"}
+		var levels []menuAction
+		for _, level := range []struct{ id, label string }{{"calm", "平静"}, {"", "标准"}, {"chaotic", "混乱"}} {
+			checked := a.settings.StageIntensity == level.id
+			if checked {
+				intensity.note = level.label
+			}
+			levels = append(levels, menuAction{label: level.label, checked: checked, do: func() {
+				a.settings.StageIntensity = level.id
+				a.settings.save()
+			}})
+		}
+		intensity.sub = [][]menuAction{levels}
+		groups := [][]menuAction{styles, {intensity}}
+		switch a.settings.StageStyle {
+		case "chisu":
+			groups = append(groups, a.chisuMenu())
+		case "scene":
+			groups = append(groups, a.sceneMenu())
+		}
+		a.menuBelow(b, false, append(groups, []menuAction{{label: "火花", checked: a.settings.StageSparks, do: func() {
+			a.settings.StageSparks = !a.settings.StageSparks
 			a.settings.save()
-		}})
-	}
-	intensity.sub = [][]menuAction{levels}
-	groups := [][]menuAction{styles, {intensity}}
-	switch a.settings.StageStyle {
-	case "chisu":
-		groups = append(groups, a.chisuMenu())
-	case "scene":
-		groups = append(groups, a.sceneMenu())
-	}
-	a.menuBelow(b, false, append(groups, []menuAction{{label: "火花", checked: a.settings.StageSparks, do: func() {
-		a.settings.StageSparks = !a.settings.StageSparks
-		a.settings.save()
-	}}, {label: "更多歌词设置…", do: func() { a.openSettingsAt(settingsLyrics) }}}), nil)
+		}}, {label: "更多歌词设置…", do: func() { a.openSettingsAt(settingsLyrics) }}}), nil)
+	})
 }
 
 // sparkTime is how long a word's sparks fly.
@@ -105,12 +107,25 @@ const sparkTime = 0.6
 // accent, white-hot at first, fly out from its edge, slowing, shortening
 // and fading; more and farther off a line's last word. They are drawn only
 // while they fly, in frames the stage draws for the word anyway.
-func stageSparks(e ui.Element, since float32, seed float64, last bool, accent ui.Color) {
-	if since < 0 || since >= sparkTime {
-		return
+func (a *app) stageSparks(e ui.Element, since func() float32, seed float64, last bool, accent func() style.Color, opacity func() float32) {
+	type spark struct {
+		t, a float32
+		ink  style.Color
 	}
-	t := since / sparkTime
+	var at spark
+	follow(func() spark {
+		if a.settings.StageSparks {
+			if t := since() / sparkTime; t >= 0 && t < 1 {
+				return spark{t, opacity(), accent()}
+			}
+		}
+		return spark{t: -1}
+	}, func(v, _ spark) { at = v; e.Repaint() })
 	e.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		t, ink := at.t, at.ink
+		if t < 0 {
+			return
+		}
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		n, reach := 9, max(r.W, r.H)*0.75
 		if last {
@@ -118,7 +133,7 @@ func stageSparks(e ui.Element, since float32, seed float64, last bool, accent ui
 		}
 		out := 1 - (1-t)*(1-t)*(1-t)
 		fade := (1 - t) * (1 - t)
-		color := accent.Mix(white, 0.6*(1-t))
+		color := ink.Mix(white, 0.6*(1-t))
 		for i := range n {
 			angle := 2 * math.Pi * (float64(i) + float64(lineRandom(seed, float64(i)))*0.7) / float64(n)
 			dx, dy := float32(math.Cos(angle)), float32(math.Sin(angle))
@@ -126,7 +141,7 @@ func stageSparks(e ui.Element, since float32, seed float64, last bool, accent ui
 			edge := r.W/2*0.7*abs32(dx) + r.H/2*0.7*abs32(dy)
 			head := edge + reach*(0.55+0.45*lineRandom(seed, float64(i)+50))*out
 			tail := max(edge, head-reach*0.3*(1-t))
-			p.Line(cx+dx*tail, cy+dy*tail, cx+dx*head, cy+dy*head, 0.8+1.6*(1-t), color.Alpha(0.9*fade))
+			p.Line(cx+dx*tail, cy+dy*tail, cx+dx*head, cy+dy*head, 0.8+1.6*(1-t), color.Alpha(0.9*fade*at.a))
 		}
 	})
 }
@@ -228,12 +243,12 @@ func partitaRows(l *lyrics.Line, h float32) []partitaRow {
 
 // partitaShapes lays out the words of a row on 云阶 at size f: where each
 // rests, turned and scaled, and how wide each is.
-func partitaShapes(c *ui.Context, words []lyrics.Word, row partitaRow, f float32) ([]wordShape, []float32) {
+func partitaShapes(family string, words []lyrics.Word, row partitaRow, f float32) ([]wordShape, []float32) {
 	shapes := make([]wordShape, len(words))
 	widths := make([]float32, len(words))
 	seed := float64(words[0].Start/time.Millisecond) / 1000
 	for i, w := range words {
-		widths[i], _ = c.MeasureText(0, ui.Span{Text: w.Text, Size: f, Weight: 800})
+		widths[i], _ = stageMeasure(w.Text, f, 800, family)
 		ws := seed + float64(i)*7.13
 		shapes[i] = wordShape{
 			x:      (lineRandom(ws, 1) - 0.5) * 12,
@@ -257,11 +272,11 @@ func partitaShapes(c *ui.Context, words []lyrics.Word, row partitaRow, f float32
 // its guide, which reaches 6 further. Across, it takes its words and the
 // room between them (spaceWords), half of each end word's swell, its
 // guide past its end, and its turn off the middle.
-func partitaFit(c *ui.Context, l *lyrics.Line, rows []partitaRow, f float32, room ui.Rect) float32 {
+func partitaFit(family string, l *lyrics.Line, rows []partitaRow, f float32, room ui.Rect) float32 {
 	if len(rows) == 0 || f <= 0 {
 		return f
 	}
-	_, line := c.MeasureText(0, ui.Span{Text: "云", Size: f, Weight: 800})
+	_, line := stageMeasure("云", f, 800, family)
 	var down, downFixed float32
 	for _, r := range rows {
 		down += line + f*max(0, r.scale*1.4-1)
@@ -276,7 +291,7 @@ func partitaFit(c *ui.Context, l *lyrics.Line, rows []partitaRow, f float32, roo
 	}
 	for _, r := range rows {
 		words := l.Words[r.from:r.to]
-		shapes, widths := partitaShapes(c, words, r, f)
+		shapes, widths := partitaShapes(family, words, r, f)
 		var across float32
 		for i := range words {
 			across += widths[i] + shapes[i].margin
@@ -295,65 +310,78 @@ func partitaFit(c *ui.Context, l *lyrics.Line, rows []partitaRow, f float32, roo
 // middle, each sliding in from the side of its guide as its first word is
 // due, the words in it springing in as classic's do. The whole line is at
 // opacity fade, swelling a little as it goes.
-func (a *app) partitaLine(c *ui.Context, l *lyrics.Line, pos time.Duration, f, h float32, room ui.Rect, fade float32, accent ui.Color) {
+func (a *app) partitaLine(l *lyrics.Line, pos func() time.Duration, f, h float32, room ui.Rect, fade func() float32, accent func() style.Color) {
 	const lookahead = 80 * time.Millisecond
 	rows := partitaRows(l, h)
 	if wordsLength(l.Words) > 40 {
 		f *= 0.8
 	}
 	f *= 0.8
-	f = partitaFit(c, l, rows, f, room)
-	amp := float32(a.stageAmp())
-	grow := 1 + 0.05*(1-fade)
-	ui.Column(c.Key(l.At)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().
-		Opacity(fade).Scale(grow, grow).PassThrough().Children(func() {
+	family := a.lyricFamily()
+	f = partitaFit(family, l, rows, f, room)
+	ui.Column().Style(fills, centered, ui.LiveOpacity(fade), style.Scale(func() float32 { return 1 + 0.05*(1-fade()) })).PassThrough(true).Children(func() {
 		for ri, row := range rows {
 			words := l.Words[row.from:row.to]
-			since := float32((pos - (words[0].Start - lookahead)).Seconds())
-			end := float32((pos - max(words[len(words)-1].End, words[len(words)-1].Start+150*time.Millisecond)).Seconds())
-			side := 40 * amp
-			if row.left {
-				side = -side
+			type guideRow struct {
+				pose           style.Transform
+				opacity, guide float32
+				color          style.Color
 			}
-			x, scale, opacity := row.x+side, float32(0.85), float32(0)
-			if since > 0 {
-				e := springStep(since)
-				x, scale, opacity = lerp(row.x+side, row.x, e), lerp(0.85, 1, e), clamp01(since/0.1)
-			}
-			scale = 1 + (scale-1)*amp
-			// The guide, a corner under the row's end, drawn in as it
-			// comes, lit while it is sung.
-			guide, color, alpha := easeOutCubic(since/0.4), white, float32(0.14)
-			switch {
-			case end > 0:
-				alpha = 0.22
-			case since > 0:
-				color, alpha = accent, 1
-			}
+			state := ui.NewMemo(now(func() guideRow {
+				amp := float32(a.stageAmp())
+				pos := pos()
+				since := float32((pos - (words[0].Start - lookahead)).Seconds())
+				end := float32((pos - max(words[len(words)-1].End, words[len(words)-1].Start+150*time.Millisecond)).Seconds())
+				side := 40 * amp
+				if row.left {
+					side = -side
+				}
+				x, scale, opacity := row.x+side, float32(0.85), float32(0)
+				if since > 0 {
+					e := springStep(since)
+					x, scale, opacity = lerp(row.x+side, row.x, e), lerp(0.85, 1, e), clamp01(since/0.1)
+				}
+				scale = 1 + (scale-1)*amp
+				// The guide, a corner under the row's end, drawn in as it
+				// comes, lit while it is sung.
+				guide, color, alpha := easeOutCubic(since/0.4), white, float32(0.14)
+				switch {
+				case end > 0:
+					alpha = 0.22
+				case since > 0:
+					color, alpha = accent(), 1
+				}
 
-			shapes, _ := partitaShapes(c, words, row, f)
+				return guideRow{style.Transform{X: x, Y: row.y, Scale: scale}, opacity, guide, color.Alpha(alpha * guide)}
+			})).Get
+			shapes, _ := partitaShapes(family, words, row, f)
 			shapes[len(shapes)-1].last = ri == len(rows)-1
-
 			pad := f * (row.scale*1.4 - 1) / 2
-			ui.Row(c.Key(ri)).AlignItems(ui.Center).Padding(3, 8).Margin(max(0, pad), 0, max(0, pad)+10, 0).
-				Translate(x, row.y).Scale(scale, scale).Opacity(opacity).
-				Draw(func(p *ui.Painter, r ui.Rect) {
-					if guide <= 0 {
-						return
-					}
-					c := color.Alpha(alpha * guide)
-					bottom := r.Y + r.H
-					if row.left {
-						p.Line(r.X-8, bottom+16, r.X-8, bottom+16-32*guide, 1, c)
-						p.Line(r.X-16, bottom+8, r.X-16+(r.W+36)*guide, bottom+8, 1, c)
-					} else {
-						p.Line(r.X+r.W+8, bottom+16, r.X+r.W+8, bottom+16-32*guide, 1, c)
-						p.Line(r.X+r.W+16, bottom+8, r.X+r.W+16-(r.W+36)*guide, bottom+8, 1, c)
-					}
-				}).
+			el := ui.Row().Style(style.Align(style.Center), style.Padding(3, 8), style.Margin(max(0, pad), 0, max(0, pad)+10, 0), ui.LivePose(func() style.Transform { return state().pose }), ui.LiveOpacity(func() float32 { return state().opacity }))
+			var guide float32
+			var c style.Color
+			ui.Watch(state, func(v, was guideRow) {
+				if v.guide != was.guide || v.color != was.color {
+					guide, c = v.guide, v.color
+					el.Repaint()
+				}
+			})
+			el.Draw(func(p *ui.Painter, r ui.Rect) {
+				if guide <= 0 {
+					return
+				}
+				bottom := r.Y + r.H
+				if row.left {
+					p.Line(r.X-8, bottom+16, r.X-8, bottom+16-32*guide, 1, c)
+					p.Line(r.X-16, bottom+8, r.X-16+(r.W+36)*guide, bottom+8, 1, c)
+				} else {
+					p.Line(r.X+r.W+8, bottom+16, r.X+r.W+8, bottom+16-32*guide, 1, c)
+					p.Line(r.X+r.W+16, bottom+8, r.X+r.W+16-(r.W+36)*guide, bottom+8, 1, c)
+				}
+			}).
 				Children(func() {
 					for i, w := range words {
-						a.stageWord(c.Key(i), w, shapes[i], pos, f, accent)
+						a.stageWord(w, shapes[i], pos, f, accent)
 					}
 				})
 		}
@@ -449,24 +477,23 @@ func splitParts(words []lyrics.Word, units [][2]int, n int) []tiltPart {
 // the accent, its characters up and down by turns. The whole line is at
 // opacity fade, rising a little as it goes; with sparks, each word throws
 // them as it is sung.
-func (a *app) tiltLine(c *ui.Context, l *lyrics.Line, pos time.Duration, w, fade float32, accent ui.Color) {
-	amp := float32(a.stageAmp())
+func (a *app) tiltLine(l *lyrics.Line, pos func() time.Duration, w float32, fade func() float32, accent func() style.Color) {
 	size := min(w*0.06875, 90)
 	avail := w * 0.85
-	style := func(p tiltPart) (weight int, spacing float32) {
+	weightAndSpacing := func(p tiltPart) (weight int, spacing float32) {
 		if p.lean {
 			return 300, 0.15
 		}
 		return 400, 0.08
 	}
 	width := func(p tiltPart) float32 {
-		weight, spacing := style(p)
+		weight, spacing := weightAndSpacing(p)
 		text := ""
 		for _, w := range l.Words[p.from:p.to] {
 			text += w.Text
 		}
 		text = strings.TrimSpace(text)
-		tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight})
+		tw, _ := stageMeasure(text, size, weight, a.lyricFamily())
 		return tw + float32(utf8.RuneCountInString(text))*size*spacing
 	}
 	widest := func(parts []tiltPart) float32 {
@@ -481,32 +508,39 @@ func (a *app) tiltLine(c *ui.Context, l *lyrics.Line, pos time.Duration, w, fade
 		size *= max(0.5, avail/m)
 	}
 
-	ui.Column(c.Key(l.At)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(14).
-		Translate(0, -12*(1-fade)*amp).Opacity(fade).PassThrough().Children(func() {
+	ui.Column().Style(fills, centered, style.Gap(14), ui.LivePose(now(func() style.Transform { return style.Transform{Y: -12 * (1 - fade()) * float32(a.stageAmp())} })), ui.LiveOpacity(fade)).PassThrough(true).Children(func() {
 		for pi, part := range parts {
-			tiltPartView(c.Key(pi), l.Words[part.from:part.to], part, pos, size, amp, accent, a.settings.StageSparks, pi == len(parts)-1)
+			a.tiltPartView(l.Words[part.from:part.to], part, pos, size, accent, pi == len(parts)-1)
 		}
 	})
 }
 
 // tiltPartView shows a part of a line on 倾诉, its words, as they are at
 // pos, last when the part ends the line.
-func tiltPartView(c *ui.Context, words []lyrics.Word, part tiltPart, pos time.Duration, size, amp float32, accent ui.Color, sparks, last bool) {
+func (a *app) tiltPartView(words []lyrics.Word, part tiltPart, pos func() time.Duration, size float32, accent func() style.Color, last bool) {
 	ease := func(t float32) float32 { t = clamp01(t); return 1 - (1-t)*(1-t) }
-	since := float32((pos - (words[0].Start - tiltLead)).Seconds())
-	weight, spacing, gap, color, pulse := 400, float32(0.08), float32(0.25), white, float32(0.15)
-	in := ease(since / 0.55)
-	rise, scale, stagger := 20*(1-in), float32(1), float32(0.04)
+	since := func() float32 { return float32((pos() - (words[0].Start - tiltLead)).Seconds()) }
+	weight, spacing, gap, pulse, stagger := 400, float32(0.08), float32(0.25), float32(0.15), float32(0.04)
+	color := just(white)
 	if part.lean {
-		weight, spacing, gap, color, pulse = 300, 0.15, 0.35, accent, 0.18
-		in = ease(since / 0.6)
-		rise, scale, stagger = 24*(1-in), 0.92+0.08*in, 0.05
+		weight, spacing, gap, color, pulse, stagger = 300, 0.15, 0.35, now(accent), 0.18, 0.05
 	} else if part.tail {
 		size *= 1.18
 	}
-	scale = 1 + (scale-1)*amp
-	row := ui.Row(c).AlignItems(ui.Center).Translate(0, rise*amp).Scale(scale, scale).Opacity(in)
-	row.Children(func() {
+	in := func() float32 {
+		if part.lean {
+			return ease(since() / 0.6)
+		}
+		return ease(since() / 0.55)
+	}
+	ui.Row().Style(style.Align(style.Center), ui.LivePose(now(func() style.Transform {
+		amp := float32(a.stageAmp())
+		rise, scale := 20*(1-in()), float32(1)
+		if part.lean {
+			rise, scale = 24*(1-in()), 0.92+0.08*in()
+		}
+		return style.Transform{Y: rise * amp, Scale: 1 + (scale-1)*amp}
+	})), ui.LiveOpacity(in)).Children(func() {
 		k := 0 // characters so far, not counting spaces
 		for wi, word := range words {
 			text := strings.TrimRightFunc(word.Text, unicode.IsSpace)
@@ -515,7 +549,7 @@ func tiltPartView(c *ui.Context, words []lyrics.Word, part tiltPart, pos time.Du
 			i := 0
 			for _, r := range text {
 				if unicode.IsSpace(r) {
-					ui.Box(c.Key([2]int{wi, i})).Width(size * gap)
+					ui.Box().Style(style.Width(size * gap))
 					i++
 					continue
 				}
@@ -523,37 +557,43 @@ func tiltPartView(c *ui.Context, words []lyrics.Word, part tiltPart, pos time.Du
 				// and at most nine tenths, then settling a little larger.
 				start := word.Start + time.Duration(i)*each
 				d := float32(min(max(each.Seconds(), 0.2), 0.9))
-				t := float32((pos - start).Seconds())
-				swell := float32(0)
-				switch {
-				case t < 0:
-				case t <= d:
-					swell = float32(math.Sin(float64(t / d * math.Pi)))
-				default:
-					swell = 0.25 * clamp01((t-d)/(d*1.2))
-				}
-				s := 1 + swell*pulse
-				shown := ease((since - float32(k)*stagger) / 0.5)
-				ch := ui.Text(c.Key([2]int{wi, i}), string(r)).FontSize(size).FontWeight(weight).NoWrap().
-					TextColor(color).MarginEnd(size*spacing).Opacity(shown).Scale(s, s)
-				if part.lean {
-					// Up and down by turns, further out as they appear.
-					y := size / 6 * (1 + (1-shown)*amp)
-					if k%2 == 0 {
-						y = -y
+				index := k
+				elapsed := func() float32 { return float32((pos() - start).Seconds()) }
+				shown := func() float32 { return ease((since() - float32(index)*stagger) / 0.5) }
+				pose := now(func() style.Transform {
+					t := elapsed()
+					swell := float32(0)
+					switch {
+					case t < 0:
+					case t <= d:
+						swell = float32(math.Sin(float64(t / d * math.Pi)))
+					default:
+						swell = 0.25 * clamp01((t-d)/(d*1.2))
 					}
-					ch.Italic().LineHeight(1.25).Translate(0, y)
+					p := style.Transform{Scale: 1 + swell*pulse}
+					if part.lean {
+						// Up and down by turns, further out as they appear.
+						p.Y = size / 6 * (1 + (1-shown())*float32(a.stageAmp()))
+						if index%2 == 0 {
+							p.Y = -p.Y
+						}
+					}
+					return p
+				})
+				ch := ui.Text(string(r)).Style(style.FontSize(size), style.FontWeight(weight), style.NoWrap(true), style.TextColor(color), style.MarginEnd(size*spacing), ui.LiveOpacity(shown), ui.LivePose(pose))
+				if part.lean {
+					ch.Style(style.Italic(true), style.LineHeight(1.25))
 				} else {
-					ch.LineHeight(1.35)
+					ch.Style(style.LineHeight(1.35))
 				}
-				if sparks && i == 0 {
-					stageSparks(ch, t, float64(word.Start/time.Millisecond), last && wi == len(words)-1, accent)
+				if i == 0 {
+					a.stageSparks(ch, elapsed, float64(word.Start/time.Millisecond), last && wi == len(words)-1, accent, func() float32 { return 1 })
 				}
 				i++
 				k++
 			}
 			if text != word.Text && wi < len(words)-1 {
-				ui.Box(c.Key([2]int{wi, -1})).Width(size * gap)
+				ui.Box().Style(style.Width(size * gap))
 			}
 		}
 	})

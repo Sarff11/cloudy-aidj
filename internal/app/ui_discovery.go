@@ -4,7 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -45,56 +46,75 @@ type playlistBrowseData struct {
 }
 
 // playlistFilterMenu keeps all eight destinations on their own line.
-func (a *app) playlistFilterMenu(c *ui.Context) {
-	p := a.pal
-	chosen := a.playlistFilter
-	ui.ScrollHorizontal(c.Key("playlist-filters")).Height(38).Shrink(0).Margin(0, 0, 18, 0).Children(func() {
-		row := ui.Row(c).Height(34).Gap(8).AlignItems(ui.Center)
-		x, width, height := a.playlistPill.X, a.playlistPill.W, a.playlistPill.H
-		if a.motion == motionFull {
-			move := ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond}}
-			x = row.AnimateTo("pill-x", x, move)
-			width = row.AnimateTo("pill-width", width, move)
-		}
-		tint := ui.RGBA(255, 255, 255, 0.82)
-		if p.dark {
-			tint = ui.RGBA(255, 255, 255, 0.16)
-		}
+func (a *app) playlistFilterMenu() {
+	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(38), s.Shrink(0), s.Margin(0, 0, 18, 0)).Children(func() {
+		row := ui.Row().Style(s.Height(34), s.Gap(8), s.Align(s.Center), s.Shrink(0))
+		move := ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond}}
+		x, width := ui.NewAnimated(a.playlistPill.X, move), ui.NewAnimated(a.playlistPill.W, move)
 		// Paint the flat selection tint under the labels.
 		row.Draw(func(painter *ui.Painter, r ui.Rect) {
-			if width <= 0 || height <= 0 {
+			w, height := width.Get(), a.playlistPill.H
+			if w <= 0 || height <= 0 {
 				return
 			}
-			pill := ui.Rect{X: r.X + x, Y: r.Y + (r.H-height)/2, W: width, H: height}
-			painter.Shadow(pill, height/2, 0, 2, 6, -2, p.cardShade)
+			tint := s.RGBA(255, 255, 255, 0.82)
+			if a.pal.dark {
+				tint = s.RGBA(255, 255, 255, 0.16)
+			}
+			pill := ui.Rect{X: r.X + x.Get(), Y: r.Y + (r.H-height)/2, W: w, H: height}
+			painter.Shadow(pill, height/2, 0, 2, 6, -2, a.pal.cardShade)
 			painter.Fill(pill, tint, height/2)
 		})
+		redrawn(row, func() {
+			x.Get()
+			width.Get()
+		})
+		var buttons [len(playlistFilters)]ui.Element
 		row.Children(func() {
 			for i, filter := range playlistFilters {
-				selected := chosen == i
-				button := ui.ButtonBase(c.Key(i)).Height(34).PaddingX(15).Radius(999).
-					Center().Label("歌单分类：" + filter.label).Selected(selected)
-				bg, fg := ui.Transparent, p.muted
-				if selected {
-					fg = p.text
-				} else if button.Hovered() {
-					bg, fg = p.hover, p.text
-				}
-				button.Background(button.AnimateColor("bg", bg, motionHover))
-				button.Children(func() {
-					ui.Text(c, filter.label).FontSize(13.5).FontWeight(600).TextColor(fg).SingleLine()
-				})
-				if selected {
-					b, r := button.LayoutBounds(), row.LayoutBounds()
-					if at := (ui.Rect{X: b.X - r.X, W: b.W, H: b.H}); at != a.playlistPill && b.W > 0 {
-						a.playlistPill = at
-						c.AnimationFrame()
+				selected := now(func() bool { return a.playlistFilter == i })
+				button := ui.ButtonBase().Style(s.Height(34), s.PaddingX(15), s.Radius(999), s.Align(s.Center), s.Justify(s.Center)).
+					Label("歌单分类：" + filter.label).Selected(selected)
+				buttons[i] = button
+				over := hovering(button)
+				bg := inkTo(func() s.Color {
+					if !selected() && over.Get() {
+						return a.pal.hover
 					}
-				}
-				if button.Clicked() {
-					a.choosePlaylistFilter(i)
-				}
+					return s.Transparent
+				}, motionHover)
+				button.Style(s.Background(bg.Get))
+				button.OnClick(func() { a.choosePlaylistFilter(i) })
+				button.Children(func() {
+					ui.Text(filter.label).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true), s.TextColor(now(func() s.Color {
+						if selected() || over.Get() {
+							return a.pal.text
+						}
+						return a.pal.muted
+					})))
+				})
 			}
+		})
+		// The tint goes to where the one chosen was laid out.
+		ui.AfterFrame(func() {
+			i := a.playlistFilter
+			if i < 0 || i >= len(buttons) {
+				return
+			}
+			b, r := buttons[i].LayoutBounds(), row.LayoutBounds()
+			at := ui.Rect{X: b.X - r.X, W: b.W, H: b.H}
+			if at == a.playlistPill || b.W <= 0 {
+				return
+			}
+			a.playlistPill = at
+			if a.motion == motionFull {
+				x.Set(at.X)
+				width.Set(at.W)
+			} else {
+				x.Jump(at.X)
+				width.Jump(at.W)
+			}
+			row.Repaint()
 		})
 	})
 }
@@ -136,41 +156,65 @@ func (a *app) playlistFilterAnswered(gen, filter int, data *playlistBrowseData, 
 }
 
 // recommendedPlaylists changes only the grid below the category menu.
-func (a *app) recommendedPlaylists(c *ui.Context) {
-	a.section(c, "推荐歌单")
-	a.playlistFilterMenu(c)
-	filter := a.playlistFilter
-	lists := a.featured
-	if filter == 0 && len(lists) == 0 && a.homeLoading {
-		a.playlistCardsSkeleton(c.Key("category-loading"), a.pageShimmer(c), a.columns(c, 168)*2, 168, false)
-		return
-	}
-	if filter != 0 {
-		a.loadPlaylistFilter(filter)
-		data := a.filteredPlaylists[filter]
-		if data.loading {
-			a.playlistCardsSkeleton(c.Key("category-loading"), a.pageShimmer(c), a.columns(c, 168)*2, 168, false)
-			return
+func (a *app) recommendedPlaylists() {
+	a.section("推荐歌单")
+	a.playlistFilterMenu()
+	// The category shown is asked for, if it has not been.
+	follow(func() bool { return a.playlistFilter != 0 && a.filteredPlaylists[a.playlistFilter] == nil }, func(unasked, _ bool) {
+		if unasked {
+			a.loadPlaylistFilter(a.playlistFilter)
+			a.redraw()
 		}
-		if data.err != "" || len(data.lists) == 0 {
-			text := data.err
-			if text == "" {
-				text = "这个分类暂时没有歌单"
-			}
-			ui.Row(c.Key("category-status")).Gap(14).Padding(18, 0).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, text).FontSize(13).TextColor(a.pal.muted)
-				if ui.Button(c.Key("retry"), "重新加载").Clicked() {
-					a.filteredPlaylists[filter] = nil
-					a.loadPlaylistFilter(filter)
+	})
+	type shown struct {
+		filter  int
+		loading bool
+		note    string
+		lists   listID
+	}
+	lists := func() []music.Playlist {
+		if a.playlistFilter == 0 {
+			return a.featured
+		}
+		if data := a.filteredPlaylists[a.playlistFilter]; data != nil {
+			return data.lists
+		}
+		return nil
+	}
+	by(func() shown {
+		now := shown{filter: a.playlistFilter, lists: sliceID(lists())}
+		if now.filter == 0 {
+			now.loading = len(a.featured) == 0 && a.homeLoading
+			return now
+		}
+		switch data := a.filteredPlaylists[now.filter]; {
+		case data == nil || data.loading:
+			now.loading = true
+		case data.err != "":
+			now.note = data.err
+		case len(data.lists) == 0:
+			now.note = "这个分类暂时没有歌单"
+		}
+		return now
+	}, func(k shown) {
+		switch {
+		case k.loading:
+			a.playlistCardsSkeleton(a.pageShimmer(), 2, 168, false)
+		case k.note != "":
+			ui.Row().Style(s.Gap(14), s.Padding(18, 0), s.Align(s.Center)).Children(func() {
+				ui.Text(k.note).Style(s.FontSize(13), s.TextColor(pal.muted))
+				ui.Button("重新加载").OnClick(func() {
+					a.filteredPlaylists[k.filter] = nil
+					a.loadPlaylistFilter(k.filter)
+				})
+			})
+		default:
+			grid(a.columns(168)).Style(s.GapX(20), s.GapY(28)).Children(func() {
+				list := lists()
+				for i := range list {
+					a.playlistCard(&list[i])
 				}
 			})
-			return
-		}
-		lists = data.lists
-	}
-	ui.Grid(c.Key(filter)).Columns(a.columns(c, 168)).GapX(20).GapY(28).Children(func() {
-		for i := range lists {
-			a.playlistCard(c.Key(lists[i].ID), &lists[i])
 		}
 	})
 }

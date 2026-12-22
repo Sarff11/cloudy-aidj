@@ -3,7 +3,8 @@ package app
 import (
 	"fmt"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/cloudmark"
 )
@@ -64,10 +65,10 @@ func paintCup(p *ui.Painter, r ui.Rect, dark bool) {
 			p.FillGradient(r, stops(160, "#fdeee6", 0.0, "#fbdcd6", 0.55, "#f8c9b4", 1.0), 0)
 		}
 		x, y := r.X+r.W-cupArtW+cupX, r.Y+cupY
-		round := func(radius, dx, dy, blur float32, c ui.Color) {
+		round := func(radius, dx, dy, blur float32, c s.Color) {
 			p.Shadow(ui.Rect{X: x - radius, Y: y - radius, W: 2 * radius, H: 2 * radius}, radius, dx, dy, blur, 0, c)
 		}
-		shade := ui.Hex(pick2(dark, "#2a1626", "#a8604e"))
+		shade := s.Hex(pick2(dark, "#2a1626", "#a8604e"))
 		round(110, 0, 0, 130, white.Alpha(pick2(dark, float32(0.12), 0.6)))
 		round(154, 6, 16, 30, shade.Alpha(pick2(dark, float32(0.5), 0.3)))
 		rightArt(p, cupSaucer(dark), r, cupArtW)

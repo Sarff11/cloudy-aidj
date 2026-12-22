@@ -3,9 +3,9 @@ package app
 import (
 	"fmt"
 	"slices"
-	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -13,265 +13,279 @@ import (
 // queueLook is how the rows of the queue are colored: white over Now
 // Playing, the pane's ink in the bar's popover.
 type queueLook struct {
-	text, head, artist, time ui.Color
-	on, hover, pill          ui.Color
+	text, head, artist, time s.Color
+	on, hover, pill          s.Color
 	dark                     bool // its menus go over dark
+}
+
+// A queued is the queue as its rows read it: once for all of them, each time
+// something may have changed it.
+type queued struct {
+	rev    int
+	tracks []music.Track
+	order  []int
+	at     int
 }
 
 // queueRows lists the songs to play, in the order they will, the one
 // playing lit: a click plays one, a drag moves it, and the ✕ takes it out.
-// list scrolls them; at is the row it last brought into view, -1 while
-// they were not shown, for them to open at the song playing.
-func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLook, rowH, coverSize float32) {
-	pl := a.pl
-	a.queueRowsBuilt = true
-	a.takeOutOfQueue(c.Now(), rowH, look, coverSize)
-	order, cur := pl.PlayOrder()
-	// Opened, it shows the track playing at its top; after, it follows it
-	// as little as keeps it in view.
-	if cur >= 0 && cur != *at {
-		if *at < 0 {
-			list.ScrollTo(cur, ui.Start)
-		} else {
-			list.ScrollIntoView(cur)
+// It opens at the song playing, and follows it as little as keeps it in view.
+func (a *app) queueRows(look queueLook, rowH, coverSize float32) {
+	pl, l := a.pl, here()
+	q := queued{rev: -1}
+	queue := func() *queued {
+		if rev := l.rev.Get(); rev != q.rev {
+			q.rev, q.tracks = rev, pl.Queue()
+			q.order, q.at = pl.PlayOrder()
 		}
-		*at = cur
+		return &q
 	}
-	queue := pl.Queue()
-	// Keyed by the song: removing one shifts the indices of those after it.
-	list.Key = func(row int) any { return queue[order[row]].Key() }
-	// Dragged, the rows move in the play order; the song playing plays on.
-	list.Reorder = func(rows []int, to int) { pl.Reorder(rows, to) }
-	// Taken out, a song's row leaves where it was as those after it close
-	// up (list_leave.go): the rows of the list are the songs and those.
-	leaving := a.leavingRows(c, "queue")
-	if len(leaving) > 0 {
-		list.Key = func(row int) any { return leaveKeyOf(leaving, row, func(r int) any { return queue[order[r]].Key() }) }
-		list.Reorder = func(rows []int, to int) {
-			var songs []int
-			for _, row := range rows {
-				if r, l := leaveRow(leaving, row); l == nil {
-					songs = append(songs, r)
-				}
-			}
-			at, _ := leaveRow(leaving, to)
-			if at < 0 {
-				at, _ = leaveRow(leaving, to+1)
-			}
-			pl.Reorder(songs, max(at, 0))
-		}
-	}
-	now := c.Now()
-	// Taken out as the queue is built next: the player changes the order
-	// in place, which the rows after it read still as this one is.
-	remove := func(r int) {
-		a.queueTakeOut = append(a.queueTakeOut, queue[order[r]])
-		a.redraw()
-	}
-	if len(order) > 0 {
-		ui.Row(c.Key("queue-head")).Height(36).PaddingX(10).Gap(6).AlignItems(ui.Center).Children(func() {
-			left := len(order) - max(cur, 0) - 1
-			ui.Text(c, fmt.Sprintf("共 %d 首 · 接下来 %d 首", len(order), left)).FontSize(12).TextColor(look.head).Grow(1).MinWidth(0).SingleLine().
-				Tooltip("拖动歌曲可调整顺序")
+	count := func() int { return len(queue().order) }
+	ui.Show(func() bool { return count() > 0 }, func() {
+		ui.Row().Style(s.Height(36), s.Shrink(0), s.PaddingX(10), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string {
+				q := queue()
+				return fmt.Sprintf("共 %d 首 · 接下来 %d 首", len(q.order), len(q.order)-max(q.at, 0)-1)
+			}).Style(s.FontSize(12), s.TextColor(look.head), s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip("拖动歌曲可调整顺序")
 			// A playlist of theirs onto the end of the queue. The playlists
 			// open in a drawer under the head, not a menu: over the queue's
 			// pane a menu's press closed the pane, and the menu with it,
 			// before it chose.
-			add := iconButton(c.Key("queue-add-list"), iconPlus, 14, look.text, "添加歌单到播放列表").Size(28, 28)
-			if a.queueAdding {
-				add.Background(look.hover)
-			}
-			if add.Clicked() {
-				if a.profile == nil {
-					a.more.queue.open = false
-					a.toast = "登录后才能添加歌单"
-					a.openLogin()
-				} else {
+			iconButton(iconPlus, 14, look.text, "添加歌单到播放列表").Style(square(28), s.When(now(func() bool { return a.queueAdding }), s.Background(look.hover))).
+				OnClick(func() {
+					if a.profile == nil {
+						a.more.queue.open = false
+						a.toast = "登录后才能添加歌单"
+						a.openLogin()
+						return
+					}
 					a.queueAdding = !a.queueAdding
-				}
-			}
-			if pillButton(c.Key("clear-queue"), nil, "清空待播", look.pill, look.text).Tooltip("清空整个播放列表，正在播放的歌曲也会停止").Clicked() {
+				})
+			pillButton(nil, "清空待播", look.pill, look.text).Tooltip("清空整个播放列表，正在播放的歌曲也会停止").OnClick(func() {
 				a.queueAdding = false
 				pl.Clear()
 				a.toast = "已清空播放列表"
-			}
+			})
 		})
-		a.queueAddDrawer(c, look)
-	}
-	ui.List(c.Key("queue"), list, len(order)+len(leaving), func(n int) {
-		r, gone := leaveRow(leaving, n)
-		if gone != nil {
-			a.leaveGhost(c, leaving, gone, 2)
+		a.queueAddDrawer(look)
+	})
+
+	// Keyed by the song: removing one shifts the indices of those after it.
+	// Taken out, a song's row leaves where it was as those after it close up
+	// (list_leave.go): the rows of the list are the songs and those.
+	rows := newLeaving[music.TrackKey](a, 8)
+	keys := ui.NewMemoFunc(func() []music.TrackKey {
+		q := queue()
+		keys := make([]music.TrackKey, len(q.order))
+		for i, at := range q.order {
+			keys[i] = q.tracks[at].Key()
+		}
+		return keys
+	}, slices.Equal[[]music.TrackKey])
+	built := map[music.TrackKey]func() *music.Track{}
+	ui.Watch(func() listID { return sliceID(keys.Get()) }, func(_, _ listID) {
+		rows.set(keys.Peek(), true, func(k music.TrackKey) (float32, func()) {
+			tr, ok := built[k]
+			if !ok {
+				return 0, nil // out of view: nothing to see go
+			}
+			gone := *ui.Untrack(tr)
+			return rowH, func() { a.queueGhost(&gone, look, rowH, coverSize) }
+		})
+	})
+
+	list := ui.List(rows.rows, func(r leaveRow[music.TrackKey]) leaveRow[music.TrackKey] { return r }, func(r leaveRow[music.TrackKey], at ui.ListRow) {
+		if rows.ghost(r) {
 			return
 		}
-		i := order[r]
-		tr := &queue[i]
-		playing := r == cur
-		row := ui.ButtonBase(c.Key(tr.Key())).Height(rowH).PaddingX(10).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
-		if y := a.leaveShift(leaving, r, 2, now); y > 0 {
-			row.Translate(0, y)
-		}
-		a.contextMenu(row, look.dark, func() [][]menuAction {
-			acts := a.songActions(tr, music.Ref{})
-			if !playing {
-				acts = append([][]menuAction{{{label: "从待播清单移除", icon: iconX, do: func() { remove(r) }}}}, acts...)
+		own := &music.Track{}
+		// n is where the song is in the order, -1 once it is not there.
+		n := func() int {
+			q, n := queue(), rows.index(at.Index())
+			if n >= len(q.order) || q.tracks[q.order[n]].Key() != r.key {
+				return -1
 			}
-			return acts
-		}, a.trackHead(tr.Name, tr.Album.ImageURL, tr.ArtistNames()))
-		bg := look.hover.Alpha(0)
+			return n
+		}
+		tr := func() *music.Track {
+			if n := n(); n >= 0 {
+				t := q.tracks[q.order[n]]
+				own = &t
+			}
+			return own
+		}
+		built[r.key] = tr
+		ui.OnCleanup(func() { delete(built, r.key) })
+		a.queuedRow(tr, n, func() bool { return n() == queue().at }, look, rowH, coverSize)
+	})
+	// Dragged, the rows move in the play order; the song playing plays on.
+	list.Reorder(func(moved []int, to int) {
+		var songs []int
+		for _, row := range moved {
+			if rows.rows.Peek()[row].gone == 0 {
+				songs = append(songs, ui.Untrack(func() int { return rows.index(row) }))
+			}
+		}
+		pl.Reorder(songs, ui.Untrack(func() int { return rows.index(to) }))
+	})
+	list.Style(s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 40, 0), s.Gap(2)).EstimatedRowHeight(rowH)
+	rows.moving(func(anim ui.Animation) { list.MoveAnimation(anim) })
+	shown := false
+	ui.Watch(func() int { return queue().at }, func(at, _ int) {
 		switch {
-		case playing:
-			bg = look.on
-		case row.Hovered() || a.menuHeld(row):
-			bg = look.hover
+		case at < 0:
+		case !shown:
+			list.ScrollTo(at, s.Start)
+			shown = true
+		default:
+			list.ScrollTo(at, 0)
 		}
-		row.Background(row.AnimateColor("bg", bg, motionHover))
-		// In a room, what cannot be shared is skipped there (#185).
-		apart := a.inTogether() && !shareable(tr)
-		if tr.Unavailable || apart {
-			row.Opacity(0.4)
+	})
+}
+
+// queuedRow is the row of the song tr, the n-th to play, lit while playing.
+func (a *app) queuedRow(tr func() *music.Track, n func() int, playing func() bool, look queueLook, rowH, coverSize float32) {
+	pl := a.pl
+	remove := func() { pl.RemoveAt(ui.Untrack(n)) }
+	row := ui.ButtonBase().FocusRing(false).Label(func() string { return tr().Name }).OnClick(func() {
+		if ui.Untrack(playing) {
+			return
 		}
-		row.Children(func() {
-			a.trackCover(c, tr, 96, coverSize, 8)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				name := ui.Text(c, tr.Name).FontSize(14).FontWeight(600).SingleLine()
-				if playing && !look.dark {
-					name.TextColor(a.pal.accent)
-				}
-				a.artistLinks(c, tr, look.artist, look.text).FontSize(12.5).SingleLine()
-			})
-			if apart {
-				ui.Text(c.Key("apart"), "不能共享").FontSize(10.5).Padding(2, 8).Radius(999).Background(look.hover).TextColor(look.time).Shrink(0)
+		tr := tr()
+		order, _ := pl.PlayOrder()
+		at := order[ui.Untrack(n)]
+		if !tr.Unavailable || tr.Source != music.NetEase {
+			pl.Jump(at)
+			return
+		}
+		// It may play now, a membership renewed: the player takes the
+		// answer by ID.
+		a.playGrey([]music.Track{*tr}, 0, func(music.Track) { pl.Jump(at) })
+	})
+	a.contextMenu(row, look.dark, func() [][]menuAction {
+		acts := a.songActions(tr(), music.Ref{})
+		if !ui.Untrack(playing) {
+			acts = append([][]menuAction{{{label: "从待播清单移除", icon: iconX, do: remove}}}, acts...)
+		}
+		return acts
+	}, func(ink paneInk) { a.songHead(tr())(ink) })
+	hovered := hovering(row)
+	held := now(func() bool { return a.menuHeld(row) })
+	// In a room, what cannot be shared is skipped there (#185).
+	apart := now(func() bool { return a.inTogether() && !shareable(tr()) })
+	row.Style(s.Height(rowH), s.PaddingX(10), s.Gap(14), s.Radius(14), s.Align(s.Center), s.Justify(s.Start), turnColors,
+		s.Background(func() s.Color {
+			switch {
+			case playing():
+				return look.on
+			case hovered.Get() || held():
+				return look.hover
 			}
-			ui.Text(c, clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(look.time)
-			// 播放中的歌曲不可移除，但仍保留操作区，让各行时长对齐。
-			reveal(ui.Box(c.Key("remove-reveal")).Size(26, 26).Shrink(0), row.Hovered()).Children(func() {
-				if !playing {
-					if iconButton(c.Key("remove"), iconX, 12, look.artist, "从待播清单移除").Size(26, 26).Clicked() {
-						remove(r)
-					}
-				}
+			return look.hover.Alpha(0)
+		}), s.When(func() bool { return tr().Unavailable || apart() }, s.Opacity(0.4)))
+	row.Children(func() {
+		a.trackCover(tr, 96, coverSize, 8)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text(func() string { return tr().Name }).Style(s.FontSize(14), s.FontWeight(600), s.SingleLine(true),
+				s.When(func() bool { return playing() && !look.dark }, s.TextColor(pal.accent)))
+			a.artistLinks(tr, look.artist, look.text).Style(s.FontSize(12.5), s.SingleLine(true))
+		})
+		ui.Show(apart, func() {
+			ui.Text("不能共享").Style(s.FontSize(10.5), s.Padding(2, 8), s.Radius(999), s.Background(look.hover), s.TextColor(look.time), s.Shrink(0))
+		})
+		ui.Text(func() string { return clock(tr().Length()) }).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(look.time))
+		// 播放中的歌曲不可移除，但仍保留操作区，让各行时长对齐。
+		reveal(ui.Box().Style(square(26), s.Shrink(0)), hovered.Get).Children(func() {
+			ui.Show(func() bool { return !playing() }, func() {
+				iconButton(iconX, 12, look.artist, "从待播清单移除").Style(square(26)).OnClick(remove)
 			})
 		})
-		if row.Clicked() && !playing {
-			if !tr.Unavailable || tr.Source != music.NetEase {
-				pl.Jump(i)
-			} else {
-				// It may play now, a membership renewed: the player takes
-				// the answer by ID.
-				a.playGrey([]music.Track{*tr}, 0, func(music.Track) { pl.Jump(i) })
-			}
-		}
-	}).Grow(1).Padding(8, 0, 40, 0).Gap(2)
+	})
 }
 
 // queueButton opens the queue from the player bar, in a pane over the
 // page: the songs to play, the one playing in view.
-func (a *app) queueButton(c *ui.Context, color ui.Color, size float32) {
-	q := &a.more.queue
-	tint := color
-	if q.open {
-		tint = a.pal.accent
-	}
-	b := iconButton(c.Key("queue-button"), crisp(iconQueue), size, tint, "播放列表").Size(size+18, size+18)
-	if b.Clicked() {
-		switch {
-		case q.open:
-			q.open = false
-		case !a.growJustShut("queue"):
-			q.open = true
+func (a *app) queueButton(color s.Color, size float32) {
+	open := &a.more.queue.open
+	b := iconButton(crisp(iconQueue), size, now(func() s.Color {
+		if *open {
+			return pal.accent
 		}
-	}
-	if !q.open {
-		q.at = -1
-	}
+		return color
+	}), "播放列表").Style(square(size + 18)).OnClick(func() { *open = !*open && !a.growJustShut("queue") })
+	win := ui.Current().Size()
 	// It grows out of its button, up and to the left, and goes back into it.
-	k := a.growK(c, "queue", q.open, growOpen)
-	if !q.open && k <= growGone {
-		return
-	}
-	r := b.Bounds()
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	ink := a.inkOn(false)
-	h := max(240, min(600, a.winHeight(c)-160))
-	full := ui.Rect{X: r.X + r.W - 400, Y: r.Y - 12 - h, W: 400, H: h}
-	ui.Overlay(c, func() {
-		spec := growSpec{key: "queue", k: k, open: q.open, from: r, fromRadius: min(r.H/2, 14), full: full, radius: 20}
-		shape, _ := a.growPane(c, spec, func(panel ui.Element) {
-			panel.Padding(10, 8, 0, 8).TextColor(ink.text).Label("播放列表")
-			panel.Children(func() {
-				ui.Row(c).PaddingX(10).Height(30).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "播放列表").FontSize(15).FontWeight(700).Grow(1)
-					if iconButton(c.Key("queue-close"), iconX, 12, ink.muted, "关闭").Size(26, 26).Clicked() {
-						q.open = false
-					}
-				})
-				if len(a.pl.Queue()) == 0 {
-					a.queueEmpty(c, ink)
-					return
-				}
-				a.queueRows(c, &q.list, &q.at, queueLook{
-					text: ink.text, head: ink.muted, artist: ink.muted, time: ink.faint,
-					on: a.pal.accent.Alpha(0.12), hover: ink.hover, pill: ink.hover,
-				}, 52, 38)
-			})
+	a.pop(popSpec{key: "queue", open: func() bool { return *open }, anchor: b, anchorR: 14, above: true, align: s.End, gap: 12, width: 400, radius: 20,
+		height: func() float32 { return max(240, min(600, win.Get().Height-160)) },
+		shut: func() {
+			// A press on a row's menu, over the pane, is not one outside it:
+			// the menu closes first, and the pane stays for what it chose.
+			if !a.menu.open {
+				*open = false
+			}
+		}}, func(panel ui.Element, _ *grown) {
+		ink := a.inkOn(false)
+		panel.Style(s.Padding(10, 8, 0, 8), s.TextColor(ink.text)).Label("播放列表")
+		ui.Row().Style(s.PaddingX(10), s.Height(30), s.Shrink(0), s.Align(s.Center)).Children(func() {
+			ui.Text("播放列表").Style(s.FontSize(15), s.FontWeight(700), s.Grow(1))
+			iconButton(iconX, 12, ink.muted, "关闭").Style(square(26)).OnClick(func() { *open = false })
 		})
-		// A press on a row's menu, over the pane, is not one outside it:
-		// the menu closes first, and the pane stays for what it chose.
-		if q.open && ((shape.PressedOutside() && !a.menu.open) || shape.OverlayShortcut(0, ui.KeyEscape)) {
-			q.open = false
-			a.growShut("queue")
-		}
+		when(func() bool { return len(a.pl.Queue()) == 0 }, func() { a.queueEmpty(ink) }, func() {
+			a.queueRows(queueLook{
+				text: ink.text, head: ink.muted, artist: ink.muted, time: ink.faint,
+				on: pal.accent.Alpha(0.12), hover: ink.hover, pill: ink.hover,
+			}, 52, 38)
+		})
 	})
 }
 
 // queueEmpty is the queue's pane with nothing queued: says so, and, signed
 // in, lists the listener's own playlists, the liked songs first, each
 // playing all its songs from the start when clicked.
-func (a *app) queueEmpty(c *ui.Context, ink paneInk) {
-	lists, names := a.ownLists()
-	if len(lists) == 0 {
-		ui.Column(c).Grow(1).Center().Children(func() {
-			ui.Text(c, "还没有要播放的歌曲").FontSize(13).TextColor(ink.muted)
-		})
-		return
-	}
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(28, 10, 14, 10).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "还没有要播放的歌曲").FontSize(13).TextColor(ink.muted)
-			ui.Text(c, "从你的歌单开始播放").FontSize(12).TextColor(ink.faint)
-		})
-		ui.Scroll(c.Key("queue-lists")).Grow(1).MinHeight(0).Padding(0, 0, 12, 0).Children(func() {
-			for i, pl := range lists {
-				id, name := pl.ID, names[i]
-				b := ui.ButtonBase(c.Key(id)).Height(52).PaddingX(10).Gap(12).Radius(14).AlignItems(ui.Center).Justify(ui.Start).
-					FocusRing(false).Label("播放歌单 " + name)
-				bg := ink.hover.Alpha(0)
-				if b.Hovered() {
-					bg = ink.hover
-				}
-				b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
-				ref := listRef(pl)
-				loading := a.loadingPl[ref]
-				b.Children(func() {
-					ui.Box(c).Size(38, 38).Radius(8).Shrink(0).Children(func() { a.coverFill(c, a.playlistCover(ref, pl), 120, 8) })
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, name).FontSize(13.5).FontWeight(600).TextColor(ink.text).SingleLine()
-						sub := fmt.Sprintf("%d 首", pl.TrackCount)
-						if loading {
-							sub = "正在载入…"
-						}
-						ui.Text(c, sub).FontSize(12).TextColor(ink.muted).SingleLine()
+func (a *app) queueEmpty(ink paneInk) {
+	nothing := func() { ui.Text("还没有要播放的歌曲").Style(s.FontSize(13), s.TextColor(ink.muted)) }
+	when(func() bool { return a.profile != nil && len(a.mine) > 0 }, func() {
+		ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Padding(28, 10, 14, 10), s.Gap(4), s.Align(s.Center)).Children(func() {
+				nothing()
+				ui.Text("从你的歌单开始播放").Style(s.FontSize(12), s.TextColor(ink.faint))
+			})
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, 12, 0)).Children(func() {
+				a.eachOwnList(func(pl *music.Playlist, name string) {
+					ref := listRef(pl)
+					b := ui.ButtonBase().FocusRing(false).Label("播放歌单 "+name).OnClick(func() { a.loadPlaylist(ref, true) }).
+						Style(s.Height(52), s.PaddingX(10), s.Gap(12), s.Radius(14), s.Align(s.Center), s.Justify(s.Start),
+							s.Background(ink.hover.Alpha(0)), s.Hover(s.Background(ink.hover)), turnColors)
+					hovered := hovering(b)
+					b.Children(func() {
+						ui.Box().Style(square(38), s.Radius(8), s.Shrink(0)).Children(func() {
+							a.coverFill(func() string { return a.playlistCover(ref, pl) }, 120, 8)
+						})
+						ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Text(name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(ink.text), s.SingleLine(true))
+							ui.Text(now(func() string {
+								if a.loadingPl[ref] {
+									return "正在载入…"
+								}
+								return fmt.Sprintf("%d 首", pl.TrackCount)
+							})).Style(s.FontSize(12), s.TextColor(ink.muted), s.SingleLine(true))
+						})
+						ui.Icon(iconPlay).Style(square(14), s.TextColor(ink.muted), s.Shrink(0), ui.LiveOpacity(easedOn(hovered.Get, ui.Snappy)))
 					})
-					ui.Icon(c, iconPlay).Size(14, 14).TextColor(ink.muted.Alpha(b.AnimateTo("play", b2f(b.Hovered()), ui.Snappy))).Shrink(0)
 				})
-				if b.Clicked() {
-					a.loadPlaylist(ref, true)
-				}
-			}
+			})
 		})
+	}, func() { ui.Column().Style(s.Grow(1), centered).Children(nothing) })
+}
+
+// eachOwnList makes a row for each of the listener's own playlists, with
+// the name the queue shows it by, all anew as they change.
+func (a *app) eachOwnList(row func(pl *music.Playlist, name string)) {
+	by(func() listID { return sliceID(a.mine) }, func(listID) {
+		lists, names := a.ownLists()
+		for i, pl := range lists {
+			row(pl, names[i])
+		}
 	})
 }
 
@@ -297,31 +311,27 @@ func (a *app) ownLists() (lists []*music.Playlist, names []string) {
 // queueAddDrawer is the listener's playlists, under the queue's head while
 // they add one to the queue: the liked songs first, then the others; the
 // one chosen goes onto the end of the queue, and the drawer closes.
-func (a *app) queueAddDrawer(c *ui.Context, look queueLook) {
-	drawer(c, "queue-add", a.queueAdding && a.profile != nil, func() {
-		lists, names := a.ownLists()
-		ui.Column(c).Padding(2, 6, 8, 6).Gap(2).Children(func() {
-			ui.Text(c, "添加歌单到播放列表").FontSize(12).FontWeight(600).TextColor(look.head).Margin(2, 0, 4, 6)
-			for i, pl := range lists {
-				id, name := pl.ID, names[i]
-				b := ui.ButtonBase(c.Key(id)).Height(40).PaddingX(10).Gap(10).Radius(14).AlignItems(ui.Center).Justify(ui.Start).
-					FocusRing(false).Label("加入播放列表 " + name)
-				bg := look.hover.Alpha(0)
-				if b.Hovered() {
-					bg = look.hover
-				}
-				b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).TextColor(look.text)
-				b.Children(func() {
-					ui.Box(c).Size(28, 28).Radius(8).Shrink(0).Children(func() { a.coverFill(c, a.playlistCover(listRef(pl), pl), 80, 8) })
-					ui.Text(c, name).FontSize(13.5).SingleLine().Shrink(1).MinWidth(0)
-					ui.Box(c).Grow(1)
-					ui.Textf(c, "%d 首", pl.TrackCount).FontSize(12).TextColor(look.time).SingleLine().Shrink(0)
+func (a *app) queueAddDrawer(look queueLook) {
+	drawer(func() bool { return a.queueAdding && a.profile != nil }, func() {
+		ui.Column().Style(s.Padding(2, 6, 8, 6), s.Gap(2)).Children(func() {
+			ui.Text("添加歌单到播放列表").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(look.head), s.Margin(2, 0, 4, 6))
+			a.eachOwnList(func(pl *music.Playlist, name string) {
+				ref := listRef(pl)
+				ui.ButtonBase().FocusRing(false).Label("加入播放列表 "+name).
+					Style(s.Height(40), s.PaddingX(10), s.Gap(10), s.Radius(14), s.Align(s.Center), s.Justify(s.Start), s.TextColor(look.text),
+						s.Background(look.hover.Alpha(0)), s.Hover(s.Background(look.hover)), turnColors).
+					OnClick(func() {
+						a.queueAdding = false
+						a.queuePlaylist(ref)
+					}).Children(func() {
+					ui.Box().Style(square(28), s.Radius(8), s.Shrink(0)).Children(func() {
+						a.coverFill(func() string { return a.playlistCover(ref, pl) }, 80, 8)
+					})
+					ui.Text(name).Style(s.FontSize(13.5), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+					ui.Spacer()
+					ui.Text(fmt.Sprintf("%d 首", pl.TrackCount)).Style(s.FontSize(12), s.TextColor(look.time), s.SingleLine(true), s.Shrink(0))
 				})
-				if b.Clicked() {
-					a.queueAdding = false
-					a.queuePlaylist(listRef(pl))
-				}
-			}
+			})
 		})
 	})
 }
@@ -352,52 +362,14 @@ func (a *app) queuePlaylist(ref music.Ref) {
 
 // queueGhost draws the row of tr, a song just taken out of the queue, as
 // it was as it was taken out: under the pointer, its ✕ showing.
-func (a *app) queueGhost(c *ui.Context, tr *music.Track, look queueLook, rowH, coverSize float32) {
-	ui.Row(c).Height(rowH).PaddingX(10).Gap(14).Radius(14).AlignItems(ui.Center).Background(look.hover).Children(func() {
-		a.trackCover(c, tr, 96, coverSize, 8)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, tr.Name).FontSize(14).FontWeight(600).SingleLine()
-			a.artistLinks(c, tr, look.artist, look.text).FontSize(12.5).SingleLine()
+func (a *app) queueGhost(tr *music.Track, look queueLook, rowH, coverSize float32) {
+	ui.Row().Style(s.Height(rowH), s.PaddingX(10), s.Gap(14), s.Radius(14), s.Align(s.Center), s.Background(look.hover)).Children(func() {
+		a.trackCover(just(tr), 96, coverSize, 8)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text(tr.Name).Style(s.FontSize(14), s.FontWeight(600), s.SingleLine(true))
+			a.artistLinks(just(tr), look.artist, look.text).Style(s.FontSize(12.5), s.SingleLine(true))
 		})
-		ui.Text(c, clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(look.time)
-		ui.Box(c).Size(26, 26).Shrink(0).Center().Children(func() { ui.Icon(c, iconX).Size(12, 12).TextColor(look.artist) })
+		ui.Text(clock(tr.Length())).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(look.time))
+		ui.Box().Style(square(26), s.Shrink(0), centered).Children(func() { ui.Icon(iconX).Style(square(12), s.TextColor(look.artist)) })
 	})
-}
-
-// takeOutOfQueue takes the songs asked to be out of the queue, as its rows
-// are built, each row leaving where it was (list_leave.go).
-func (a *app) takeOutOfQueue(now time.Time, rowH float32, look queueLook, coverSize float32) {
-	pl := a.pl
-	for _, gone := range a.queueTakeOut {
-		order, _ := pl.PlayOrder()
-		q := pl.Queue()
-		at := slices.IndexFunc(order, func(i int) bool { return q[i].Key() == gone.Key() })
-		if at < 0 || !pl.RemoveAt(at) {
-			continue
-		}
-		a.rowsLeave("queue", now, rowGone{index: at, h: rowH, key: gone.Key(), draw: func(c *ui.Context) {
-			a.queueGhost(c, &gone, look, rowH, coverSize)
-		}})
-	}
-	a.queueTakeOut = a.queueTakeOut[:0]
-}
-
-// settleQueueTakeOut takes out, at the end of a frame that built no queue
-// rows, the songs still asked to go: the pane that asked closed, or went
-// at once with motion off, and no row is left to leave from.
-func (a *app) settleQueueTakeOut() {
-	built := a.queueRowsBuilt
-	a.queueRowsBuilt = false
-	if built || len(a.queueTakeOut) == 0 {
-		return
-	}
-	pl := a.pl
-	for _, gone := range a.queueTakeOut {
-		order, _ := pl.PlayOrder()
-		q := pl.Queue()
-		if at := slices.IndexFunc(order, func(i int) bool { return q[i].Key() == gone.Key() }); at >= 0 {
-			pl.RemoveAt(at)
-		}
-	}
-	a.queueTakeOut = a.queueTakeOut[:0]
 }

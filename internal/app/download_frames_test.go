@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/download"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -54,8 +55,8 @@ func TestDownloadFrames(t *testing.T) {
 			a.settings = defaultSettings()
 			a.settings.DownloadFolder = filepath.Join("C:", "Users", "26065", "Music", "Cloudy Downloads")
 			a.dl.loaded = true
-			a.art.add(coverPath, &artwork{bmp: ui.NewBitmap(cover), tint: ui.RGB(80, 140, 160), used: time.Now(), size: 1})
-			a.art.add(coverPath+"#backdrop", &artwork{bmp: ui.NewBitmap(cover), backdrop: ui.NewBitmap(cover), tint: ui.RGB(80, 140, 160), used: time.Now(), size: 1})
+			a.art.add(coverPath, &artwork{bmp: ui.NewBitmap(cover), tint: s.RGB(80, 140, 160), used: time.Now(), size: 1})
+			a.art.add(coverPath+"#backdrop", &artwork{bmp: ui.NewBitmap(cover), backdrop: ui.NewBitmap(cover), tint: s.RGB(80, 140, 160), used: time.Now(), size: 1})
 			a.dl.items = []download.Item{
 				{Track: fixtureTrack(1, music.Track{Name: "晴天", Artists: []music.Artist{{Name: "测试歌手"}}, Album: music.Album{Name: "叶惠美", ImageURL: coverPath}, Duration: 269000}), Path: filepath.Join("C:", "Music", "晴天.mp3"), Size: 8_400_000, At: time.Now()},
 				{Track: fixtureTrack(2, music.Track{Name: "夜曲", Artists: []music.Artist{{Name: "测试歌手"}}, Album: music.Album{Name: "十一月的萧邦"}, Duration: 226000}), Path: filepath.Join("C:", "Music", "夜曲.flac"), Size: 24_600_000, At: time.Now().Add(-time.Hour)},
@@ -65,7 +66,7 @@ func TestDownloadFrames(t *testing.T) {
 			a.dl.queue.done, a.dl.queue.size = 3_100_000, 8_900_000
 			a.dl.queue.waiting = []music.Track{namedSong(5, "演员"), namedSong(6, "好久不见")}
 			a.open(route{page: pageDownloads})
-			tt := ui.NewTester(a.view, width, 780)
+			tt := ui.NewTester(a.view, float32(width), 780)
 			tt.SetDark(dark)
 			tt.Advance(time.Second)
 			tt.Frame()

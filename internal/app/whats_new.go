@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // updateNotes are the release notes of an update the app installed, kept
@@ -153,17 +154,25 @@ func (a *app) fetchWhatsNew(version string) {
 
 // whatsNewDialog is the board: the version updated to and what it brought,
 // and beside them, the cards of what is for now.
-func (a *app) whatsNewDialog(c *ui.Context) {
+func (a *app) whatsNewDialog() {
 	w := &a.whatsNew
-	p, ink := a.pal, a.inkOn(false)
-	width, height := c.Size()
-	wide := w.cards()
-	a.dialog(c, "whats-new", 0.35, &w.open, func(panel ui.Element) {
+	ink := a.inkOn(false)
+	win := ui.Current().Size()
+	a.dialog("whats-new", 0.35, &w.open, func(panel ui.Element) {
 		a.dialogPane(panel, 26, false)
-		panel.Width(560).TextColor(ink.text).Label("更新公告")
-		if wide {
-			panel.Width(min(980, width-64)).Height(min(700, height-56))
-		}
+		panel.Label("更新公告").Style(style.TextColor(ink.text),
+			style.Width(func() float32 {
+				if w.cards() {
+					return min(980, win.Get().Width-64)
+				}
+				return 560
+			}),
+			style.Height(func() style.Length {
+				if w.cards() {
+					return style.Px(min(700, win.Get().Height-56))
+				}
+				return style.Auto
+			}))
 		title := "已更新到 "
 		if w.back {
 			title = "已回到稳定版 "
@@ -175,166 +184,183 @@ func (a *app) whatsNewDialog(c *ui.Context) {
 				sub = "预览版 · 本次更新内容"
 			}
 		}
-		dialogHeader(c, ink, title+strings.TrimPrefix(w.version, "v"), sub, func() { w.open = false })
-		if !wide {
-			ui.Column(c).Padding(0, 28).Gap(12).Children(func() { a.boardNotes(c, ink, 340) })
-		} else {
-			ui.Row(c).Grow(1).Shrink(1).MinHeight(0).Padding(0, 28).Gap(24).AlignItems(ui.Stretch).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MinHeight(0).Gap(12).Children(func() { a.boardNotes(c, ink, 0) })
-				ui.Scroll(c.Key("board-cards")).Width(340).Shrink(0).MinHeight(0).Children(func() {
-					ui.Column(c).Gap(12).Children(func() { a.boardCards(c, ink) })
+		panel.Children(func() {
+			close := func() { w.open = false }
+			dialogHeader(ink, title+strings.TrimPrefix(w.version, "v"), sub, close)
+			by(w.cards, func(wide bool) {
+				if !wide {
+					ui.Column().Style(style.Padding(0, 28), style.Gap(12)).Children(func() { a.boardNotes(ink, 340) })
+					return
+				}
+				ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(0, 28), style.Gap(24), style.Align(style.Stretch)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.MinHeight(0), style.Gap(12)).Children(func() { a.boardNotes(ink, 0) })
+					ui.ScrollView().Style(style.Width(340), style.Shrink(0), style.MinHeight(0)).Children(func() {
+						ui.Column().Style(style.Gap(12)).Children(func() { a.boardCards(ink) })
+					})
 				})
 			})
-		}
-		// The foot: a quiet line to the support page on the left, and the
-		// buttons on the right.
-		ui.Row(c).Padding(16, 28, 22, 28).Gap(10).AlignItems(ui.Center).Children(func() {
-			a.supportLine(c, ink, func() {
-				w.open = false
-				a.openSupport()
+			// The foot: a quiet line to the support page on the left, and the
+			// buttons on the right.
+			ui.Row().Style(style.Padding(16, 28, 22, 28), style.Gap(10), style.Align(style.Center)).Children(func() {
+				a.supportLine(ink, func() {
+					w.open = false
+					a.openSupport()
+				})
+				when(func() bool { return !w.loading && w.notes == "" }, func() {
+					settingButton(ink, "在 GitHub 查看", nil, false, false).OnClick(func() {
+						mygo.Shell.OpenExternal("https://github.com/" + releaseRepo + "/releases/tag/" + releaseTag(w.version))
+					})
+				})
+				primaryButton("知道了", nil).OnClick(close)
 			})
-			if !w.loading && w.notes == "" && settingButton(c.Key("github"), ink, "在 GitHub 查看", nil, false, false).Clicked() {
-				mygo.Shell.OpenExternal("https://github.com/" + releaseRepo + "/releases/tag/" + releaseTag(w.version))
-			}
-			if primaryButton(c.Key("ok"), "知道了", nil, p, false).Clicked() {
-				w.open = false
-			}
 		})
 	})
 }
 
 // boardNotes is the board's left: the notes, in a box that scrolls, most
 // tall at most, or as tall as the board lets it when most is 0.
-func (a *app) boardNotes(c *ui.Context, ink paneInk, most float32) {
+func (a *app) boardNotes(ink paneInk, most float32) {
 	w := &a.whatsNew
-	switch {
-	case w.loading:
-		ui.Text(c, "正在获取更新内容…").FontSize(13).TextColor(ink.muted)
-	case len(updateNotesLines(w.notes)) == 0:
-		ui.Text(c, "没能获取更新内容，可以到 GitHub 查看。").FontSize(13).TextColor(ink.muted)
-	case most > 0:
-		a.notesBoxSized(c, w.version, w.notes, ink, most, 13)
-	default:
-		lines := updateNotesLines(w.notes)
-		if sameVersion(lines[0], w.version) {
-			lines = lines[1:]
-		}
-		ui.Scroll(c.Key("board-notes")).Grow(1).Shrink(1).MinHeight(0).Padding(14, 18).Radius(20).Background(ink.hover).Border(0.5, ink.line).Children(func() {
-			ui.Column(c).Gap(7).Children(func() {
-				for _, line := range lines {
-					ui.Text(c, line).FontSize(13.5).TextColor(ink.text).LineHeight(1.6)
-				}
-			})
-		})
+	type at struct {
+		loading bool
+		notes   string
 	}
+	by(func() at { return at{w.loading, w.notes} }, func(at) {
+		switch {
+		case w.loading:
+			ui.Text("正在获取更新内容…").Style(style.FontSize(13), style.TextColor(ink.muted))
+		case len(updateNotesLines(w.notes)) == 0:
+			ui.Text("没能获取更新内容，可以到 GitHub 查看。").Style(style.FontSize(13), style.TextColor(ink.muted))
+		case most > 0:
+			a.notesBoxSized(w.version, w.notes, ink, most, 13)
+		default:
+			lines := updateNotesLines(w.notes)
+			if sameVersion(lines[0], w.version) {
+				lines = lines[1:]
+			}
+			ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(14, 18), style.Radius(20), style.Background(ink.hover), style.BorderWidth(0.5), style.BorderColor(ink.line)).Children(func() {
+				ui.Column().Style(style.Gap(7)).Children(func() {
+					for _, line := range lines {
+						ui.Text(line).Style(style.FontSize(13.5), style.TextColor(ink.text), style.LineHeight(1.6))
+					}
+				})
+			})
+		}
+	})
 }
 
 // boardCard is a card of the board's right, in the accent when it asks
 // for something to be done.
-func (a *app) boardCard(c *ui.Context, key string, ink paneInk, asks bool, body func()) {
+func (a *app) boardCard(ink paneInk, asks bool, body func()) {
 	fill, edge := ink.hover, ink.line
 	if asks {
-		fill, edge = a.pal.accent.Alpha(0.1), a.pal.accent.Alpha(0.3)
+		fill, edge = pal.accent.Alpha(0.1), pal.accent.Alpha(0.3)
 	}
-	ui.Column(c.Key(key)).Gap(10).Padding(16, 18).Radius(20).Background(fill).Border(0.5, edge).Children(body)
+	ui.Column().Style(style.Gap(10), style.Shrink(0), style.Padding(16, 18), style.Radius(20), style.Background(fill), style.BorderWidth(0.5), style.BorderColor(edge)).Children(body)
 }
 
 // boardCards are the board's cards, what asks for something first.
-func (a *app) boardCards(c *ui.Context, ink paneInk) {
+func (a *app) boardCards(ink paneInk) {
 	w := &a.whatsNew
-	p := a.pal
-	if w.plugin {
-		a.boardCard(c, "plugin", ink, true, func() {
-			ui.Box(c).Height(20).PaddingX(8).Radius(999).Center().AlignSelf(ui.Start).Background(p.accent).Children(func() {
-				ui.Text(c, "需要你处理").FontSize(11).FontWeight(700).TextColor(p.onAccent)
+	when(func() bool { return w.plugin }, func() {
+		a.boardCard(ink, true, func() {
+			ui.Box().Style(style.Height(20), style.PaddingX(8), style.Radius(999), centered, style.AlignSelf(style.Start), style.Background(pal.accent)).Children(func() {
+				ui.Text("需要你处理").Style(style.FontSize(11), style.FontWeight(700), style.TextColor(pal.onAccent))
 			})
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(40, 40).Radius(14).Center().Shrink(0).Background(p.accent.Alpha(0.16)).Children(func() {
-					ui.Icon(c, iconPuzzle).Size(20, 20).TextColor(p.accent)
+			ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(square(40), style.Radius(14), centered, style.Shrink(0), style.Background(pal.accent.Alpha(0.16))).Children(func() {
+					ui.Icon(iconPuzzle).Style(square(20), style.TextColor(pal.accent))
 				})
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, "网易云音乐改为插件").FontSize(15).FontWeight(700)
-					ui.Text(c, "官方 · GitHub "+netEaseRepo).FontSize(12).TextColor(ink.muted).SingleLine()
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text("网易云音乐改为插件").Style(style.FontSize(15), style.FontWeight(700))
+					ui.Text("官方 · GitHub "+netEaseRepo).Style(style.FontSize(12), style.TextColor(ink.muted), style.SingleLine(true))
 				})
 			})
-			ui.Text(c, "装上后登录、歌单、下载和听歌记录都和以前一样，不用重新登录。").FontSize(13).LineHeight(1.6).TextColor(ink.text)
-			switch {
-			case a.installingNetEase():
-				ui.Text(c, "正在下载并验证签名…").FontSize(13).TextColor(p.accent)
-			case !a.noSource() && a.plugins.installed != nil:
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconCheck).Size(15, 15).TextColor(p.accent)
-					ui.Text(c, "已安装好").FontSize(13).FontWeight(600)
-				})
-			default:
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					if primaryButton(c.Key("install"), "一键安装", nil, p, a.plugins.busy).Clicked() {
-						a.installNetEase()
-					}
-					if settingButton(c.Key("later"), ink, "以后再说", nil, false, false).Clicked() {
-						w.plugin = false
-					}
-				})
-			}
+			ui.Text("装上后登录、歌单、下载和听歌记录都和以前一样，不用重新登录。").Style(style.FontSize(13), style.LineHeight(1.6), style.TextColor(ink.text))
+			type at struct{ installing, installed bool }
+			by(func() at { return at{a.installingNetEase(), !a.noSource() && a.plugins.installed != nil} }, func(is at) {
+				switch {
+				case is.installing:
+					ui.Text("正在下载并验证签名…").Style(style.FontSize(13), style.TextColor(pal.accent))
+				case is.installed:
+					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						ui.Icon(iconCheck).Style(square(15), style.TextColor(pal.accent))
+						ui.Text("已安装好").Style(style.FontSize(13), style.FontWeight(600))
+					})
+				default:
+					ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+						primaryButton("一键安装", nil).Disabled(now(func() bool { return a.plugins.busy })).OnClick(a.installNetEase)
+						settingButton(ink, "以后再说", nil, false, false).OnClick(func() { w.plugin = false })
+					})
+				}
+			})
 		})
-	}
+	})
 	if w.call {
-		a.boardCard(c, "call", ink, false, func() {
-			ui.Text(c, "一起来做多音源").FontSize(15).FontWeight(700)
-			ui.Text(c, callForSources).FontSize(13).LineHeight(1.6).TextColor(ink.text)
-			ui.Row(c).Gap(10).Wrap().Children(func() {
-				if settingButton(c.Key("plugin-docs"), ink, "插件开发文档", nil, false, false).Clicked() {
+		a.boardCard(ink, false, func() {
+			ui.Text("一起来做多音源").Style(style.FontSize(15), style.FontWeight(700))
+			ui.Text(callForSources).Style(style.FontSize(13), style.LineHeight(1.6), style.TextColor(ink.text))
+			ui.Row().Style(style.Gap(10), style.Wrap(true)).Children(func() {
+				settingButton(ink, "插件开发文档", nil, false, false).OnClick(func() {
 					mygo.Shell.OpenExternal(pluginDocsURL)
-				}
-				if settingButton(c.Key("plugin-source"), ink, "网易云插件源码", nil, false, false).Clicked() {
+				})
+				settingButton(ink, "网易云插件源码", nil, false, false).OnClick(func() {
 					mygo.Shell.OpenExternal("https://github.com/" + netEaseRepo)
-				}
+				})
 			})
 		})
 	}
 	if w.group {
-		a.boardCard(c, "group", ink, false, func() {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, "Cloudy 交流群").FontSize(15).FontWeight(700)
-					ui.Text(c, qqGroup).FontSize(22).FontWeight(700).FontFeatures("tnum").TextColor(p.accent).Selectable().SelectionColor(p.accent.Alpha(0.32))
-					ui.Text(c, "聊使用、问题和新功能，以后在「设置 › 关于」里也能找到").FontSize(12).LineHeight(1.5).TextColor(ink.muted)
+		a.boardCard(ink, false, func() {
+			ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text("Cloudy 交流群").Style(style.FontSize(15), style.FontWeight(700))
+					ui.Text(qqGroup).Selectable().Style(style.FontSize(22), style.FontWeight(700), style.FontFeatures("tnum"), style.TextColor(pal.accent), style.SelectionColor(pal.accent.Alpha(0.32)))
+					ui.Text("聊使用、问题和新功能，以后在「设置 › 关于」里也能找到").Style(style.FontSize(12), style.LineHeight(1.5), style.TextColor(ink.muted))
 				})
-				label := "复制群号"
-				if !w.copied.IsZero() && c.Now().Sub(w.copied) < copiedFor {
-					label = "已复制"
-				}
-				if settingButton(c.Key("copy"), ink, label, iconCopy, false, false).Clicked() && copyText(qqGroup) == nil {
-					w.copied = c.Now()
-					time.AfterFunc(copiedFor, func() { a.post(func() {}) })
-				}
+				by(func() bool { return !w.copied.IsZero() && time.Since(w.copied) < copiedFor }, func(copied bool) {
+					label := "复制群号"
+					if copied {
+						label = "已复制"
+					}
+					settingButton(ink, label, iconCopy, false, false).OnClick(func() {
+						if copyText(qqGroup) == nil {
+							w.copied = time.Now()
+							time.AfterFunc(copiedFor, func() { a.post(func() {}) })
+						}
+					})
+				})
 			})
 		})
 	}
-	tip := func(key, text, button string, then func()) {
-		a.boardCard(c, key, ink, false, func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-				ui.Icon(c, iconSparkles).Size(16, 16).Shrink(0).TextColor(p.accent)
-				ui.Text(c, text).FontSize(13).LineHeight(1.6).TextColor(ink.text).Shrink(1).MinWidth(0)
+	tip := func(text, button string, then func()) {
+		a.boardCard(ink, false, func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
+				ui.Icon(iconSparkles).Style(square(16), style.Shrink(0), style.TextColor(pal.accent))
+				ui.Text(text).Style(style.FontSize(13), style.LineHeight(1.6), style.TextColor(ink.text), style.Shrink(1), style.MinWidth(0))
 			})
-			if then != nil && settingButton(c.Key(key+"-go"), ink, button, nil, false, false).AlignSelf(ui.Start).Clicked() {
-				w.open = false
-				then()
+			if then != nil {
+				settingButton(ink, button, nil, false, false).Style(style.AlignSelf(style.Start)).OnClick(func() {
+					w.open = false
+					then()
+				})
 			}
 		})
 	}
 	if w.cover {
-		tip("cover", "侧栏和主界面的封面色背景已默认开启，开启时不再使用所选的主题色。不需要的话，可以在「设置 → 外观 → 材质」里关闭。",
+		tip("侧栏和主界面的封面色背景已默认开启，开启时不再使用所选的主题色。不需要的话，可以在「设置 → 外观 → 材质」里关闭。",
 			"去设置", func() { a.openSettingsAt(settingsAppearance) })
 	}
 	if w.try {
-		tip("glass", "液态玻璃更新了：会随背景调整浓淡、边缘折射。菜单、对话框和设置默认还是毛玻璃，想试试可以在「设置 → 外观 → 自定义材质」里改成液态玻璃。",
+		tip("液态玻璃更新了：会随背景调整浓淡、边缘折射。菜单、对话框和设置默认还是毛玻璃，想试试可以在「设置 → 外观 → 自定义材质」里改成液态玻璃。",
 			"去设置", func() { a.openSettingsAt(settingsAppearance) })
-		var analysis func()
-		if a.pl.Current() != nil {
-			analysis = func() { a.nowPlaying, a.npPane = true, paneAnalysis }
-		}
-		tip("analysis", "播放页新增「分析」：打开播放页，点上方的「分析」，可以看立体声频谱、频谱瀑布、响度、速度（BPM）等。", "打开分析页", analysis)
+		by(func() bool { return a.pl.Current() != nil }, func(playing bool) {
+			var analysis func()
+			if playing {
+				analysis = func() { a.nowPlaying, a.npPane = true, paneAnalysis }
+			}
+			tip("播放页新增「分析」：打开播放页，点上方的「分析」，可以看立体声频谱、频谱瀑布、响度、速度（BPM）等。", "打开分析页", analysis)
+		})
 	}
 }
 

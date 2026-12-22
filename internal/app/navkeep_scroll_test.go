@@ -3,7 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -22,8 +23,9 @@ func TestBackKeepsPlaylistScroll(t *testing.T) {
 	for range 5 {
 		tt.Frame()
 	}
-	a.trackList.ScrollTo(80, ui.Start)
+	a.trackList.ScrollTo(80, s.Start)
 	for range 5 {
+		a.redraw()
 		tt.Frame()
 	}
 	first, _ := a.trackList.Visible()
@@ -32,10 +34,12 @@ func TestBackKeepsPlaylistScroll(t *testing.T) {
 	}
 	a.open(route{page: pageAlbum, ref: neteaseRef(99)})
 	for range 3 {
+		a.redraw()
 		tt.Frame()
 	}
 	a.back()
 	for range 6 {
+		a.redraw()
 		tt.Frame()
 	}
 	back, _ := a.trackList.Visible()

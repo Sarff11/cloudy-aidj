@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/picture"
@@ -20,6 +21,7 @@ func stillWall(t *testing.T) (*app, *ui.Tester) {
 	a, tt := wallApp(t, 300, 0)
 	a.settings.Motion = "off"
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.redraw()
 	tt.Frame()
 	return a, tt
 }
@@ -128,7 +130,8 @@ func TestWallFindKeys(t *testing.T) {
 		t.Fatal("Ctrl+F did not open the search")
 	}
 	tt.Type("歌")
-	tt.TypeKey(0, ui.KeySpace, " ")
+	tt.Key(0, ui.KeySpace)
+	tt.Type(" ")
 	tt.Frame()
 	if a.wallState.find.query != "歌 " || !a.pl.Playing() {
 		t.Errorf("typed %q, playing %v", a.wallState.find.query, a.pl.Playing())
@@ -141,11 +144,13 @@ func TestWallFindKeys(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
 	a.npPane = paneLyrics
+	a.redraw()
 	tt.Frame()
 	if a.wallState.find.open {
 		t.Error("the search outlived the wall")
 	}
 	a.npPane = paneWall
+	a.redraw()
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -162,8 +167,8 @@ func TestWallFindFrames(t *testing.T) {
 	}
 	for _, width := range []int{1100, 1600} {
 		a, tt := wallApp(t, 300, 40)
-		tt.SetSize(width, 800)
-		colors := []ui.Color{ui.RGB(220, 120, 160), ui.RGB(90, 140, 220), ui.RGB(240, 200, 110), ui.RGB(120, 200, 170), ui.RGB(170, 120, 230)}
+		tt.Resize(float32(width), 800)
+		colors := []style.Color{style.RGB(220, 120, 160), style.RGB(90, 140, 220), style.RGB(240, 200, 110), style.RGB(120, 200, 170), style.RGB(170, 120, 230)}
 		q := a.pl.Queue()
 		for i := range q {
 			url := fmt.Sprintf("art%d", i)
@@ -171,7 +176,7 @@ func TestWallFindFrames(t *testing.T) {
 			q[i].Artists = []music.Artist{{Name: "某位歌手"}}
 			a.art.art[picture.Sized(url, 240)] = &artwork{bmp: solidBitmap(colors[i%len(colors)]), tint: colors[i%len(colors)]}
 		}
-		tt.Move(600, 600)
+		tt.MoveTo(ui.Point{X: 600, Y: 600})
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()

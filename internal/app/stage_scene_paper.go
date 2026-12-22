@@ -6,7 +6,8 @@ import (
 	"image/draw"
 	"math"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func init() {
@@ -20,7 +21,7 @@ type (
 	sceneNewsprintKey struct{}
 )
 
-func (g *sceneG) doodle(kind int, x, y, size, q float64, c ui.Color) {
+func (g *sceneG) doodle(kind int, x, y, size, q float64, c style.Color) {
 	var p ui.Path
 	switch kind {
 	case 0:
@@ -47,8 +48,8 @@ func (g *sceneG) doodle(kind int, x, y, size, q float64, c ui.Color) {
 // drawNote is 横线纸: ruled paper with pen marks and a strip of tape.
 func (g *sceneG) drawNote(si int) {
 	W, H, t := g.W, g.H, g.t
-	txt, inv, tape := ui.Hex("#1f2a5a"), ui.Hex("#fffaf0"), g.pal.b.Mix(white, 0.12)
-	g.fillBg(ui.Hex("#f6f3ea"))
+	txt, inv, tape := style.Hex("#1f2a5a"), style.Hex("#fffaf0"), g.pal.b.Mix(white, 0.12)
+	g.fillBg(style.Hex("#f6f3ea"))
 	pt := g.paperTime(si)
 	offset := g.ruledPaper(pt)
 	g.paperLight(pt)
@@ -65,7 +66,7 @@ func (g *sceneG) drawNote(si int) {
 					if i%2 == 0 {
 						y = H - y
 					}
-					g.doodle((s.idx+i)%3, W*(0.2+(float64(i)+r(1))*0.24), y, min(W, H)*(0.035+r(3)*0.03), q, ui.Hex("#2f4ea8").Alpha(0.8))
+					g.doodle((s.idx+i)%3, W*(0.2+(float64(i)+r(1))*0.24), y, min(W, H)*(0.035+r(3)*0.03), q, style.Hex("#2f4ea8").Alpha(0.8))
 				}
 			}
 			m := min(W, H)
@@ -118,7 +119,7 @@ func (g *sceneG) drawNote(si int) {
 			path.LineTo(f32(w/2-float64(i%2)*edge), f32(h/2-h*float64(i)/6))
 		}
 		g.in(f, func() {
-			g.p.Transform(ui.Scaling(f32(e), 1), 0, 0, func() { g.p.FillPath(path.Close(), g.col(tape)) })
+			g.p.Transform(ui.Scaling(f32(e), 1), func() { g.p.FillPath(path.Close(), g.col(tape)) })
 		})
 		w, edge = w*e, edge*e
 		g.in(f, func() { g.staple(-w/2+edge*3, -h*0.1, min(h*0.45, 26), 1.4) })
@@ -131,7 +132,7 @@ func (g *sceneG) drawNote(si int) {
 			g.misreg = penRed.Alpha(0.2)
 		}
 		g.drawLine(s, L, setNote, c, accent, accent, par)
-		g.misreg = ui.Color{}
+		g.misreg = style.Color{}
 		// Over the words, in a panel too: the words there are drawn
 		// again over the first marks.
 		g.penMarks(s, L)
@@ -139,10 +140,10 @@ func (g *sceneG) drawNote(si int) {
 	g.margin(W*0.9, H*0.08, si)
 	// Scale the same folded corner about its tip, keeping its path cached.
 	g.in(simT(W, H).of(sim{s: 1 + 0.16*math.Sin(pt*1.3)}).of(simT(-W, -H)), func() {
-		g.curl(min(W, H)*0.09, ui.Hex("#f6f3ea"))
+		g.curl(min(W, H)*0.09, style.Hex("#f6f3ea"))
 	})
 	g.paperWear(0.35, 0.12, offset)
-	g.vignette(0.24, ui.Hex("#3a2a14"))
+	g.vignette(0.24, style.Hex("#3a2a14"))
 }
 
 type sceneStrand struct {
@@ -171,7 +172,7 @@ func (g *sceneG) makeStrands(seed float64) *[10]sceneStrand {
 	return a
 }
 
-func (g *sceneG) strandField(s *sceneShot, ink ui.Color, inverse bool) {
+func (g *sceneG) strandField(s *sceneShot, ink style.Color, inverse bool) {
 	a := g.strands(s.seed)
 	speed := clamp(pace(s)*0.55, 0.65, 2.2)
 	k := min(0.6, pace(s)*0.4) / float64(len(a))
@@ -214,8 +215,8 @@ func (g *sceneG) strandField(s *sceneShot, ink ui.Color, inverse bool) {
 // drawStrands is 线场: wires sweep over paper under a broad ink block.
 func (g *sceneG) drawStrands(si int) {
 	W, H, t := g.W, g.H, g.t
-	txt, inv, ink := ui.Hex("#221e1a"), ui.Hex("#efe8d6"), ui.Hex("#2a2520")
-	g.fillBg(ui.Hex("#ebe4d3"))
+	txt, inv, ink := style.Hex("#221e1a"), style.Hex("#efe8d6"), style.Hex("#2a2520")
+	g.fillBg(style.Hex("#ebe4d3"))
 	pt := g.paperTime(si)
 	g.paperLight(pt)
 	g.grain(0.07)
@@ -275,11 +276,11 @@ func (g *sceneG) drawStrands(si int) {
 			g.misreg = penRed.Alpha(0.2)
 		}
 		g.drawLine(s, L, setStrands, c, hero, g.pal.b, par)
-		g.misreg = ui.Color{}
+		g.misreg = style.Color{}
 		g.pinned(s, L)
 	}, txt)
 	g.paperWear(0.32, 0.18, -pt*H*0.05)
-	g.vignette(0.4, ui.Hex("#3a2a14"))
+	g.vignette(0.4, style.Hex("#3a2a14"))
 }
 
 // newsprint makes the columns and their rules once for the stage's size.
@@ -370,7 +371,7 @@ func (g *sceneG) torn(w, h, seed float64) *ui.Path {
 
 func (g *sceneG) scraps(s *sceneShot, flow sim) {
 	W, H := g.W, g.H
-	cols := [5]ui.Color{white, ui.Hex("#cdb48a"), g.pal.a, white, ui.Hex("#efe8d8")}
+	cols := [5]style.Color{white, style.Hex("#cdb48a"), g.pal.a, white, style.Hex("#efe8d8")}
 	ride := math.Tanh((g.t-s.t0)*0.5) * g.drift() * g.amp()
 	for i, c := range cols {
 		q := g.paperCue(s, float64(i)*0.145, 0.39)
@@ -397,7 +398,7 @@ func (g *sceneG) scraps(s *sceneShot, flow sim) {
 				switch i {
 				case 1:
 					// A ticket stub with a perforated counterfoil.
-					c := ui.Hex("#734832").Alpha(0.56)
+					c := style.Hex("#734832").Alpha(0.56)
 					for j := range 7 {
 						g.rect(w*0.22, h*(-0.39+float64(j)*0.12), 1.5, h*0.06, c)
 					}
@@ -406,11 +407,11 @@ func (g *sceneG) scraps(s *sceneShot, flow sim) {
 					g.rect(-w*0.38, -h*0.045, w*0.51, h*0.09, c)
 				case 3:
 					// The printer's colour strip left on a proof.
-					for j, ink := range []ui.Color{g.pal.a, penRed, ui.Hex("#e8b923"), black} {
+					for j, ink := range []style.Color{g.pal.a, penRed, style.Hex("#e8b923"), black} {
 						g.rect(w*(-0.36+float64(j)*0.18), -h*0.18, w*0.16, h*0.36, ink.Alpha(0.68))
 					}
 				default:
-					ink := ui.Hex("#00000030")
+					ink := style.Hex("#00000030")
 					g.rect(-w*0.38, -h*0.3, w*0.76, h*0.1, ink)
 					for j := 1; j < 4; j++ {
 						g.rect(-w*0.38, -h*0.3+float64(j)*h*0.17, w*0.6, h*0.05, ink)
@@ -424,7 +425,7 @@ func (g *sceneG) scraps(s *sceneShot, flow sim) {
 // drawClip is 剪报拼贴: torn scraps fall over newsprint and cut across the words.
 func (g *sceneG) drawClip(si int) {
 	W, H, t := g.W, g.H, g.t
-	ink := ui.Hex("#141414")
+	ink := style.Hex("#141414")
 	pt := g.paperTime(si)
 	scroll := -math.Mod(pt*0.085, 1) * H
 	if scroll > 0 {
@@ -448,7 +449,7 @@ func (g *sceneG) drawClip(si int) {
 					if s.idx%3 == 1 {
 						g.halftone(x+s.lean*m*0.25*(1-q)*g.amp(), y, m*0.42, m*0.32, (rnd(s.seed, 82)-0.5)*0.2, q)
 					} else {
-						g.stamp(x, y, m*0.2, (rnd(s.seed, 83)-0.5)*0.3, q, ui.Hex("#e7e3da"))
+						g.stamp(x, y, m*0.2, (rnd(s.seed, 83)-0.5)*0.3, q, style.Hex("#e7e3da"))
 					}
 				})
 			})
@@ -485,15 +486,15 @@ func (g *sceneG) drawClip(si int) {
 		if inverse {
 			c, accent = white, g.pal.a
 		} else {
-			g.misreg = ui.Hex("#1aa3c8").Alpha(0.22)
+			g.misreg = style.Hex("#1aa3c8").Alpha(0.22)
 		}
 		g.letters = g.ransom
 		g.drawLine(s, L, setClip, c, accent, accent, par)
-		g.letters, g.misreg = nil, ui.Color{}
+		g.letters, g.misreg = nil, style.Color{}
 		if s.idx%3 == 0 {
 			g.rubberStamp(s, L)
 		}
 	}, ink)
 	g.paperWear(0.3, 0.3, -pt*0.085*H)
-	g.vignette(0.32, ui.Hex("#2a1e10"))
+	g.vignette(0.32, style.Hex("#2a1e10"))
 }

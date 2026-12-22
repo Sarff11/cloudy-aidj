@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -80,6 +80,7 @@ func TestPrivateEmojiPickerInsertsText(t *testing.T) {
 	}
 	tooFull := strings.Repeat("a", 999)
 	chat.draft = tooFull
+	a.redraw()
 	tt.Frame()
 	chooseEmoji("❤️")
 	if chat.draft != tooFull || !a.dm.stickers.open {
@@ -169,7 +170,9 @@ func TestPrivateSmallEmojiTabLoadsCoverOnOpen(t *testing.T) {
 	}
 	var previousTab ui.Rect
 	for i, label := range []string{"Emoji 分类", "自定义表情", "多多西西", "多多西西大表情", "一起听"} {
-		tab, ok := tt.Find(label)
+		// By its role: the title shows a group's name too.
+		info, ok := tt.AccessByRole(ui.RoleButton, label)
+		tab := info.Bounds
 		if !ok || i > 0 && tab.X < previousTab.X+previousTab.W {
 			t.Fatalf("tab %q did not follow the previous tab", label)
 		}
@@ -183,6 +186,7 @@ func TestPrivateSmallEmojiTabLoadsCoverOnOpen(t *testing.T) {
 	}
 	checkCover := func() {
 		t.Helper()
+		a.redraw()
 		tt.Frame()
 		r, ok := tt.Find("多多西西")
 		if !ok || tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2)) != fill {
@@ -211,7 +215,10 @@ func TestPrivateSmallEmojiDrawsInlineInReceivedText(t *testing.T) {
 		a.art.add(a.dm.emoji.urls[marker], &artwork{bmp: ui.NewBitmap(img), used: time.Now()})
 	}
 	msg := music.PrivateMessage{From: music.User{System: true}, To: music.User{System: true}, Key: privateBodyKey(`{"msg":"前😀[多多大笑][普通文字][西西疑问]后"}`), Text: "前😀[多多大笑][普通文字][西西疑问]后", EchoText: "前😀[多多大笑][普通文字][西西疑问]后"}
-	tt := ui.NewTester(func(c *ui.Context) { a.privateMessageBubble(c, msg, false) }, 420, 90)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.privateMessageBubble(msg, false)
+	}, 420, 90)
 	frame := tt.Image()
 	first := func(fill color.RGBA) image.Point {
 		for y := range frame.Bounds().Dy() {

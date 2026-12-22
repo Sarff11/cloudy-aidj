@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -32,11 +32,12 @@ func TestAlbumOpensAndComesBack(t *testing.T) {
 	}
 	settle()
 	a.plView.sort = sortAlbum
+	a.redraw()
 	settle()
 	if !a.albumGridShown() {
 		t.Fatal("the albums do not show as a grid")
 	}
-	tt.Wheel(700, 400, 0, 1600)
+	tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 1600)
 	settle()
 	before, _ := a.trackList.Visible()
 	if before < 2 {
@@ -53,7 +54,7 @@ func TestAlbumOpensAndComesBack(t *testing.T) {
 	if name == "" {
 		t.Fatal("no album card in view")
 	}
-	tt.ClickAt(card.X+card.W/2, card.Y+card.W/3)
+	tt.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.W/3})
 	settle()
 	if _, ok := tt.Find("返回全部专辑"); !ok {
 		t.Fatal("the album opened without its head")
@@ -65,6 +66,7 @@ func TestAlbumOpensAndComesBack(t *testing.T) {
 		t.Fatalf("the album opened at row %d, not its top", first)
 	}
 	a.back()
+	a.redraw()
 	settle()
 	if _, open := a.albumOpen(); open {
 		t.Fatal("back left the album open")

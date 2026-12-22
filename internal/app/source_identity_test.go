@@ -12,7 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/download"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -148,19 +148,6 @@ func TestSourceMissingExtensions(t *testing.T) {
 	a.moveSongs(neteaseRef(10), strIDs(1), "")
 	if a.orderEdits[a.route.ref] != nil || pl.Tracks[0].ID != "1" {
 		t.Fatal("unsupported move changed playlist")
-	}
-}
-
-// Removing a queue row must not select a same-ID song or another episode sharing the audio.
-func TestSourceQueueRemoval(t *testing.T) {
-	a := newTestApp()
-	other := testmusic.TrackFrom("other", "42")
-	songs := []music.Track{testmusic.Track("1"), testmusic.Track("42"), other, testmusic.Episode("2", "3", "42"), testmusic.Episode("2", "4", "42")}
-	a.pl.Cue(songs)
-	a.queueTakeOut = []music.Track{other, songs[4]}
-	a.settleQueueTakeOut()
-	if q := a.pl.Queue(); len(q) != 3 || q[1].Key() != songs[1].Key() || q[2].EpisodeID != "3" {
-		t.Fatalf("remaining queue %+v", q)
 	}
 }
 

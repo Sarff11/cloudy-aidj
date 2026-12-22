@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/automation"
+	"github.com/egoist/mygo/drive"
 
 	"github.com/nya-owo/cloudy/internal/audio"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -99,7 +99,7 @@ var automationCursor struct {
 }
 
 // movedPointer records where input to w left the pointer.
-func movedPointer(w *mygo.Window, p *automation.Point) {
+func movedPointer(w *mygo.Window, p *drive.Point) {
 	if p == nil {
 		return
 	}
@@ -115,10 +115,10 @@ type automationRequest struct {
 	Action string `json:"action"`
 	// Protocol is the version hello greets with; the requests after it
 	// leave it out.
-	Protocol int              `json:"protocol,omitempty"`
-	Window   string           `json:"window,omitempty"`
-	UI       automation.Input `json:"ui,omitzero"`
-	Page     string           `json:"page,omitempty"`
+	Protocol int         `json:"protocol,omitempty"`
+	Window   string      `json:"window,omitempty"`
+	UI       drive.Input `json:"ui,omitzero"`
+	Page     string      `json:"page,omitempty"`
 	// Source and ID name a thing at a source, as two strings: the ID is
 	// the source's own, as it is (leading zeros, separators, digits past
 	// what a JSON number keeps). A number in their place is refused.
@@ -141,12 +141,12 @@ type automationRequest struct {
 }
 
 type automationResponse struct {
-	Protocol int                `json:"protocol,omitempty"`
-	Error    string             `json:"error,omitempty"`
-	App      *automationApp     `json:"app,omitempty"`
-	State    *automationState   `json:"state,omitempty"`
-	UI       *automation.Result `json:"ui,omitempty"`
-	PNG      []byte             `json:"png,omitempty"`
+	Protocol int              `json:"protocol,omitempty"`
+	Error    string           `json:"error,omitempty"`
+	App      *automationApp   `json:"app,omitempty"`
+	State    *automationState `json:"state,omitempty"`
+	UI       *drive.Result    `json:"ui,omitempty"`
+	PNG      []byte           `json:"png,omitempty"`
 }
 
 // automationApp tells the MCP server which Cloudy it reached.
@@ -360,9 +360,9 @@ func (a *app) automate(req automationRequest) (resp automationResponse, err erro
 		}
 	})
 	if uiWin != nil && err == nil {
-		var result automation.Result
+		var result drive.Result
 		automationDriving.Add(1)
-		result, err = automation.Do(uiWin, req.UI)
+		result, err = drive.Do(uiWin, req.UI)
 		automationEnd()
 		resp.UI = &result
 		if err == nil {
@@ -376,7 +376,7 @@ func (a *app) automate(req automationRequest) (resp automationResponse, err erro
 		}
 	}
 	if capture != nil && err == nil {
-		resp.PNG, err = automation.Capture(capture)
+		resp.PNG, err = drive.Capture(capture)
 	}
 	return
 }
@@ -861,7 +861,7 @@ func (a *app) automationState() automationState {
 	}
 	for _, name := range []string{"main", "mini", "lyrics", "mini-panel", "lyrics-panel"} {
 		if w, err := a.automationWindow(name); err == nil {
-			x, y := automation.Size(w)
+			x, y := drive.Size(w)
 			out.Windows = append(out.Windows, automationWindow{Name: name, Title: w.Title(), Width: x, Height: y, Visible: w.IsVisible(), Minimized: w.IsMinimized()})
 		}
 	}

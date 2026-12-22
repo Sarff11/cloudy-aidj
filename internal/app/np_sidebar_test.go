@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -24,13 +24,15 @@ func TestNowPlayingRestoresTransparentSidebar(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
 	tt.Advance(time.Second)
-	a.navScroll.Y = 500
+	a.navScroll.ScrollTo(0, 500)
 	tt.Frame()
-	y := a.navScroll.Y
+	tt.Frame()
+	y := a.navScroll.Y()
 	if y <= 0 {
 		t.Fatal("sidebar did not scroll")
 	}
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
@@ -40,10 +42,11 @@ func TestNowPlayingRestoresTransparentSidebar(t *testing.T) {
 	if a.nowPlaying || !tt.Focused("搜索") {
 		t.Fatal("Cmd+F failed to close playback and focus sidebar search")
 	}
-	if a.query != "saved query" || !a.savedCollapsed || a.navScroll.Y != y {
-		t.Fatalf("lost sidebar state: query=%q collapsed=%v scroll=%v (was %v)", a.query, a.savedCollapsed, a.navScroll.Y, y)
+	if a.query != "saved query" || !a.savedCollapsed || a.navScroll.Y() != y {
+		t.Fatalf("lost sidebar state: query=%q collapsed=%v scroll=%v (was %v)", a.query, a.savedCollapsed, a.navScroll.Y(), y)
 	}
-	a.navScroll.Y = 0
+	a.navScroll.ScrollTo(0, 0)
+	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("最近播放"); err != nil {
 		t.Fatal(err)

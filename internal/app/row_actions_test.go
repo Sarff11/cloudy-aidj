@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -32,6 +32,7 @@ func TestRowCommentsWithoutPlaying(t *testing.T) {
 	a.pl.Cue([]music.Track{namedSong(9999, "一张相片")})
 	tt := ui.NewTester(a.view, 1200, 800)
 	a.open(route{page: pagePlaylist, ref: neteaseRef(42)})
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -39,7 +40,7 @@ func TestRowCommentsWithoutPlaying(t *testing.T) {
 	if !ok {
 		t.Fatal("no row of 宝船")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("查看评论"); err != nil {
@@ -162,14 +163,17 @@ func TestRowActsFrames(t *testing.T) {
 		tt := ui.NewTester(a.view, 1280, 820)
 		tt.SetDark(dark)
 		a.open(route{page: pagePlaylist, ref: neteaseRef(42)})
+		a.redraw()
 		save("rowacts-none-"+theme, tt)
 		r, _ := tt.Find("烟花落")
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		save("rowacts-hover-"+theme, tt)
 		a.toggleSongComments(tracks[1])
+		a.redraw()
 		page, _ := threadComments("", "", 0, 30)
 		cs := &a.more.social.cs
 		cs.loading, cs.loaded, cs.hot, cs.latest, cs.total = false, true, page.Hot, page.Comments, page.Total
+		a.redraw()
 		save("rowacts-comments-"+theme, tt)
 	}
 }
@@ -186,6 +190,7 @@ func TestBarCommentsOverPage(t *testing.T) {
 	a.pl.Cue([]music.Track{namedSong(9999, "一张相片")})
 	tt := ui.NewTester(a.view, 1200, 800)
 	a.open(route{page: pagePlaylist, ref: neteaseRef(42)})
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -197,7 +202,7 @@ func TestBarCommentsOverPage(t *testing.T) {
 		return r
 	}
 	r := bar()
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	if a.nowPlaying {
@@ -207,7 +212,7 @@ func TestBarCommentsOverPage(t *testing.T) {
 		t.Fatalf("the playing song's comments are not out over the page (thread %q)", a.drawerThread())
 	}
 	r = bar()
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if a.pageCommentsOut() {
 		t.Error("the bar's button again left them out")

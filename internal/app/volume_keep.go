@@ -1,6 +1,8 @@
 package app
 
-import "time"
+import (
+	"time"
+)
 
 // volumeKeepAfter is how long the volume must stay put before it is kept.
 const volumeKeepAfter = time.Second

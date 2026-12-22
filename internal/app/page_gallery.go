@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // The pictures kept for the main window's background (#222): a gallery of
@@ -32,10 +33,11 @@ type pageGallery struct {
 	shutAt   time.Time // when a press outside it closed it
 	deleting string
 	deleteAt time.Time
-	leave    *pageLeave // the picture on its way out, or back in
-	undo     *pageUndo  // the picture last deleted, which may be put back
-	cellH    float32    // how far down a row of cards the next one is
-	cols     int        // how many cards a row has
+	leave    *pageLeave      // the picture on its way out, or back in
+	undo     *pageUndo       // the picture last deleted, which may be put back
+	cellH    float32         // how far down a row of cards the next one is
+	cols     int             // how many cards a row has
+	tick     *ui.Signal[int] // counts the frames of a picture on its way
 	// gpuAt is when the gallery last painted on the GPU, which a card
 	// burns on: on the CPU it fades, as in Lite. A paint off screen, on the
 	// CPU, as a capture of the window hidden, leaves it.
@@ -221,16 +223,10 @@ func keepPageImage(from string) (string, error) {
 // gallery, saying the picture chosen; chosen, how much of it shows, and
 // whether it is soft.
 func (a *app) pageImageRows(k *settingsKit) {
-	c, s := k.c, &a.settings
-	g := &a.pageGallery
-	value := "未使用"
-	if s.PageImage != "" {
-		value = s.PageImageLabel
-		if value == "" {
-			value = "已设置"
-		}
-	}
-	o := &rowOpens{key: "page-gallery", name: "自定义背景", open: g.open}
+	set, g := &a.settings, &a.pageGallery
+	on := func() bool { return set.PageImage != "" }
+	o := &rowOpens{key: "page-gallery", name: just("自定义背景"), open: func() bool { return g.open }}
+	c := ui.Current()
 	o.toggle = func() {
 		switch {
 		case g.open:
@@ -240,36 +236,51 @@ func (a *app) pageImageRows(k *settingsKit) {
 			// The press that closed it, outside it, on this row: the
 			// click it ends in does not open it again.
 		default:
-			a.growFromRect("page-gallery", o.at, 14)
+			a.growFrom("page-gallery", o.row, 14)
 			g.open = true
 		}
 	}
 	k.rowOf(settingRow{label: "自定义背景", desc: "用自己的图片作为主界面的背景，铺在侧栏和页面后面；播放页仍用封面", opens: o}, func() {
-		bg := ui.Color{}
-		if o.hovered {
-			bg = k.ink.hover
-		}
-		ui.Row(c.Key("page-gallery-value")).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, value).FontSize(13).TextColor(k.ink.muted).SingleLine().MaxWidth(180)
-			chevron := ui.Box(c.Key("page-gallery-chevron")).Size(30, 30).Radius(999).Center().Shrink(0)
-			chevron.Background(chevron.AnimateColor("bg", bg, motionHover))
-			chevron.Children(func() {
-				ui.Icon(c, iconForward).Size(13, 13).TextColor(k.ink.muted)
+		ui.Row().Key("page-gallery-value").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+			ui.Text(now(func() string {
+				switch {
+				case set.PageImage == "":
+					return "未使用"
+				case set.PageImageLabel == "":
+					return "已设置"
+				}
+				return set.PageImageLabel
+			})).Style(style.FontSize(13), style.TextColor(k.ink.muted), style.SingleLine(true), style.MaxWidth(180))
+			bg := inkTo(func() style.Color {
+				if o.hovered != nil && o.hovered() {
+					return k.ink.hover
+				}
+				return style.Transparent
+			}, motionHover)
+			ui.Box().Key("page-gallery-chevron").Style(square(30), style.Radius(999), centered, style.Shrink(0), style.Background(bg.Get)).Children(func() {
+				ui.Icon(iconForward).Style(square(13), style.TextColor(k.ink.muted))
 			})
 		})
 	})
-	a.pageGalleryPane(c, o.at)
-	on := s.PageImage != ""
+	if k.probe {
+		return
+	}
+	a.pageGalleryPane(ui.Rect{})
 	k.sub("图片显示程度", "越高图片越清楚，越低文字越好认", on, func() {
-		v := float64(s.pageImageShowOf())
-		a.settingSlider(c.Key("page-image-show"), "图片显示程度", &v, on, k.ink)
-		v = max(pageImageShowMin, min(v, pageImageShowMax))
-		if float32(v) != s.pageImageShowOf() {
-			s.PageImageShow = v
-		}
+		v := new(float64)
+		*v = float64(set.pageImageShowOf())
+		// Searched for, it shows with none chosen too, dimmed.
+		a.settingSlider("图片显示程度", v, !k.searching || on(), k.ink)
+		follow(func() float64 { return *v }, func(x, _ float64) {
+			x = max(pageImageShowMin, min(x, pageImageShowMax))
+			if float32(x) != set.pageImageShowOf() {
+				set.PageImageShow = x
+				a.redraw()
+			}
+		})
 	})
 	k.sub("模糊图片", "", on, func() {
-		k.toggle("page-image-blur", "模糊背景图片", &s.PageImageBlur, !on, nil)
+		k.toggle("page-image-blur", "模糊背景图片", &set.PageImageBlur, func() bool { return !on() }, nil)
 	})
 }
 
@@ -283,97 +294,153 @@ const (
 // pageGalleryPane is the gallery, grown out of the row that opens it, from:
 // 不使用, then the pictures kept, each as the window would look over it,
 // the one chosen ringed, then 添加图片.
-func (a *app) pageGalleryPane(c *ui.Context, from ui.Rect) {
+func (a *app) pageGalleryPane(from ui.Rect) {
 	g := &a.pageGallery
+	c, l := ui.Current(), here()
+	g.tick = ui.NewSignal(0)
 	// A picture on its way ends with its motion, or as the gallery shuts,
 	// which takes 撤销删除 with it.
-	a.settlePageLeave(c.Now(), !g.open)
-	if u := g.undo; u != nil && (!g.open || c.Now().Sub(u.at) >= pageUndoFor) {
-		a.settlePageUndo()
-	}
-	k := a.growK(c, "page-gallery", g.open, growOpen)
-	if !g.open && k <= growGone {
-		return
-	}
-	if g.leave != nil {
-		c.AnimationFrame()
-	}
-	ink := a.inkOn(false)
-	ww, wh := c.Size()
-	w := min(float32(pageGalleryW), ww-48)
-	h := a.growEasedH(c, "page-gallery")
-	if h <= 0 {
-		h = 420
-	}
-	full := ui.Rect{X: (ww - w) / 2, Y: max(24, (wh-h)/2), W: w}
-	ui.Overlay(c, func() {
-		spec := growSpec{key: "page-gallery", k: k, open: g.open, from: from, fromRadius: 14, full: full, guess: h, radius: 26, easeH: true}
-		shape, _ := a.growPane(c, spec, func(panel ui.Element) {
-			// Solid, not glass: it opens over the settings, a pane of their
-			// own, and a light glass over another let their rows read
-			// through it.
-			panel.Radius(26).Background(a.pal.bg).Padding(14, 16, 18, 16).Gap(12).TextColor(ink.text).Label("自定义背景")
-			panel.Children(func() {
-				ui.Row(c).Height(32).AlignItems(ui.Center).PaddingX(4).Children(func() {
-					ui.Text(c, "自定义背景").FontSize(17).FontWeight(700).LetterSpacing(-0.2).Grow(1)
-					// The picture last deleted can be put back for a while.
-					undo := ui.Box(c.Key("page-undo-room"))
-					offered := undo.AnimateTo("in", b2f(g.undo != nil), motionFast)
-					if g.undo != nil {
-						c.After(time.Until(g.undo.at.Add(pageUndoFor)))
-					}
-					if offered > 0.01 {
-						undo.Opacity(offered).Margin(0, 4, 0, 0).Children(func() {
-							b := settingAction(c.Key("page-undo"), ink, a.pal.accent, "撤销删除", nil, g.undo == nil, false)
-							if b.Clicked() {
-								a.undoPageDelete(c.Now())
-							}
-						})
-					}
-					if iconButton(c.Key("page-gallery-close"), iconX, 12, ink.muted, "关闭").Size(28, 28).Clicked() {
-						g.open = false
-						a.growShut("page-gallery")
+	loop := ui.OnFrame(func(f ui.Frame) bool {
+		if g.leave == nil {
+			return false
+		}
+		a.settlePageLeave(f.Now, !g.open)
+		g.tick.Set(g.tick.Peek() + 1)
+		if g.leave == nil {
+			a.redraw()
+		}
+		return g.leave != nil
+	})
+	follow(func() bool { return g.leave != nil }, func(on, _ bool) {
+		if on {
+			loop.Start()
+		}
+	})
+	follow(func() bool { return g.open }, func(open, _ bool) {
+		if !open && (g.leave != nil || g.undo != nil) {
+			a.settlePageLeave(c.Now(), true)
+			a.settlePageUndo()
+			a.redraw()
+		}
+	})
+	var expire func()
+	follow(func() *pageUndo { return g.undo }, func(u, _ *pageUndo) {
+		if expire != nil {
+			expire()
+			expire = nil
+		}
+		if u != nil {
+			expire = c.After(u.at.Add(pageUndoFor).Sub(c.Now()), func() {
+				if g.undo == u {
+					a.settlePageUndo()
+					a.redraw()
+				}
+			})
+		}
+	})
+	a.growing("page-gallery", func() bool { return g.open }, growOpen, func(gr *grown) {
+		if from.W > 0 {
+			gr.from, gr.radius, gr.use = from, 14, true
+		}
+		ink := a.inkOn(false)
+		tall := ui.NewSignal(gr.h)
+		ui.Overlay(func() {
+			width := func() float32 { return min(float32(pageGalleryW), c.Size().Get().Width-48) }
+			// Centred, its top easing as its height does.
+			top := eased(func() float32 {
+				h := tall.Get()
+				if h <= 0 {
+					h = 420
+				}
+				return max(24, (c.Size().Get().Height-h)/2)
+			}, growEase)
+			full := func() ui.Rect {
+				l.rev.Get()
+				w := width()
+				return ui.Rect{X: (c.Size().Get().Width - w) / 2, Y: top.Get(), W: w}
+			}
+			shape := a.growPane(gr, growSpec{full: full, guess: 420, radius: 26, easeH: true}, func(panel ui.Element) {
+				panel.Style(style.Padding(14, 16, 18, 16), style.Gap(12), style.TextColor(ink.text)).Label("自定义背景")
+				size := panel.Size()
+				ui.Watch(func() float32 { return size.Get().Height }, func(h, _ float32) {
+					if h > 0 {
+						tall.Set(h)
 					}
 				})
-				items := a.pageImages()
-				cols := max(1, int((w-32-8+14)/(pageCardW+14)))
-				ui.Scroll(c.Key("page-gallery-cards")).MaxHeight(min(wh-160, 3*(pageCardH+46))).Children(func() {
+				ui.Row().Style(style.Height(32), style.Align(style.Center), style.PaddingX(4)).Children(func() {
+					ui.Text("自定义背景").Style(style.FontSize(17), style.FontWeight(700), style.LetterSpacing(-0.2), style.Grow(1))
+					// The picture last deleted can be put back for a while.
+					offered := eased(func() float32 { l.rev.Get(); return b2f(g.undo != nil) }, motionFast)
+					when(func() bool { return offered.Get() > 0.01 }, func() {
+						ui.Box().Style(style.Margin(0, 4, 0, 0), ui.LiveOpacity(offered)).Children(func() {
+							b := settingAction(ink, a.pal.accent, "撤销删除", nil, func() bool { return g.undo == nil }, false).Key("page-undo")
+							b.OnClick(func() { a.undoPageDelete(c.Now()) })
+						})
+					})
+					iconButton(iconX, 12, ink.muted, "关闭").Style(square(28)).OnClick(func() {
+						g.open = false
+						a.growShut("page-gallery")
+					})
+				})
+				cols := now(func() int { return max(1, int((width()-32-8+14)/(pageCardW+14))) })
+				follow(cols, func(n, _ int) { g.cols = n })
+				g.cols = ui.Untrack(cols)
+				ui.ScrollView().Key("page-gallery-cards").Style(style.MaxHeight(now(func() float32 {
+					return min(c.Size().Get().Height-160, 3*(pageCardH+46))
+				}))).Children(func() {
 					// Room about the cards for the ring of the one chosen, and
 					// their shadow, which the scroll would cut.
-					// The cards after one on its way slide up a place into
-					// its, or, after one coming back, down out of it.
-					lead, slide := -1, float32(0)
-					if l := g.leave; l != nil {
-						if i := slices.IndexFunc(items, func(it pageImageItem) bool { return it.Path == l.item.Path }); i >= 0 {
-							lead, slide = i+1, l.look(a.motion, c.Now()).slide
+					grid(cols).Style(style.GapX(14), style.GapY(14), style.Padding(4)).Children(func() {
+						paths := func() string {
+							var b strings.Builder
+							for _, it := range a.pageImages() {
+								b.WriteString(it.Path + "\n")
+							}
+							return b.String()
 						}
-					}
-					place := 0
-					shift := func() (dx, dy float32, j int) {
-						j = place
-						place++
-						if lead >= 0 && j > lead {
-							dx, dy = a.pageSlotShift(j, cols, slide)
-						}
-						return dx, dy, j
-					}
-					g.cols = cols
-					ui.Grid(c.Key("page-gallery-grid")).Columns(cols).GapX(14).GapY(14).Padding(4).Children(func() {
-						if col := a.pageCard(c, pageImageItem{}, ink, shift); col.LayoutBounds().H > 0 {
-							g.cellH = col.LayoutBounds().H + 14
-						}
-						for _, it := range items {
-							a.pageCard(c, it, ink, shift)
-						}
-						a.pageAddCard(c, ink, shift)
+						by(paths, func(string) {
+							items := slices.Clone(a.pageImages())
+							// The cards after one on its way slide up a place
+							// into its, or, after one coming back, down out of it.
+							shift := func(j int) func() (float32, float32, int) {
+								return func() (dx, dy float32, _ int) {
+									if l := g.leave; l != nil {
+										i := slices.IndexFunc(items, func(it pageImageItem) bool { return it.Path == l.item.Path })
+										if i >= 0 && j > i+1 {
+											dx, dy = a.pageSlotShift(j, g.cols, l.look(a.motion, c.Now()).slide)
+										}
+									}
+									return dx, dy, j
+								}
+							}
+							first := a.pageCard(pageImageItem{}, ink, shift(0))
+							card := first.Size()
+							ui.Watch(func() float32 { return card.Get().Height }, func(h, _ float32) {
+								if h > 0 {
+									g.cellH = h + 14
+								}
+							})
+							for i, it := range items {
+								a.pageCard(it, ink, shift(i+1))
+							}
+							a.pageAddCard(ink, shift(len(items)+1))
+						})
 					})
 				})
 			})
+			// Solid, not glass: it opens over the settings, a pane of their
+			// own, and a light glass over another let their rows read
+			// through it.
+			shape.MaterialFunc(func() ui.Material { return nil }).Style(style.Background(now(func() style.Color { return a.pal.bg })))
+			shut := func() {
+				if gr.open() {
+					g.open, g.shutAt = false, c.Now()
+					a.growShut("page-gallery")
+					a.redraw()
+				}
+			}
+			shape.OnPressOutside(shut).OverlayShortcut(0, ui.KeyEscape, shut)
 		})
-		if g.open && (shape.PressedOutside() || shape.OverlayShortcut(0, ui.KeyEscape)) {
-			g.open, g.shutAt = false, c.Now()
-			a.growShut("page-gallery")
-		}
 	})
 }
 
@@ -382,177 +449,228 @@ func (a *app) pageGalleryPane(c *ui.Context, from ui.Rect) {
 // it rises a little and offers to delete it, which a second click does.
 // shift says how far it stands from its place, as the cards about one on
 // its way slide (pageSlotShift); it returns the card's column.
-func (a *app) pageCard(c *ui.Context, it pageImageItem, ink paneInk, shift func() (float32, float32, int)) ui.Element {
-	s, g := &a.settings, &a.pageGallery
-	chosen := s.PageImage == it.Path
+func (a *app) pageCard(it pageImageItem, ink paneInk, shift func() (float32, float32, int)) ui.Element {
+	set, g := &a.settings, &a.pageGallery
+	c := ui.Current()
 	label := it.Label
 	if it.Path == "" {
 		label = "不使用"
 	}
-	var thumb *pageThumb
-	if it.Path != "" {
-		thumb = a.pageThumbOf(it.Path)
+	thumb := now(func() *pageThumb {
+		if it.Path == "" {
+			return nil
+		}
+		return a.pageThumbOf(it.Path)
+	})
+	chosen := now(func() bool { return set.PageImage == it.Path })
+	type going struct {
+		look pageLeaveLook
+		on   bool
 	}
-	look, leaving := a.pageLeaving(it, c.Now())
-	col := ui.Column(c.Key("page-card-" + it.Path)).Gap(8)
-	dx, dy, j := shift()
+	leave := now(func() going {
+		g.tick.Get()
+		look, on := a.pageLeaving(it, c.Now())
+		return going{look, on}
+	})
+	leaving := func() bool { return leave().on }
+	burning := func() bool { return leave().on && leave().look.burning }
+	type lit struct {
+		heat float32
+		fire ui.Point
+		pose style.Transform
+	}
 	// Near a card burning, lit on the side facing it, leaning away.
-	heat, fire := a.pageBurnLight(j, g.cols, c.Now())
-	if heat > 0.005 {
-		ax, ay := pageCardW/2-fire.X, pageCardH/2-fire.Y
-		if n := float32(math.Hypot(float64(ax), float64(ay))); n > 0 {
-			lean := 3 * heat / 0.42
-			dx, dy = dx+ax/n*lean, dy+ay/n*lean
+	stands := now(func() lit {
+		g.tick.Get()
+		dx, dy, j := shift()
+		heat, fire := a.pageBurnLight(j, g.cols, c.Now())
+		scale := float32(1)
+		if heat > 0.005 {
+			ax, ay := pageCardW/2-fire.X, pageCardH/2-fire.Y
+			if n := float32(math.Hypot(float64(ax), float64(ay))); n > 0 {
+				lean := 3 * heat / 0.42
+				dx, dy = dx+ax/n*lean, dy+ay/n*lean
+			}
+			scale = 1 - 0.006*heat/0.42
 		}
-		k := 1 - 0.006*heat/0.42
-		col.Scale(k, k)
-	}
-	if dx != 0 || dy != 0 {
-		col.Translate(dx, dy)
-	}
+		return lit{heat, fire, style.Transform{X: dx, Y: dy, Scale: scale}}
+	})
+	col := ui.Column().Key("page-card-"+it.Path).Style(style.Gap(8), ui.LivePose(func() style.Transform { return stands().pose }))
 	col.Children(func() {
-		card := ui.ButtonBase(c.Key("card")).Size(pageCardW, pageCardH).Radius(14).FocusRing(false).
+		card := ui.ButtonBase().Key("card").Style(style.Width(pageCardW), style.Height(pageCardH), style.Radius(14)).FocusRing(false).
 			Role(ui.RoleRadio).Checked(chosen).Label("背景：" + label)
-		hot := card.Hovered() && !leaving
-		lift := card.AnimateTo("lift", b2f(hot && !card.Pressed()), motionFast)
-		press := ui.Pose{}
-		if card.Pressed() && !leaving {
-			press.Scale = 0.97
-		}
-		card.AnimatePose(press, ui.Snappy)
-		ring := card.AnimateTo("ring", b2f(chosen), motionFast)
-		if leaving {
-			a.pageLeaveCard(card, look)
-		}
-		accent := a.pal.accent
-		dark, bg, text := a.pal.dark, a.pal.bg, a.pal.text
-		show, soft := s.pageImageShowOf(), s.PageImageBlur
+		over, down := hovering(card), pressing(card)
+		hot := func() bool { return over.Get() && !leaving() }
+		lift := eased(func() float32 { return b2f(hot() && !down.Get()) }, motionFast)
+		press := eased(func() float32 {
+			if down.Get() && !leaving() {
+				return 0.97
+			}
+			return 1
+		}, ui.Snappy)
+		ring := eased(func() float32 { return b2f(chosen()) }, motionFast)
+		a.pageLeaveCard(card, func() (pageLeaveLook, bool) { v := leave(); return v.look, v.on }, press.Get)
+		redrawn(card, func() {
+			lift.Get()
+			ring.Get()
+			thumb()
+			stands()
+			_, _, _, _ = set.PageImageShow, set.PageImageBlur, a.pal.dark, a.pal.accent
+		})
 		card.Draw(func(p *ui.Painter, r ui.Rect) {
 			if p.Accelerated() {
 				g.gpuAt = p.Now()
 			}
-			if lift > 0.01 {
-				p.Shadow(r, 14, 0, 4+6*lift, 10+12*lift, -4, ui.RGBA(0, 0, 0, 0.14+0.14*lift))
+			accent, dark, bg, text := a.pal.accent, a.pal.dark, a.pal.bg, a.pal.text
+			if lift := lift.Get(); lift > 0.01 {
+				p.Shadow(r, 14, 0, 4+6*lift, 10+12*lift, -4, style.RGBA(0, 0, 0, 0.14+0.14*lift))
 			}
 			p.Clip(r, 14, func() {
-				drawPagePreview(p, r, thumb, show, soft, dark, bg, text)
+				drawPagePreview(p, r, thumb(), set.pageImageShowOf(), set.PageImageBlur, dark, bg, text)
 			})
-			drawBurnLight(p, r, heat, fire, dark)
-			p.Stroke(r, text.Alpha(0.08), 14, 1)
-			if ring > 0.01 {
+			drawBurnLight(p, r, stands().heat, stands().fire, dark)
+			p.Border(r, text.Alpha(0.08), 1, 14)
+			if ring := ring.Get(); ring > 0.01 {
 				o := ui.Rect{X: r.X - 3, Y: r.Y - 3, W: r.W + 6, H: r.H + 6}
-				p.Stroke(o, accent.Alpha(ring), 17, 2)
+				p.Border(o, accent.Alpha(ring), 2, 17)
 			}
 		})
 		card.Children(func() {
-			if chosen {
-				ui.Box(c.Key("check")).Absolute().Right(8).Top(8).Size(20, 20).Radius(999).Center().Background(accent).
-					PassThrough().Children(func() { ui.Icon(c, iconCheck).Size(11, 11).TextColor(a.pal.onAccent) })
-			}
-			if it.Path != "" && !leaving && (hot || g.deleting == it.Path) {
-				a.pageDeleteButton(c, it)
-			}
+			when(chosen, func() {
+				ui.Box().Key("check").Style(style.Position(style.Absolute), style.Right(8), style.Top(8), square(20), style.Radius(999), centered,
+					style.Background(now(func() style.Color { return a.pal.accent }))).PassThrough(true).Children(func() {
+					ui.Icon(iconCheck).Style(square(11), style.TextColor(a.pal.onAccent))
+				})
+			})
+			when(func() bool { return it.Path != "" && !leaving() && (over.Get() || g.deleting == it.Path) }, func() {
+				a.pageDeleteButton(it)
+			})
 			// Burning, its 删除 burns first, with the card.
-			if leaving && look.burning {
-				ui.Box(c.Key("delete")).Absolute().Left(8).Top(8).Height(24).Width(max(g.leave.dotW, 24)).Radius(999).Center().
-					PassThrough().Background(dangerColor).Children(func() {
-					ui.Text(c, "删除").FontSize(12).FontWeight(600).TextColor(white).SingleLine()
+			when(burning, func() {
+				ui.Box().Key("delete").Style(style.Position(style.Absolute), style.Left(8), style.Top(8), style.Height(24), style.Width(max(g.leave.dotW, 24)),
+					style.Radius(999), centered, style.Background(dangerColor)).PassThrough(true).Children(func() {
+					ui.Text("删除").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(white), style.SingleLine(true))
 				})
-			}
-			if thumb != nil && thumb.failed {
-				ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().PassThrough().Children(func() {
-					ui.Text(c, "读取失败").FontSize(12).TextColor(ink.muted)
+			})
+			when(func() bool { t := thumb(); return t != nil && t.failed }, func() {
+				ui.Box().Style(fills, centered).PassThrough(true).Children(func() {
+					ui.Text("读取失败").Style(style.FontSize(12), style.TextColor(ink.muted))
 				})
+			})
+		})
+		card.OnClick(func() {
+			if !chosen() && !leaving() {
+				a.choosePageImage(it.Path)
 			}
 		})
-		if card.Clicked() && !chosen && !leaving {
-			a.choosePageImage(it.Path)
-		}
-		weight := 500
-		if chosen {
-			weight = 600
-		}
-		name := ui.Text(c, label).FontSize(12.5).FontWeight(weight).TextColor(ink.text.Alpha(0.86)).SingleLine().MaxWidth(pageCardW).TextAlign(ui.Center).Width(pageCardW)
-		if leaving {
-			name.Opacity(1 - look.name)
-			// Its sparks, over it, not burnt with it.
-			a.pageBurnSparks(c, look)
-		}
+		ui.Text(label).Style(style.FontSize(12.5), style.TextColor(ink.text.Alpha(0.86)), style.SingleLine(true), style.Width(pageCardW), style.TextAlign(style.Center),
+			style.FontWeight(now(func() style.Weight {
+				if chosen() {
+					return 600
+				}
+				return 500
+			})),
+			ui.LiveOpacity(func() float32 {
+				if v := leave(); v.on {
+					return 1 - v.look.name
+				}
+				return 1
+			}))
+		// Its sparks, over it, not burnt with it.
+		when(burning, func() { a.pageBurnSparks(func() pageLeaveLook { return leave().look }) })
 	})
 	return col
 }
 
 // pageDeleteButton deletes the picture it of the gallery: once clicked it
 // says 删除 in red, and a second click in pageDeleteFor deletes it.
-func (a *app) pageDeleteButton(c *ui.Context, it pageImageItem) {
+func (a *app) pageDeleteButton(it pageImageItem) {
 	g := &a.pageGallery
-	asking := g.deleting == it.Path && time.Since(g.deleteAt) < pageDeleteFor
-	if g.deleting == it.Path && !asking {
-		g.deleting = ""
-	}
-	b := ui.ButtonBase(c.Key("delete")).Absolute().Left(8).Top(8).Height(24).Radius(999).Center().FocusRing(false)
-	fill := ui.RGBA(20, 20, 24, 0.62)
-	if asking {
-		fill = dangerColor
-		b.PaddingX(10).Label("确认删除 " + it.Label)
-		c.After(time.Until(g.deleteAt.Add(pageDeleteFor)))
-	} else {
-		b.Width(24).Label("删除 " + it.Label)
-	}
-	if b.Hovered() && !asking {
-		fill = ui.RGBA(20, 20, 24, 0.8)
-	}
-	b.Background(b.AnimateColor("bg", fill, motionHover)).Children(func() {
-		if asking {
-			ui.Text(c, "删除").FontSize(12).FontWeight(600).TextColor(white)
-		} else {
-			ui.Icon(c, iconX).Size(10, 10).TextColor(white)
+	c := ui.Current()
+	asking := now(func() bool { return g.deleting == it.Path && time.Since(g.deleteAt) < pageDeleteFor })
+	b := ui.ButtonBase().Key("delete").Style(style.Position(style.Absolute), style.Left(8), style.Top(8), style.Height(24), style.Radius(999), centered,
+		style.When(asking, style.PaddingX(10)), style.When(func() bool { return !asking() }, style.Width(24))).FocusRing(false).
+		Label(now(func() string {
+			if asking() {
+				return "确认删除 " + it.Label
+			}
+			return "删除 " + it.Label
+		}))
+	over := hovering(b)
+	fill := inkTo(func() style.Color {
+		switch {
+		case asking():
+			return dangerColor
+		case over.Get():
+			return style.RGBA(20, 20, 24, 0.8)
+		}
+		return style.RGBA(20, 20, 24, 0.62)
+	}, motionHover)
+	b.Style(style.Background(fill.Get))
+	follow(asking, func(on, _ bool) {
+		if on {
+			c.After(time.Until(g.deleteAt.Add(pageDeleteFor)), func() {
+				if g.deleting == it.Path && time.Since(g.deleteAt) >= pageDeleteFor {
+					g.deleting = ""
+					a.redraw()
+				}
+			})
 		}
 	})
-	if b.Clicked() {
-		if asking {
+	b.Children(func() {
+		when(asking, func() {
+			ui.Text("删除").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(white))
+		}, func() {
+			ui.Icon(iconX).Style(square(10), style.TextColor(white))
+		})
+	})
+	b.OnClick(func() {
+		if asking() {
 			g.deleting = ""
 			a.startPageDelete(it, b.LayoutBounds().W, c.Now())
 			return
 		}
 		g.deleting, g.deleteAt = it.Path, time.Now()
-	}
+	})
 }
 
 // pageAddCard adds pictures to the gallery.
-func (a *app) pageAddCard(c *ui.Context, ink paneInk, shift func() (float32, float32, int)) {
-	col := ui.Column(c.Key("page-card-add")).Gap(8)
-	if dx, dy, _ := shift(); dx != 0 || dy != 0 {
-		col.Translate(dx, dy)
-	}
-	col.Children(func() {
-		card := ui.ButtonBase(c.Key("card")).Size(pageCardW, pageCardH).Radius(14).FocusRing(false).Center().Label("添加图片")
-		fill := ink.hover.Alpha(0)
-		if card.Hovered() {
-			fill = ink.hover
-		}
-		press := ui.Pose{}
-		if card.Pressed() {
-			press.Scale = 0.97
-		}
-		card.AnimatePose(press, ui.Snappy)
-		line := ink.faint
-		card.Background(card.AnimateColor("bg", fill, motionHover)).Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Stroke(r, line, 14, 1)
-		}).Children(func() {
-			ui.Icon(c, iconPlus).Size(20, 20).TextColor(ink.muted)
+func (a *app) pageAddCard(ink paneInk, shift func() (float32, float32, int)) {
+	g := &a.pageGallery
+	moved := now(func() style.Transform {
+		g.tick.Get()
+		dx, dy, _ := shift()
+		return style.Transform{X: dx, Y: dy, Scale: 1}
+	})
+	ui.Column().Key("page-card-add").Style(style.Gap(8), ui.LivePose(moved)).Children(func() {
+		card := ui.ButtonBase().Key("card").Style(style.Width(pageCardW), style.Height(pageCardH), style.Radius(14), centered,
+			style.BorderWidth(1), style.BorderColor(ink.faint)).FocusRing(false).Label("添加图片")
+		over, down := hovering(card), pressing(card)
+		press := eased(func() float32 {
+			if down.Get() {
+				return 0.97
+			}
+			return 1
+		}, ui.Snappy)
+		fill := inkTo(func() style.Color {
+			if over.Get() {
+				return ink.hover
+			}
+			return ink.hover.Alpha(0)
+		}, motionHover)
+		card.Style(style.Background(fill.Get), ui.LivePose(func() style.Transform { return style.Transform{Scale: press.Get()} }))
+		card.Children(func() {
+			ui.Icon(iconPlus).Style(square(20), style.TextColor(ink.muted))
 		})
-		if card.Clicked() {
-			a.pickPageImage()
-		}
-		ui.Text(c, "添加图片").FontSize(12.5).TextColor(ink.muted).Width(pageCardW).TextAlign(ui.Center)
+		card.OnClick(a.pickPageImage)
+		ui.Text("添加图片").Style(style.FontSize(12.5), style.TextColor(ink.muted), style.Width(pageCardW), style.TextAlign(style.Center))
 	})
 }
 
 // drawPagePreview draws, in r, the window as it would look over the picture
 // of thumb (none, plain), shown show of the way, soft or sharp: its
 // sidebar, a page of cards, the bar floating at its foot.
-func drawPagePreview(p *ui.Painter, r ui.Rect, thumb *pageThumb, show float32, soft, dark bool, bg, text ui.Color) {
+func drawPagePreview(p *ui.Painter, r ui.Rect, thumb *pageThumb, show float32, soft, dark bool, bg, text style.Color) {
 	p.Fill(r, bg, 0)
 	if thumb != nil && !thumb.failed {
 		bmp := thumb.sharp
@@ -587,7 +705,7 @@ func drawPagePreview(p *ui.Painter, r ui.Rect, thumb *pageThumb, show float32, s
 	// The bar, floating.
 	bar := ui.Rect{X: px - 4, Y: r.Y + r.H - 20, W: r.X + r.W - 6 - (px - 4), H: 12}
 	p.Fill(bar, bg.Alpha(0.82), 6)
-	p.Stroke(bar, text.Alpha(0.08), 6, 0.5)
+	p.Border(bar, text.Alpha(0.08), 0.5, 6)
 }
 
 // maxPageThumbs is how many previews the gallery keeps once closed, those

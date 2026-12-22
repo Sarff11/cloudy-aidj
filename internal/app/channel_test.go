@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // channelApp is an app whose settings are kept in a folder of the test's,
@@ -177,7 +177,10 @@ func TestChannelSetting(t *testing.T) {
 	a := channelApp(t, "1.4.2")
 	a.settingsView.tab = settingsAbout
 	a.update.up = &mygo.Update{Version: "1.4.3"}
-	tt := ui.NewTester(a.settingsBody, 560, 3000)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.settingsBody()
+	}, 560, 3000)
 	tt.Frame()
 	if !tt.HasText("发布渠道") {
 		t.Fatal("no channel in the settings")
@@ -191,11 +194,17 @@ func TestChannelSetting(t *testing.T) {
 	}
 	// Without the reminder too: a check the listener asks for needs it.
 	a.settings.UpdateChecks = false
+	a.redraw()
 	tt.Frame()
 	if !tt.HasText("发布渠道") {
 		t.Error("gone with the reminder")
 	}
+	// Fixed for a run: a fresh view, as on a system without them.
 	previewsHere = false
+	tt = ui.NewTester(func() {
+		a.liveHere()
+		a.settingsBody()
+	}, 560, 3000)
 	tt.Frame()
 	if tt.HasText("发布渠道") {
 		t.Error("offered where there are no previews")

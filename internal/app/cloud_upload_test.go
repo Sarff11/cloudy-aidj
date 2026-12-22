@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/store"
@@ -116,6 +116,7 @@ func TestUploadList(t *testing.T) {
 		{Path: `C:\Music\b.mp3`, Title: "乙", Size: 1 << 20},
 	}, 0)
 	a.up.queue.done, a.up.queue.size = 1<<19, 1<<20
+	a.redraw()
 	tt.Frame()
 	// How far it has come in the words, how many wait on the badge.
 	if !tt.HasText("上传中 50%") || !tt.HasText("2") {

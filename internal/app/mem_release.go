@@ -167,7 +167,7 @@ func (c *artCache) setHidden(hidden bool) {
 }
 
 // npMoving reports whether Now Playing is opening or closing.
-func (a *app) npMoving() bool { return a.npK > 0.001 && a.npK < 0.999 }
+func (a *app) npMoving() bool { return a.npAt() > 0.001 && a.npAt() < 0.999 }
 
 func (a *app) freeOSMemory() {
 	a.mem.last = time.Now()

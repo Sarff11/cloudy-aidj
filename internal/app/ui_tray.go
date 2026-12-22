@@ -5,9 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -130,7 +129,7 @@ func (a *app) toggleTrayPopup() {
 		Width: trayPopupWidth, Height: trayPopupHeight, Hidden: true, Focusable: !overflow,
 		// Draw the rounded card and its shadow ourselves, including on Win10.
 		// No text Effect: the solid card stays readable.
-		Content: nui.View(a.trayPopupView),
+		Content: ui.View(a.trayPopupView),
 	}
 	a.trayPopupGlass, a.trayBackdrop = trayGlass(a), nil
 	a.trayPopupOrigin = ui.Point{}
@@ -172,7 +171,7 @@ func (a *app) toggleTrayPopup() {
 	w.Show()
 	if crop != nil {
 		if img := crop(hwnd); img != nil {
-			a.trayBackdrop = nui.NewBitmap(img)
+			a.trayBackdrop = ui.NewBitmap(img)
 			a.trayLive.changed()
 		}
 	}
@@ -275,45 +274,45 @@ func (a *app) trayPopupView() {
 	a.trayLive = l
 	a.nFloatTheme(l, a.pal.dark)
 	p := a.pal
-	nui.Shortcut(0, nui.KeyEscape, a.closeTrayPopup)
+	ui.Shortcut(0, ui.KeyEscape, a.closeTrayPopup)
 	cover := s.Of(s.Position(s.Absolute), s.Insets(0))
 	// Match the panes' enter curve and scale.
 	in := a.nComing(nPop)
 	moves := a.nMotion() == motionFull
-	pose := nui.LivePose(func() s.Transform {
+	pose := ui.LivePose(func() s.Transform {
 		if !moves {
 			return s.Transform{}
 		}
 		origin := a.trayPopupOrigin // known once the window is placed
 		return s.Transform{Scale: lerp(0.86, 1, clamp01(in.Get())), OriginX: s.Frac(origin.X), OriginY: s.Frac(origin.Y)}
 	})
-	nui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		// Under the card: a press on the transparent margin around it.
-		nui.ButtonBase().Label("关闭托盘菜单").OnClick(a.closeTrayPopup).Style(cover)
-		nui.Box().Style(s.Position(s.Absolute), s.Insets(trayPopupMargin), pose, nui.LiveOpacity(in)).Children(func() {
-			nui.Show(from(l, func() bool { return a.trayPopupGlass && a.trayBackdrop != nil }), func() {
+		ui.ButtonBase().Label("关闭托盘菜单").OnClick(a.closeTrayPopup).Style(cover)
+		ui.Box().Style(s.Position(s.Absolute), s.Insets(trayPopupMargin), pose, ui.LiveOpacity(in)).Children(func() {
+			ui.Show(from(l, func() bool { return a.trayPopupGlass && a.trayBackdrop != nil }), func() {
 				// The desktop as it was under the card, which the card's glass
 				// takes as the app's glass takes the page.
-				nui.Box().Style(cover, s.Radius(20), s.Overflow(s.Clip)).Children(func() {
-					nui.Image(a.trayBackdrop).Style(s.Position(s.Absolute), s.Top(-trayPopupMargin), s.Left(-trayPopupMargin),
+				ui.Box().Style(cover, s.Radius(20), s.Overflow(s.Clip)).Children(func() {
+					ui.Image(a.trayBackdrop).Style(s.Position(s.Absolute), s.Top(-trayPopupMargin), s.Left(-trayPopupMargin),
 						s.Width(trayPopupWidth), s.Height(trayPopupHeight))
 				})
 			})
-			card := nui.Column().Style(cover, s.TextColor(nc(p.text)),
+			card := ui.Column().Style(cover, s.TextColor(p.text),
 				// Its shadow ends within the window's margin: the panes' own, of
 				// a window with room around it, was cut off square at its edges (#22).
 				s.Shadow(s.BoxShadow{Y: trayShadowY, Blur: trayShadowBlur, Spread: trayShadowSpread, Color: s.RGBA(0, 0, 0, .3)}))
 			if a.trayPopupGlass {
 				a.nPaneSurface(card, 20, sceneMenu)
 			} else {
-				bg, edge := ui.Hex("#f6f6f8"), ui.RGBA(0, 0, 0, .12)
+				bg, edge := s.Hex("#f6f6f8"), s.RGBA(0, 0, 0, .12)
 				if p.dark {
-					bg, edge = ui.Hex("#232327"), white.Alpha(.12)
+					bg, edge = s.Hex("#232327"), white.Alpha(.12)
 				}
-				card.Style(s.Radius(20), s.Background(nc(bg)), s.BorderWidth(.5), s.BorderColor(nc(edge)))
+				card.Style(s.Radius(20), s.Background(bg), s.BorderWidth(.5), s.BorderColor(edge))
 			}
 			card.Children(func() {
-				nui.ScrollView().Role(nui.RoleMenu).Label("托盘菜单").FocusGroup(nui.Vertical).
+				ui.ScrollView().Role(ui.RoleMenu).Label("托盘菜单").FocusGroup(ui.Vertical).
 					Style(s.Grow(1), s.MinHeight(0), s.Padding(6), s.Gap(1)).Children(func() { a.trayRows(l) })
 			})
 		})
@@ -323,7 +322,7 @@ func (a *app) trayPopupView() {
 // trayRows is what the menu holds: its commands, and the player among them.
 func (a *app) trayRows(l *live) {
 	rule := func() {
-		nui.Box().Style(s.Height(.5), s.Shrink(0), s.Margin(4, 8), s.Background(nc(popoverColors(a.pal.dark).edge)))
+		ui.Box().Style(s.Height(.5), s.Shrink(0), s.Margin(4, 8), s.Background(popoverColors(a.pal.dark).edge))
 	}
 	for i, group := range a.trayCommands() {
 		if i > 0 {
@@ -334,7 +333,7 @@ func (a *app) trayRows(l *live) {
 			rule()
 		}
 		for j := range group {
-			row := nui.NewMemo(from(l, func() trayRow {
+			row := ui.NewMemo(from(l, func() trayRow {
 				c := a.trayCommands()[i][j]
 				return trayRow{c.icon, c.label, c.status, c.disabled}
 			}))
@@ -347,16 +346,16 @@ func (a *app) trayRows(l *live) {
 }
 
 // nMenuItem is a row of the menu: menuItem for the new engine.
-func (a *app) nMenuItem(row *nui.Memo[trayRow], choose func()) nui.Element {
+func (a *app) nMenuItem(row *ui.Memo[trayRow], choose func()) ui.Element {
 	p := a.pal
-	return nui.ButtonBase().Role(nui.RoleMenuItem).Label(func() string { return row.Get().label }).FocusRing(false).
+	return ui.ButtonBase().Role(ui.RoleMenuItem).Label(func() string { return row.Get().label }).FocusRing(false).
 		Disabled(func() bool { return row.Get().disabled }).OnClick(choose).Style(
 		s.Height(30), s.Shrink(0), s.PaddingX(8), s.Gap(9), s.Radius(14), s.Align(s.Center), s.Justify(s.Start),
-		s.Hover(s.Background(nc(p.press))), s.FocusVisible(s.Background(nc(p.press))),
+		s.Hover(s.Background(p.press)), s.FocusVisible(s.Background(p.press)),
 	).Children(func() {
-		nui.Icon(func() *nui.SVG { return nIcon(row.Get().icon) }).Style(s.Width(15), s.Height(15), s.TextColor(nc(p.muted)))
-		nui.Text(func() string { return row.Get().label }).Style(s.FontSize(13), s.Grow(1))
-		nui.Text(func() string { return row.Get().status }).Style(s.FontSize(12), s.TextColor(nc(p.faint)))
+		ui.Icon(func() *ui.SVG { return row.Get().icon }).Style(s.Width(15), s.Height(15), s.TextColor(p.muted))
+		ui.Text(func() string { return row.Get().label }).Style(s.FontSize(13), s.Grow(1))
+		ui.Text(func() string { return row.Get().status }).Style(s.FontSize(12), s.TextColor(p.faint))
 	})
 }
 
@@ -373,7 +372,7 @@ type traySong struct {
 // close it as they act.
 func (a *app) trayNowPlaying(l *live) {
 	p := a.pal
-	song := nui.NewMemo(from(l, func() traySong {
+	song := ui.NewMemo(from(l, func() traySong {
 		tr := a.pl.Current()
 		if tr == nil {
 			return traySong{name: "未在播放", none: true}
@@ -387,24 +386,24 @@ func (a *app) trayNowPlaying(l *live) {
 		}
 	}
 	none := func() bool { return song.Get().none }
-	ink := func() ui.Color { return p.text }
-	nui.Column().Style(s.Shrink(0), s.Padding(4, 8, 2, 8), s.Gap(4)).Children(func() {
-		nui.Row().Style(s.Height(40), s.Gap(10), s.Align(s.Center)).Children(func() {
-			nui.DynamicOn(func() string { return song.Get().cover }, func(url string) { a.nCover(l, url, 96, 32, 8, nc(p.hover), nc(p.faint)) })
-			nui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-				nui.Text(func() string { return song.Get().name }).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
-				nui.Show(func() bool { return song.Get().artists != "" }, func() {
-					nui.Text(func() string { return song.Get().artists }).Style(s.FontSize(11.5), s.TextColor(nc(p.muted)), s.SingleLine(true))
+	ink := func() s.Color { return p.text }
+	ui.Column().Style(s.Shrink(0), s.Padding(4, 8, 2, 8), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Height(40), s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.DynamicOn(func() string { return song.Get().cover }, func(url string) { a.nCover(l, url, 96, 32, 8, p.hover, p.faint) })
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Text(func() string { return song.Get().name }).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
+				ui.Show(func() bool { return song.Get().artists != "" }, func() {
+					ui.Text(func() string { return song.Get().artists }).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
 				})
 			})
-			nui.Show(func() bool { return song.Get().hearts }, func() {
-				liked := nui.NewMemo(from(l, func() bool {
+			ui.Show(func() bool { return song.Get().hearts }, func() {
+				liked := ui.NewMemo(from(l, func() bool {
 					tr := a.pl.Current()
 					return tr != nil && a.isLiked(tr)
 				}))
-				heart := func() ui.Color {
+				heart := func() s.Color {
 					if liked.Get() {
-						return ui.Hex("#ff3b43")
+						return s.Hex("#ff3b43")
 					}
 					return p.muted
 				}
@@ -415,18 +414,18 @@ func (a *app) trayNowPlaying(l *live) {
 					return "喜欢"
 				}
 				a.trayButton(32, heart, label, stay(a.likeCurrent), func() {
-					nui.Icon(func() *nui.SVG {
+					ui.Icon(func() *ui.SVG {
 						if liked.Get() {
-							return nIcon(iconHeartFill)
+							return iconHeartFill
 						}
-						return nIcon(iconHeart)
+						return iconHeart
 					}).Style(s.Width(16), s.Height(16))
 				})
 			})
 		})
-		nui.Row().Style(s.Height(44), s.Gap(10), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Row().Style(s.Height(44), s.Gap(10), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			icon := func(svg *ui.SVG) func() {
-				return func() { nui.Icon(nIcon(svg)).Style(s.Width(16), s.Height(16)) }
+				return func() { ui.Icon(svg).Style(s.Width(16), s.Height(16)) }
 			}
 			a.trayButton(36, ink, says("上一首"), stay(a.pl.Prev), icon(iconPrev)).Disabled(none)
 			playing := from(l, a.pl.Playing)
@@ -437,8 +436,8 @@ func (a *app) trayNowPlaying(l *live) {
 				return "播放"
 			}
 			a.nRoundButton(just(float32(40)), ink, label, stay(a.pl.TogglePlay), func() { nPlayPause(playing, just(float32(18))) }).
-				Role(nui.RoleMenuItem).FocusRing(false).Disabled(none).
-				Style(s.Background(nc(p.hover)), s.Hover(s.Background(nc(p.press))), s.FocusVisible(s.Background(nc(p.press))))
+				Role(ui.RoleMenuItem).FocusRing(false).Disabled(none).
+				Style(s.Background(p.hover), s.Hover(s.Background(p.press)), s.FocusVisible(s.Background(p.press)))
 			a.trayButton(36, ink, says("下一首"), stay(a.pl.Next), icon(iconNext)).Disabled(none)
 		})
 	})
@@ -446,7 +445,7 @@ func (a *app) trayNowPlaying(l *live) {
 
 // trayButton is a round button of the tray menu's player, size across: a
 // menu's item, for the keys that go through it.
-func (a *app) trayButton(size float32, ink func() ui.Color, label func() string, press, content func()) nui.Element {
-	return a.nRoundButton(just(size), ink, label, press, content).Role(nui.RoleMenuItem).Tooltip(label).FocusRing(false).
-		Style(s.FocusVisible(s.Background(nc(a.pal.press))))
+func (a *app) trayButton(size float32, ink func() s.Color, label func() string, press, content func()) ui.Element {
+	return a.nRoundButton(just(size), ink, label, press, content).Role(ui.RoleMenuItem).Tooltip(label).FocusRing(false).
+		Style(s.FocusVisible(s.Background(a.pal.press)))
 }

@@ -61,7 +61,7 @@ fi
 
 pin() { # Points both modules at $1.
   local dir
-  for dir in legacy .; do
+  for dir in drive .; do
     (
       cd "$dir"
       go mod edit -require="$path@$tag" -replace="$path=$1"
@@ -74,7 +74,7 @@ if $push; then
   git -C "$mygo" push "$ours" "$branch"
   pin "github.com/nya-owo/mygo@$(git -C "$mygo" rev-parse HEAD)"
 else
-  trap 'git checkout -q -- go.mod go.sum legacy/go.mod legacy/go.sum' EXIT
+  trap 'git checkout -q -- go.mod go.sum drive/go.mod drive/go.sum' EXIT
   pin "$(cygpath -m "$mygo" 2>/dev/null || echo "$mygo")"
 fi
 
@@ -82,7 +82,7 @@ for os in windows linux darwin; do
   echo "== $os"
   GOOS=$os CGO_ENABLED=0 go build ./...
   GOOS=$os CGO_ENABLED=0 go vet ./internal/... ./scripts/...
-  (cd legacy && GOOS=$os CGO_ENABLED=0 go vet ./...)
+  (cd drive && GOOS=$os CGO_ENABLED=0 go vet ./...)
 done
 echo "Built on $tag. Next: commit go.mod and go.sum, open a pull request, and"
 echo "look at a test build: upstream still changes what things do."

@@ -2,7 +2,9 @@
 
 package app
 
-import "github.com/ebitengine/purego/objc"
+import (
+	"github.com/ebitengine/purego/objc"
+)
 
 type nsPoint struct{ X, Y float64 }
 type nsSize struct{ W, H float64 }

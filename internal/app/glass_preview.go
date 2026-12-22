@@ -4,38 +4,39 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
-	"github.com/egoist/mygo/legacy/ui/shader"
+	mygostyle "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 )
 
 // glassBackdrop is a picture the glass preview can lie over: a sky, and
 // waves in it from mid to low, glossy with hi along their crests.
 type glassBackdrop struct {
 	label             string
-	sky, mid, low, hi ui.Color
+	sky, mid, low, hi mygostyle.Color
 }
 
 // glassBackdrops are the preview's pictures: the first as vibedesign.tips's
 // liquid glass demo has it, the last in the cover's colors.
 var glassBackdrops = []glassBackdrop{
-	{label: "海湾", sky: ui.RGB(222, 232, 246), mid: ui.RGB(70, 140, 240), low: ui.RGB(10, 52, 178), hi: ui.RGB(196, 240, 255)},
-	{label: "晚霞", sky: ui.RGB(255, 226, 208), mid: ui.RGB(246, 124, 112), low: ui.RGB(134, 38, 104), hi: ui.RGB(255, 236, 196)},
-	{label: "青柠", sky: ui.RGB(228, 246, 222), mid: ui.RGB(84, 200, 140), low: ui.RGB(12, 100, 92), hi: ui.RGB(220, 255, 206)},
-	{label: "薰衣草", sky: ui.RGB(236, 230, 250), mid: ui.RGB(150, 128, 240), low: ui.RGB(62, 38, 152), hi: ui.RGB(242, 220, 255)},
+	{label: "海湾", sky: mygostyle.RGB(222, 232, 246), mid: mygostyle.RGB(70, 140, 240), low: mygostyle.RGB(10, 52, 178), hi: mygostyle.RGB(196, 240, 255)},
+	{label: "晚霞", sky: mygostyle.RGB(255, 226, 208), mid: mygostyle.RGB(246, 124, 112), low: mygostyle.RGB(134, 38, 104), hi: mygostyle.RGB(255, 236, 196)},
+	{label: "青柠", sky: mygostyle.RGB(228, 246, 222), mid: mygostyle.RGB(84, 200, 140), low: mygostyle.RGB(12, 100, 92), hi: mygostyle.RGB(220, 255, 206)},
+	{label: "薰衣草", sky: mygostyle.RGB(236, 230, 250), mid: mygostyle.RGB(150, 128, 240), low: mygostyle.RGB(62, 38, 152), hi: mygostyle.RGB(242, 220, 255)},
 	{label: "封面色"},
 }
 
 // glassBackdropOf returns picture i, the cover's for the last, darker in
 // its sky in dark mode.
-func glassBackdropOf(i int, cover ui.Color, dark bool) glassBackdrop {
+func glassBackdropOf(i int, cover mygostyle.Color, dark bool) glassBackdrop {
 	i = min(max(i, 0), len(glassBackdrops)-1)
 	b := glassBackdrops[i]
 	if i == len(glassBackdrops)-1 {
-		b.sky, b.mid, b.low, b.hi = cover.Mix(white, 0.82), cover, cover.Mix(ui.RGB(0, 0, 0), 0.55), cover.Mix(white, 0.7)
+		b.sky, b.mid, b.low, b.hi = cover.Mix(white, 0.82), cover, cover.Mix(mygostyle.RGB(0, 0, 0), 0.55), cover.Mix(white, 0.7)
 	}
 	if dark {
-		b.sky = b.sky.Mix(ui.RGB(18, 18, 24), 0.62)
-		b.mid = b.mid.Mix(ui.RGB(0, 0, 0), 0.18)
+		b.sky = b.sky.Mix(mygostyle.RGB(18, 18, 24), 0.62)
+		b.mid = b.mid.Mix(mygostyle.RGB(0, 0, 0), 0.18)
 	}
 	return b
 }
@@ -75,15 +76,15 @@ var glassFlowShader = sync.OnceValue(func() *shader.Shader { return shader.MustC
 // glassPreview shows the glass as the two sliders under it set it, as they
 // move: a small player of the panes' even glass (none of the bar's darker
 // ends) over waves rolling by, whose picture can be chosen at its corner.
-func (a *app) glassPreview(c *ui.Context) {
+func (a *app) glassPreview() {
 	s := &a.settings
 	sv := &a.settingsView
 	pv := &sv.glassPv
-	dark := a.pal.dark
-	still := c.Preferences().ReduceMotion || s.PowerSaver
-	bg := glassBackdropOf(glassBackdropIndex(s.GlassPreviewBg), a.thumbTint(), dark)
-	shown := previewBackdrop{style: bg.label, tint: bg.mid, fog: dark, moving: !still}
-	box := ui.Box(c.Key("glass-preview")).Height(196).Radius(20).Margin(12, 20, 8, 20).Background(white.Alpha(0.06)).Label("玻璃预览")
+	picture := func() glassBackdrop {
+		return glassBackdropOf(glassBackdropIndex(s.GlassPreviewBg), a.thumbTint(), a.pal.dark)
+	}
+	box := ui.Box().Style(mygostyle.Height(196), mygostyle.Radius(20), mygostyle.Margin(12, 20, 8, 20), mygostyle.Background(white.Alpha(0.06))).Label("玻璃预览")
+	redrawn(box, func() { picture(); _ = s.PowerSaver })
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		w, h := int(r.W), int(r.H)
 		if w < 2 || h < 2 {
@@ -93,6 +94,9 @@ func (a *app) glassPreview(c *ui.Context) {
 			pv.canvas, pv.w, pv.h = ui.NewCanvas(w, h), w, h
 			pv.at = time.Time{}
 		}
+		still := p.ReduceMotion() || s.PowerSaver
+		bg := picture()
+		shown := previewBackdrop{style: bg.label, tint: bg.mid, fog: a.pal.dark, moving: !still}
 		now := p.Now()
 		if pv.start.IsZero() {
 			pv.start = now
@@ -114,71 +118,81 @@ func (a *app) glassPreview(c *ui.Context) {
 				}})
 			})
 		}
+		p.Clip(r, 20, func() { p.Image(pv.canvas.Bitmap(), r, ui.Cover) })
 		if shown.moving {
-			p.After(backdropFrame)
+			p.RepaintAfter(backdropFrame)
 		}
 	})
-	ink := ui.RGB(22, 22, 28)
-	if dark {
-		ink = white
+	ink := func(alpha float32) func() mygostyle.Color {
+		return now(func() mygostyle.Color {
+			if a.pal.dark {
+				return white.Alpha(alpha)
+			}
+			return mygostyle.RGB(22, 22, 28).Alpha(alpha)
+		})
 	}
+	solid := ink(1)
 	box.Children(func() {
-		if pv.canvas != nil {
-			ui.Image(c, pv.canvas.Bitmap()).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Radius(20)
-		}
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Children(func() {
-			card := ui.Column(c.Key("glass-preview-card")).Width(292).Padding(16, 18).Gap(10).Radius(26).
-				Shadow(0, 14, 34, -10, ui.RGBA(0, 0, 0, 0.32)).
-				Material(barGlass{dark: dark, clear: s.glassClear(dark), bend: float32(s.GlassBend), surface: true,
-					veil: [2]float32{0.01, 0.01}, basis: 152})
+		ui.Box().Style(fills, centered).Children(func() {
+			l := here()
+			card := ui.Column().Style(mygostyle.Width(292), mygostyle.Padding(16, 18), mygostyle.Gap(10), mygostyle.Radius(26), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 14, Blur: 34, Spread: -10, Color: mygostyle.RGBA(0, 0, 0, 0.32)})).
+				MaterialFunc(func() ui.Material {
+					l.rev.Get()
+					dark := a.pal.dark
+					return barGlass{dark: dark, clear: s.glassClear(dark), bend: float32(s.GlassBend), surface: true,
+						veil: [2]float32{0.01, 0.01}, basis: 152}
+				})
 			card.Children(func() {
-				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(48, 48).Radius(14).Background(bg.low.Mix(bg.mid, 0.45)).Center().
-						Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-						ui.Icon(c, iconSparkles).Size(20, 20).TextColor(white.Alpha(0.9))
+				ui.Row().Style(mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
+					cover := now(func() mygostyle.Color { bg := picture(); return bg.low.Mix(bg.mid, 0.45) })
+					ui.Box().Style(mygostyle.Width(48), mygostyle.Height(48), mygostyle.Radius(14), mygostyle.Background(cover), centered, mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Children(func() {
+						ui.Icon(iconSparkles).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.TextColor(white.Alpha(0.9)))
 					})
-					ui.Column(c).Gap(2).Children(func() {
-						ui.Text(c, "玻璃时光").FontSize(16).FontWeight(700).TextColor(ink)
-						ui.Text(c, "Cloudy").FontSize(13).TextColor(ink.Alpha(0.6))
+					ui.Column().Style(mygostyle.Gap(2)).Children(func() {
+						ui.Text("玻璃时光").Style(mygostyle.FontSize(16), mygostyle.FontWeight(700), mygostyle.TextColor(solid))
+						ui.Text("Cloudy").Style(mygostyle.FontSize(13), mygostyle.TextColor(ink(0.6)))
 					})
 				})
-				ui.Box(c).Height(22).Draw(func(p *ui.Painter, r ui.Rect) {
+				bar := ui.Box().Style(mygostyle.Height(22))
+				redrawn(bar, func() { solid() })
+				bar.Draw(func(p *ui.Painter, r ui.Rect) {
 					y := r.Y + r.H - 4
-					p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W, H: 4}, ink.Alpha(0.16), 2)
+					p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W, H: 4}, solid().Alpha(0.16), 2)
 					fill := ui.Rect{X: r.X, Y: y - 2, W: r.W * 0.36, H: 4}
-					p.Fill(fill, ink.Alpha(0.82), 2)
+					p.Fill(fill, solid().Alpha(0.82), 2)
 					p.Fill(ui.Rect{X: fill.X + fill.W - 6, Y: y - 6, W: 12, H: 12}, white, 6)
 				}).Children(func() {
-					ui.Row(c).Absolute().Top(0).Left(0).Right(0).Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(c, "1:12").FontSize(10.5).FontWeight(600).TextColor(ink.Alpha(0.72))
-						ui.Text(c, "-2:31").FontSize(10.5).FontWeight(600).TextColor(ink.Alpha(0.72))
+					ui.Row().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+						ui.Text("1:12").Style(mygostyle.FontSize(10.5), mygostyle.FontWeight(600), mygostyle.TextColor(ink(0.72)))
+						ui.Text("-2:31").Style(mygostyle.FontSize(10.5), mygostyle.FontWeight(600), mygostyle.TextColor(ink(0.72)))
 					})
 				})
-				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Gap(30).Children(func() {
-					ui.Icon(c, iconPrev).Size(18, 18).TextColor(ink.Alpha(0.88))
-					ui.Icon(c, iconPause).Size(22, 22).TextColor(ink.Alpha(0.88))
-					ui.Icon(c, iconNext).Size(18, 18).TextColor(ink.Alpha(0.88))
+				ui.Row().Style(mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center), mygostyle.Gap(30)).Children(func() {
+					ui.Icon(iconPrev).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.TextColor(ink(0.88)))
+					ui.Icon(iconPause).Style(mygostyle.Width(22), mygostyle.Height(22), mygostyle.TextColor(ink(0.88)))
+					ui.Icon(iconNext).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.TextColor(ink(0.88)))
 				})
 			})
 		})
 		// The pictures to choose from, at the corner.
-		ui.Row(c).Absolute().Right(14).Bottom(12).Gap(8).Children(func() {
+		ui.Row().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(14), mygostyle.Bottom(12), mygostyle.Gap(8)).Children(func() {
 			for i := range glassBackdrops {
-				b := glassBackdropOf(i, a.thumbTint(), false)
-				ring := white.Alpha(0.4)
-				if i == glassBackdropIndex(s.GlassPreviewBg) {
-					ring = white.Alpha(0.95)
-				}
-				dot := ui.ButtonBase(c.Key("glass-bg-"+b.label)).Size(18, 18).Radius(999).Background(b.mid).
-					Border(2, ring).FocusRing(false).
-					Label("预览背景：" + b.label).Tooltip(b.label)
-				if dot.Clicked() {
-					s.GlassPreviewBg = b.label
+				label := glassBackdrops[i].label
+				dot := ui.ButtonBase().Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.Radius(999),
+					mygostyle.Background(now(func() mygostyle.Color { return glassBackdropOf(i, a.thumbTint(), false).mid })),
+					mygostyle.BorderWidth(2), mygostyle.BorderColor(now(func() mygostyle.Color {
+						if i == glassBackdropIndex(s.GlassPreviewBg) {
+							return white.Alpha(0.95)
+						}
+						return white.Alpha(0.4)
+					}))).FocusRing(false).Label("预览背景：" + label).Tooltip(label)
+				dot.OnClick(func() {
+					s.GlassPreviewBg = label
 					if i == 0 {
 						s.GlassPreviewBg = ""
 					}
 					a.changed()
-				}
+				})
 			}
 		})
 	})

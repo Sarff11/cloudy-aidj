@@ -6,7 +6,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 )
 
@@ -42,8 +43,8 @@ type pageImageState struct {
 	failed  bool
 	bmp     *ui.Bitmap
 	w, h    int
-	tone    ui.Color // its color on the whole, for the home page's calendar
-	show    float32  // how much of it shows, as it fades in and out
+	tone    style.Color // its color on the whole, for the home page's calendar
+	show    float32     // how much of it shows, as it fades in and out
 }
 
 // pageImageShowOf is how much of the picture shows through its veil.
@@ -89,7 +90,7 @@ func (a *app) loadPageImage() {
 	g.loading = time.Now()
 	go func() {
 		img, err := readPageImage(path, blur)
-		var tone ui.Color
+		var tone style.Color
 		if err == nil {
 			tone = meanColor(img)
 		}
@@ -197,26 +198,53 @@ func boxBlurRect(px, tmp [][3]float64, w, h, r int) {
 // shape, at the share the listener chose, and over the top and the foot a
 // little more of the window's color, where the bars are.
 func (a *app) imagePageBackdrop(page ui.Element) {
-	g, bg := &a.pageImg, a.pal.bg
-	show := a.settings.pageImageShowOf()
-	if a.settings.PageImage == "" {
-		// None chosen: the one there was goes out.
-		g, show = &a.pageImgOut, 0
+	// The picture painted: the one chosen, or, none chosen, the one there
+	// was, going out.
+	painted := func() *pageImageState {
+		if a.settings.PageImage == "" {
+			return &a.pageImgOut
+		}
+		return &a.pageImg
 	}
+	want := now(func() float32 {
+		if a.settings.PageImage == "" {
+			return 0
+		}
+		return a.settings.pageImageShowOf()
+	})
 	// It comes in as it loads, and goes out as another comes.
-	show = page.AnimateTo("page-image", show, ui.Animation{Duration: backdropFade})
-	g.show = show
-	if g == &a.pageImgOut && (show < 0.005 || a.motion == motionOff) {
-		a.pageImgOut = pageImageState{}
-	}
-	bmp, w, h := g.bmp, float32(g.w), float32(g.h)
+	fade := ui.Animation{Duration: backdropFade}
+	show := ui.NewAnimated(ui.Untrack(want), fade)
+	follow(want, func(v, _ float32) {
+		if a.motion == motionOff {
+			show.Jump(v)
+			return
+		}
+		show.Animate(v, fade)
+	})
+	ui.Effect(func() {
+		v := show.Get()
+		g := painted()
+		g.show = v
+		if g == &a.pageImgOut && g.bmp != nil && want() == 0 && (v < 0.005 || a.motion == motionOff) {
+			a.pageImgOut = pageImageState{}
+			a.redraw()
+		}
+	})
+	redrawn(page, func() {
+		show.Get()
+		want()
+		_, _ = painted().bmp, a.pal.bg
+	})
 	page.Draw(func(p *ui.Painter, r ui.Rect) {
+		g, bg := painted(), a.pal.bg
 		p.Fill(r, bg, 0)
+		bmp, w, h := g.bmp, float32(g.w), float32(g.h)
 		if bmp == nil || w <= 0 || h <= 0 {
 			return
 		}
 		p.Clip(r, 0, func() {
-			p.ImageRegion(bmp, ui.Rect{}, coverRect(r, w, h), ui.ImageOptions{Tint: white.Alpha(show)})
+			p.ImageRegion(bmp, ui.Rect{}, coverRect(r, w, h), ui.ImageOptions{Tint: white.Alpha(show.Get())})
 		})
 		// The bars over the top and the foot read on it as on the page.
 		p.FillGradient(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: min(120, r.H/3)}, ui.LinearGradient{Angle: 180, From: bg.Alpha(0.35), To: bg.Alpha(0)}, 0)

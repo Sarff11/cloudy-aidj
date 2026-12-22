@@ -6,7 +6,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -39,7 +40,6 @@ const commentLimit = 140
 // commentDraft is the comment being written, in the thread it is kept with.
 type commentDraft struct {
 	text    string
-	box     ui.Handle
 	sending bool
 	// armed is the comment of the listener's a first click on 删除 asked
 	// about, until when a second deletes it.
@@ -54,56 +54,61 @@ func commentable(tr *music.Track) bool {
 
 // commentComposer is the field to write a comment in, over the comments,
 // with its button to send it. Signed out, it asks the listener to sign in.
-func (a *app) commentComposer(c *ui.Context, cs *commentState) {
-	if cs.source != accountSource() {
-		return
-	}
+func (a *app) commentComposer(cs *commentState) {
 	ink := a.cmInk()
 	d := &cs.draft
-	n := utf8.RuneCountInString(d.text)
-	over := n > commentLimit
-	ui.Row(c.Key("compose")).Margin(4, 8, 6, 12).Padding(4, 4, 4, 16).Gap(8).Radius(999).AlignItems(ui.Center).
-		Background(ink.Alpha(0.08)).Border(1, ink.Alpha(0.1)).Children(func() {
-		if a.profile == nil {
-			b := ui.ButtonBase(c.Key("compose-login")).Grow(1).Height(32).AlignItems(ui.Center).FocusRing(false).Label("登录后发表评论")
-			b.Children(func() {
-				ui.Text(c, "登录后发表评论，评论会同步到"+sourceName(cs.source)).FontSize(13).TextColor(ink.Alpha(0.5))
+	when(func() bool { return cs.source == accountSource() }, func() {
+		ui.Row().Style(s.Margin(4, 8, 6, 12), s.Padding(4, 4, 4, 16), s.Gap(8), s.Radius(999), s.Align(s.Center), s.Shrink(0),
+			s.Background(ink.Alpha(0.08)), s.BorderWidth(1), s.BorderColor(ink.Alpha(0.1))).Children(func() {
+			by(func() bool { return a.profile == nil }, func(out bool) {
+				if out {
+					ui.ButtonBase().Label("登录后发表评论").FocusRing(false).Style(s.Grow(1), s.Height(32), s.Align(s.Center)).Children(func() {
+						ui.Text(now(func() string { return "登录后发表评论，评论会同步到" + sourceName(cs.source) })).
+							Style(s.FontSize(13), s.TextColor(ink.Alpha(0.5)))
+					}).OnClick(a.openLogin)
+					return
+				}
+				n := now(func() int { return utf8.RuneCountInString(d.text) })
+				ready := now(func() bool { return n() > 0 && n() <= commentLimit && !d.sending })
+				send := func() {
+					if ready() {
+						a.sendComment(cs)
+					}
+				}
+				in := ui.TextInputBase(a.typed(func() *string { return &d.text })).
+					Placeholder("说点什么，评论会同步到" + sourceName(cs.source))
+				in.OnSubmit(send)
+				in.Label("发表评论").Style(s.Grow(1), s.MinWidth(0), s.FontSize(13.5), s.TextColor(ink))
+				ui.Show(func() bool { return n() > 0 }, func() {
+					ui.Text(func() string { return fmt.Sprintf("%d/%d", n(), commentLimit) }).Style(s.FontSize(11), s.FontFeatures("tnum"),
+						s.TextColor(func() s.Color {
+							if n() > commentLimit {
+								return pal.accent
+							}
+							return ink.Alpha(0.4)
+						}))
+				})
+				ui.ButtonBase().Label("发送").FocusRing(false).Style(s.Height(32), s.PaddingX(16), s.Radius(999), s.Align(s.Center),
+					s.Background(func() s.Color {
+						if ready() {
+							return pal.accent
+						}
+						return ink.Alpha(0.1)
+					}), turnColors).Children(func() {
+					ui.Text(now(func() string {
+						if d.sending {
+							return "发送中…"
+						}
+						return "发送"
+					})).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(func() s.Color {
+						if ready() {
+							return white // on the accent
+						}
+						return ink.Alpha(0.55)
+					}))
+				}).OnClick(send)
 			})
-			if b.Clicked() {
-				a.openLogin()
-			}
-			return
-		}
-		in := ui.TextInputBase(c.Key("compose-input"), &d.text).Bind(&d.box).Grow(1).MinWidth(0).
-			Placeholder("说点什么，评论会同步到" + sourceName(cs.source)).FontSize(13.5).TextColor(ink).Label("发表评论")
-		if n > 0 {
-			fg := ink.Alpha(0.4)
-			if over {
-				fg = a.pal.accent
-			}
-			ui.Text(c, fmt.Sprintf("%d/%d", n, commentLimit)).FontSize(11).FontFeatures("tnum").TextColor(fg)
-		}
-		ready := n > 0 && !over && !d.sending
-		bg := ink.Alpha(0.1)
-		if ready {
-			bg = a.pal.accent
-		}
-		send := ui.ButtonBase(c.Key("compose-send")).Height(32).PaddingX(16).Radius(999).AlignItems(ui.Center).FocusRing(false).Label("发送")
-		send.Background(send.AnimateColor("bg", bg, motionHover))
-		send.Children(func() {
-			label := "发送"
-			if d.sending {
-				label = "发送中…"
-			}
-			fg := ink.Alpha(0.55)
-			if ready {
-				fg = white // on the accent
-			}
-			ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
 		})
-		if (send.Clicked() || in.Submitted()) && ready {
-			a.sendComment(cs)
-		}
 	})
 }
 
@@ -146,7 +151,9 @@ func (a *app) sendComment(cs *commentState) {
 			cs.total++
 			// It shows first of the latest, which come to it.
 			cs.showNewest(true)
-			cs.scrollNew.ScrollTo(0, 0, motionPage)
+			if cs.scrollNew != nil {
+				cs.scrollNew.ScrollTo(0, 0, motionPage)
+			}
 		})
 	}()
 }
@@ -161,34 +168,35 @@ func commentFailure(err error) string {
 
 // commentDelete is the button on a comment of the listener's own that
 // deletes it: a first click asks, a second within a few seconds deletes.
-func (a *app) commentDelete(c *ui.Context, cs *commentState, cm *music.Comment) {
+func (a *app) commentDelete(cs *commentState, cm *music.Comment) {
 	ink := a.cmInk()
-	if a.profile == nil || cs.source != accountSource() || cm.AuthorID != a.profile.ID || cm.ID == "" {
-		return
-	}
+	id, author := cm.ID, cm.AuthorID
 	d := &cs.draft
-	now := c.Now()
-	armed := d.armed == cm.ID && now.Before(d.armedTill)
-	if armed {
-		c.After(d.armedTill.Sub(now))
-	}
-	label, fg := "删除", ink.Alpha(0.42)
-	if armed {
-		label, fg = "确认删除", a.pal.accent
-	}
-	b := ui.ButtonBase(c.Key("delete")).Padding(3, 6).Margin(-3, 0).Radius(999).FocusRing(false).Label(label + "评论")
-	if b.Hovered() && !armed {
-		fg = ink.Alpha(0.8)
-	}
-	b.Children(func() { ui.Text(c, label).FontSize(12).TextColor(fg) })
-	if b.Clicked() {
-		if armed {
-			d.armed = ""
-			a.removeComment(cs, cm.ID)
-		} else {
-			d.armed, d.armedTill = cm.ID, now.Add(4*time.Second)
+	when(func() bool {
+		return a.profile != nil && cs.source == accountSource() && author == a.profile.ID && id != ""
+	}, func() {
+		asked := func() bool { return d.armed == id && time.Now().Before(d.armedTill) }
+		tick := ticking(func() time.Duration { return time.Until(d.armedTill) }, asked)
+		armed := now(func() bool { tick(); return asked() })
+		label := func() string {
+			if armed() {
+				return "确认删除"
+			}
+			return "删除"
 		}
-	}
+		ui.ButtonBase().Label(func() string { return label() + "评论" }).FocusRing(false).Style(s.Padding(3, 6), s.Margin(-3, 0), s.Radius(999),
+			s.TextColor(ink.Alpha(0.42)), s.Hover(s.TextColor(ink.Alpha(0.8))),
+			s.When(armed, s.TextColor(pal.accent), s.Hover(s.TextColor(pal.accent)))).Children(func() {
+			ui.Text(label).Style(s.FontSize(12))
+		}).OnClick(func() {
+			if asked() {
+				d.armed = ""
+				a.removeComment(cs, id)
+			} else {
+				d.armed, d.armedTill = id, time.Now().Add(4*time.Second)
+			}
+		})
+	})
 }
 
 // removeComment deletes the listener's comment id, from the list at once,
@@ -232,33 +240,19 @@ func (a *app) removeComment(cs *commentState, id string) {
 // commentCountButton is a speech bubble with how many comments the song
 // has, by its heart in Now Playing: a click brings the comments out in
 // their drawer, at the right, and another puts them away.
-func (a *app) commentCountButton(c *ui.Context, tr *music.Track, size float32, color ui.Color) ui.Element {
-	if !commentable(tr) {
-		return ui.Box(c)
-	}
-	n := 0
-	if cs := a.commentsFor(tr); cs.loaded && installedSource(tr.Source) {
-		n = cs.total
-	}
-	wrap := ui.Box(c).Width(countSlot(size, true)).Height(size + 16).AlignItems(ui.Start)
-	wrap.Children(func() {
-		on := a.npCommentsOut()
-		tint := color
-		if on {
-			tint = white
+func (a *app) commentCountButton(tr func() *music.Track, size float32, color func() s.Color) ui.Element {
+	return a.commentsButton(tr, size, now(func() s.Color {
+		if a.npCommentsOut() {
+			return white
 		}
-		if commentIcon(c, size, tint, n > 0).Clicked() {
-			if on {
-				a.npComments = false
-			} else {
-				a.openNpComments()
-			}
-		}
-		if n > 0 {
-			notchCount(c.Key("comment-count"), commentBadge(n), size, tint)
+		return color()
+	}), just(true), func() {
+		if a.npCommentsOut() {
+			a.npComments = false
+		} else {
+			a.openNpComments()
 		}
 	})
-	return wrap
 }
 
 // commentBadge is a count as NetEase's apps show one by a button: up to
@@ -282,50 +276,63 @@ func commentBadge(n int) string {
 // button does, and again puts them away; on Now Playing, they come out in
 // its own drawer.
 // Without counted, the count is only in its tooltip.
-func (a *app) barCommentButton(c *ui.Context, tr *music.Track, size float32, color ui.Color, counted bool) ui.Element {
-	if !commentable(tr) {
-		return ui.Box(c)
-	}
-	cs := a.commentsFor(tr)
-	loaded := cs.loaded && installedSource(tr.Source)
-	n := 0
-	if loaded {
-		n = cs.total
-	}
-	shown := n
-	if !counted {
-		shown = 0
-	}
-	wrap := ui.Box(c).Width(countSlot(size, counted)).Height(size + 16).AlignItems(ui.Start).Label("播放栏评论")
-	wrap.Children(func() {
-		if !a.nowPlaying && a.songCommentsOut(tr.Key()) {
-			color = a.pal.text
+func (a *app) barCommentButton(tr func() *music.Track, size float32, color func() s.Color, counted func() bool) ui.Element {
+	return a.commentsButton(tr, size, now(func() s.Color {
+		if t := tr(); !a.nowPlaying && t != nil && a.songCommentsOut(t.Key()) {
+			return a.pal.text
 		}
-		button := commentIcon(c, size, color, shown > 0)
-		if loaded {
-			button.Tooltip(fmt.Sprintf("%d 条评论", n))
+		return color()
+	}), counted, func() {
+		if a.nowPlaying {
+			a.openNpComments()
+		} else {
+			a.toggleSongComments(*tr())
 		}
-		if button.Clicked() {
-			if a.nowPlaying {
-				a.openNpComments()
-			} else {
-				a.toggleSongComments(*tr)
-			}
+	}).Label("播放栏评论")
+}
+
+// commentsButton is the speech bubble of the comments of the song tr is, if
+// it can have any, which press opens: how many there are sits in its notch
+// if counted.
+func (a *app) commentsButton(tr func() *music.Track, size float32, color func() s.Color, counted func() bool, press func()) ui.Element {
+	total := now(func() int {
+		t := tr()
+		if t == nil || !commentable(t) {
+			return -1
 		}
-		if shown > 0 {
-			notchCount(c.Key("comment-count"), commentBadge(n), size, color)
+		if cs := a.commentsFor(t); cs.loaded && installedSource(t.Source) {
+			return cs.total
 		}
+		return -1
 	})
-	return wrap
+	notched := func() bool { return counted() && total() > 0 }
+	has := now(func() bool { t := tr(); return t != nil && commentable(t) })
+	return ui.Box().Style(s.Height(size+16), s.Align(s.Start), s.Width(func() float32 {
+		if !has() {
+			return 0
+		}
+		return countSlot(size, counted())
+	})).Children(func() {
+		ui.Show(has, func() {
+			commentIcon(size, color, notched).OnClick(press).Tooltip(func() string {
+				if n := total(); n >= 0 {
+					return fmt.Sprintf("%d 条评论", n)
+				}
+				return "评论"
+			})
+			ui.Show(notched, func() { notchCount(func() string { return commentBadge(total()) }, size, color) })
+		})
+	})
 }
 
 // commentIcon is the speech bubble of the comments, a little smaller than
 // the heart beside it, in a button as big as the heart's; notched, its
 // upper right is open for the count.
-func commentIcon(c *ui.Context, size float32, color ui.Color, notched bool) ui.Element {
-	icon := iconComment
-	if notched {
-		icon = iconCommentNotch
-	}
-	return iconButton(c.Key("comments"), icon, size*0.9, color, "评论").Size(size+16, size+16)
+func commentIcon(size float32, color func() s.Color, notched func() bool) ui.Element {
+	return iconButton(func() *ui.SVG {
+		if notched() {
+			return iconCommentNotch
+		}
+		return iconComment
+	}, size*0.9, color, "评论").Style(square(size + 16))
 }

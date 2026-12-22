@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -32,6 +32,7 @@ func TestPrivateMessagesLetGoOfStickers(t *testing.T) {
 
 	a.requestPrivateClose()
 	for range 30 { // the exit animation, frame by frame
+		a.redraw()
 		tt.Advance(100 * time.Millisecond)
 		tt.Frame()
 	}

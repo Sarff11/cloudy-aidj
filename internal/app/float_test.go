@@ -5,8 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -18,21 +17,21 @@ func TestMiniSeeksAndSetsVolume(t *testing.T) {
 	a.settings = defaultSettings()
 	a.volume = 0.8
 	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000})})
-	tt := nui.NewTester(a.miniView, miniW, miniH)
+	tt := ui.NewTester(a.miniView, miniW, miniH)
 	defer tt.Close()
 	tt.Advance(time.Second)
 
-	bar, ok := tt.AccessByRole(nui.RoleSlider, "播放进度")
+	bar, ok := tt.AccessByRole(ui.RoleSlider, "播放进度")
 	if !ok {
 		t.Fatal("no progress")
 	}
-	at := func(r nui.Rect, k float32) nui.Point { return nui.Point{X: r.X + r.W*k, Y: r.Y + r.H/2} }
+	at := func(r ui.Rect, k float32) ui.Point { return ui.Point{X: r.X + r.W*k, Y: r.Y + r.H/2} }
 	tt.Drag(at(bar.Bounds, 0.25), at(bar.Bounds, 0.75))
 	if got := a.pl.Position(); got < 140*time.Second || got > 160*time.Second {
 		t.Errorf("dragged to three quarters of 200s, at %v", got)
 	}
 
-	vol, ok := tt.AccessByRole(nui.RoleSlider, "音量")
+	vol, ok := tt.AccessByRole(ui.RoleSlider, "音量")
 	if !ok {
 		t.Fatal("no volume slider")
 	}
@@ -60,15 +59,15 @@ func TestMiniCoverHoverAndRestore(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newTestApp()
 			a.settings = defaultSettings()
-			a.art.add("mini-cover-art", &artwork{bmp: ui.NewBitmap(coverTestImage()), pic: nui.NewBitmap(coverTestImage()), used: time.Now(), size: 1})
+			a.art.add("mini-cover-art", &artwork{bmp: ui.NewBitmap(coverTestImage()), used: time.Now(), size: 1})
 			a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "Flower of Life", Album: music.Album{ImageURL: "mini-cover-art"}, Duration: 200000})})
 
 			restored := 0
 			restoreFromMini = func(*app) { restored++ }
 
-			tt := nui.NewTester(a.miniView, float32(tc.w), float32(tc.h))
+			tt := ui.NewTester(a.miniView, float32(tc.w), float32(tc.h))
 			defer tt.Close()
-			tt.SetPreferences(nui.Preferences{ReduceMotion: true})
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			tt.Advance(time.Second)
 
 			cover, ok := tt.Find("迷你窗口封面")
@@ -115,7 +114,7 @@ func TestTopBarMiniButton(t *testing.T) {
 		if mini.W == 0 || mini.Y > 60 || mini.X+mini.W > settings.X {
 			t.Fatalf("%d: no mini button left of settings in the top bar: mini=%+v settings=%+v", width, mini, settings)
 		}
-		tt.ClickAt(mini.X+mini.W/2, mini.Y+mini.H/2)
+		tt.ClickAt(ui.Point{X: mini.X + mini.W/2, Y: mini.Y + mini.H/2})
 		if opened != 1 {
 			t.Fatalf("%d: clicking it opened the mini window %d times", width, opened)
 		}

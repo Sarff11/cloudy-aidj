@@ -2,7 +2,9 @@
 
 package app
 
-import "runtime"
+import (
+	"runtime"
+)
 
 // osVersion names the system as feedback tells it.
 func osVersion() string { return runtime.GOOS }

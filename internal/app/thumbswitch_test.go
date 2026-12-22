@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 // The events Windows 11 (26200) sent as Alt+Tab opened and closed, and as
 // the taskbar showed a thumbnail, as a probe recorded them for 1.3.3.

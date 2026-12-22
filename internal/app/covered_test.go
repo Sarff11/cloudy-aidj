@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -28,21 +28,25 @@ func TestCoveredPageKeepsItsPlace(t *testing.T) {
 
 	for _, r := range []route{{page: pagePlaylist, ref: neteaseRef(42)}, {page: pageCharts}} {
 		a.open(r)
+		a.redraw()
 		tt.Frame()
-		tt.Wheel(700, 400, 0, 2400)
+		tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 2400)
 		tt.Advance(time.Second)
 		tt.Frame()
 		before := shown(tt)
 
 		a.nowPlaying = true
+		a.redraw()
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
-		if tt.HasText("为你推荐") {
-			t.Errorf("%+v: the sidebar is built under Now Playing", r)
+		// The page is kept, not painted.
+		if !a.npCovers() {
+			t.Errorf("%+v: the page is painted under Now Playing", r)
 		}
 
 		a.nowPlaying = false
+		a.redraw()
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -69,7 +73,8 @@ func shown(tt *ui.Tester) string {
 // firstShown returns what a's page shows unscrolled.
 func firstShown(a *app) string {
 	b := *a
-	b.trackList, b.pageScroll = ui.ListState{}, ui.ScrollState{}
+	b.trackList, b.pageScroll = trackListAt{}, ui.NewScrollState()
+	b.live = nil // a window of its own
 	tt := ui.NewTester(b.view, 1200, 800)
 	tt.Frame()
 	return shown(tt)

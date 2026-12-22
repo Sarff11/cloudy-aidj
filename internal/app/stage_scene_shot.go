@@ -6,7 +6,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // sceneG draws a frame of 换景: the stage W by H, at t seconds into the
@@ -39,8 +40,8 @@ type sceneG struct {
 	// letters, when a set gives it, draws the main word in the set's own
 	// type, in place of word; misreg, when not clear, prints every word a
 	// second time in it, a little off, as a press out of register does.
-	letters func(it *sceneItem, x, y, rot, k float64, c ui.Color)
-	misreg  ui.Color
+	letters func(it *sceneItem, x, y, rot, k float64, c style.Color)
+	misreg  style.Color
 }
 
 // A sim is a move, turn and uniform scale: a point goes to (x, y) plus
@@ -66,7 +67,7 @@ func (a sim) apply(x, y float64) (float64, float64) {
 	return a.x + a.s*(c*x-sn*y), a.y + a.s*(sn*x+c*y)
 }
 
-func (a sim) transform() ui.Transform {
+func (a sim) transform() ui.Matrix {
 	return ui.Scaling(f32(a.s), f32(a.s)).Then(ui.Rotation(f32(a.r * 180 / math.Pi))).Then(ui.Translation(f32(a.x), f32(a.y)))
 }
 
@@ -79,7 +80,7 @@ func (g *sceneG) in(f sim, fn func()) {
 	}
 	saved := g.cur
 	g.cur = g.at().of(f)
-	g.p.Transform(f.transform(), 0, 0, fn)
+	g.p.Transform(f.transform(), fn)
 	g.cur = saved
 }
 
@@ -127,33 +128,33 @@ func (g *sceneG) withAlpha(k float64, fn func()) {
 	g.a = saved
 }
 
-func (g *sceneG) col(c ui.Color) ui.Color { return c.Alpha(f32(g.a)) }
+func (g *sceneG) col(c style.Color) style.Color { return c.Alpha(f32(g.a)) }
 
-func (g *sceneG) rect(x, y, w, h float64, c ui.Color) {
+func (g *sceneG) rect(x, y, w, h float64, c style.Color) {
 	g.grow(x, y, w, h)
 	g.p.Fill(ui.Rect{X: f32(x), Y: f32(y), W: f32(w), H: f32(h)}, g.col(c), 0)
 }
 
-func (g *sceneG) rrect(x, y, w, h, r float64, c ui.Color) {
+func (g *sceneG) rrect(x, y, w, h, r float64, c style.Color) {
 	g.grow(x, y, w, h)
 	g.p.Fill(ui.Rect{X: f32(x), Y: f32(y), W: f32(w), H: f32(h)}, g.col(c), f32(r))
 }
 
-func (g *sceneG) circle(x, y, r float64, c ui.Color) {
+func (g *sceneG) circle(x, y, r float64, c style.Color) {
 	g.p.Fill(ui.Rect{X: f32(x - r), Y: f32(y - r), W: f32(2 * r), H: f32(2 * r)}, g.col(c), f32(r))
 }
 
-func (g *sceneG) ring(x, y, r, width float64, c ui.Color) {
-	g.p.Stroke(ui.Rect{X: f32(x - r), Y: f32(y - r), W: f32(2 * r), H: f32(2 * r)}, g.col(c), f32(r), f32(width))
+func (g *sceneG) ring(x, y, r, width float64, c style.Color) {
+	g.p.Border(ui.Rect{X: f32(x - r), Y: f32(y - r), W: f32(2 * r), H: f32(2 * r)}, g.col(c), f32(width), f32(r))
 }
 
-func (g *sceneG) line(x0, y0, x1, y1, width float64, c ui.Color) {
+func (g *sceneG) line(x0, y0, x1, y1, width float64, c style.Color) {
 	g.p.Line(f32(x0), f32(y0), f32(x1), f32(y1), f32(width), g.col(c))
 }
 
 // fillBg fills the stage and a margin around it, for the camera's moves
 // not to show its edges.
-func (g *sceneG) fillBg(c ui.Color) {
+func (g *sceneG) fillBg(c style.Color) {
 	g.rect(-g.W*0.15, -g.H*0.15, g.W*1.3, g.H*1.3, c)
 }
 
@@ -169,7 +170,7 @@ func pan(f sim, x, y, w, h, radius float64) scenePan {
 	return scenePan{f: f, r: ui.Rect{X: f32(x), Y: f32(y), W: f32(max(w, 0)), H: f32(max(h, 0))}, radius: radius}
 }
 
-func (g *sceneG) fillPan(p scenePan, c ui.Color) {
+func (g *sceneG) fillPan(p scenePan, c style.Color) {
 	g.in(p.f, func() { g.p.Fill(p.r, g.col(c), f32(p.radius)) })
 }
 
@@ -244,8 +245,8 @@ func (p *scenePlan) flash(s string) *sceneText {
 
 func (p *scenePlan) shape(s string) *sceneText {
 	font := ui.Font{Family: p.family, Size: sceneRef, Weight: sceneWeight}
-	lay := ui.ShapeText(s, font, 0)
-	w, h := lay.Size()
+	lay := ui.ShapeText(s, style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(font.Weight)), 0)
+	w, h := lay.Width, lay.Height
 	m := font.Metrics()
 	return &sceneText{s: s, family: p.family, lays: [len(sceneTiers)]*ui.TextLayout{lay},
 		w: float64(w), base: float64((h-m.Ascent-m.Descent)/2 + m.Ascent)}
@@ -261,18 +262,18 @@ func (t *sceneText) at(size, scale float64) (*ui.TextLayout, float64) {
 		i++
 	}
 	if t.lays[i] == nil {
-		t.lays[i] = ui.ShapeText(t.s, ui.Font{Family: t.family, Size: f32(sceneTiers[i]), Weight: sceneWeight}, 0)
+		t.lays[i] = ui.ShapeText(t.s, style.Of(style.Font(t.family), style.FontSize(f32(sceneTiers[i])), style.FontWeight(sceneWeight)), 0)
 	}
 	return t.lays[i], sceneTiers[i]
 }
 
 // word draws t size big, its middle at (x, y), turned by rot and scaled
 // by k more.
-func (g *sceneG) word(t *sceneText, size, x, y, rot, k float64, c ui.Color) {
+func (g *sceneG) word(t *sceneText, size, x, y, rot, k float64, c style.Color) {
 	g.wordXY(t, size, x, y, rot, k, k, c)
 }
 
-func (g *sceneG) wordXY(t *sceneText, size, x, y, rot, kx, ky float64, c ui.Color) {
+func (g *sceneG) wordXY(t *sceneText, size, x, y, rot, kx, ky float64, c style.Color) {
 	s := size / sceneRef
 	tf := ui.Scaling(f32(s*kx), f32(s*ky)).Then(ui.Rotation(f32(rot * 180 / math.Pi))).Then(ui.Translation(f32(x), f32(y)))
 	if g.boxing {
@@ -288,7 +289,7 @@ func (g *sceneG) wordXY(t *sceneText, size, x, y, rot, kx, ky float64, c ui.Colo
 	lay, tier := t.at(size*max(math.Abs(kx), math.Abs(ky))*g.at().s, float64(g.p.Scale()))
 	m := tier / sceneRef
 	tf = ui.Scaling(f32(1/m), f32(1/m)).Then(tf)
-	g.p.Transform(tf, 0, 0, func() { g.p.TextLayout(lay, f32(-t.w/2*m), f32((35-t.base)*m), g.col(c)) })
+	g.p.Transform(tf, func() { g.p.Text(lay, f32(-t.w/2*m), f32((35-t.base)*m), g.col(c)) })
 }
 
 // A sceneItem is a word, or in a column a character, as a shot lays it
@@ -683,7 +684,7 @@ func scrambled(text string, seed, t float64) string {
 // they are sung, heroCol for the main word sung, acc the accents of the
 // entries. par is how far the shot has moved, for the near words to move
 // more.
-func (g *sceneG) drawLine(s *sceneShot, L *sceneLayout, k int, col, heroCol, acc ui.Color, par [2]float64) {
+func (g *sceneG) drawLine(s *sceneShot, L *sceneLayout, k int, col, heroCol, acc style.Color, par [2]float64) {
 	t := g.t
 	entry := sceneEntries[k][s.idx%3]
 	g.in(L.frame(), func() {
@@ -715,7 +716,7 @@ func (g *sceneG) drawLine(s *sceneShot, L *sceneLayout, k int, col, heroCol, acc
 			if it.hero {
 				hp = heroPop(u)
 			}
-			put := func(txt *sceneText, k, ox, oy, r float64, c ui.Color, a float64) {
+			put := func(txt *sceneText, k, ox, oy, r float64, c style.Color, a float64) {
 				g.withAlpha(a, func() {
 					x, y, r := x+ox, y+oy, r+it.rot
 					if g.misreg.A > 0 {
@@ -738,7 +739,7 @@ func (g *sceneG) drawLine(s *sceneShot, L *sceneLayout, k int, col, heroCol, acc
 					return
 				}
 				o := it.size * 0.07 * math.Exp(-u*9) * g.beat
-				for j, cc := range []ui.Color{ui.Hex("#ff2d55"), ui.Hex("#19d3ff")} {
+				for j, cc := range []style.Color{style.Hex("#ff2d55"), style.Hex("#19d3ff")} {
 					d := o * float64(j*2-1)
 					g.withAlpha(0.85*a, func() { g.wordXY(it.t, it.size, x+d, y, it.rot, k*flip, k, cc) })
 				}
@@ -787,7 +788,7 @@ func (g *sceneG) drawLine(s *sceneShot, L *sceneLayout, k int, col, heroCol, acc
 					box(func() {
 						g.withAlpha(1-bout, func() {
 							g.grow(-bw*sc/2, -bh*sc/2, bw*sc, bh*sc)
-							g.p.Stroke(ui.Rect{X: f32(-bw * sc / 2), Y: f32(-bh * sc / 2), W: f32(bw * sc), H: f32(bh * sc)}, g.col(acc), 0, 1.5)
+							g.p.Border(ui.Rect{X: f32(-bw * sc / 2), Y: f32(-bh * sc / 2), W: f32(bw * sc), H: f32(bh * sc)}, g.col(acc), 1.5, 0)
 						})
 					})
 				}
@@ -808,7 +809,7 @@ func (g *sceneG) drawLine(s *sceneShot, L *sceneLayout, k int, col, heroCol, acc
 				}
 				for j, m := range [2]struct {
 					d  float64
-					c  ui.Color
+					c  style.Color
 					hh float64
 				}{{0, acc, 1}, {0.05, col, 0.3}} {
 					_ = j
@@ -961,7 +962,7 @@ func sceneSetOf(g *sceneG, s *sceneShot) int { return g.setOf(s.sec) }
 
 // heroFrame frames shot s's main word as it lands: a box, or corner
 // brackets.
-func (g *sceneG) heroFrame(k int, s *sceneShot, brackets bool, c ui.Color, par [2]float64) {
+func (g *sceneG) heroFrame(k int, s *sceneShot, brackets bool, c style.Color, par [2]float64) {
 	if s == nil || len(s.words) == 0 {
 		return
 	}
@@ -987,7 +988,7 @@ func (g *sceneG) heroFrame(k int, s *sceneShot, brackets bool, c ui.Color, par [
 	g.in(sim{x: rx, y: ry, r: L.rot, s: 1}, func() {
 		g.withAlpha(e, func() {
 			if !brackets {
-				g.p.Stroke(ui.Rect{X: f32(x0), Y: f32(y0), W: f32(ww), H: f32(hh)}, g.col(c), 0, 1.5)
+				g.p.Border(ui.Rect{X: f32(x0), Y: f32(y0), W: f32(ww), H: f32(hh)}, g.col(c), 1.5, 0)
 				g.rect(x0-3, y0-3, 6, 6, c)
 				g.rect(x0+ww-3, y0+hh-3, 6, 6, c)
 				return
@@ -1164,7 +1165,7 @@ func (g *sceneG) panBox(f sim, r ui.Rect) [4]float64 {
 // drawShots draws the shots of section si in view: each one's
 // composition, its words, and the words over its panels again in their
 // colors.
-func (g *sceneG) drawShots(si int, comp sceneComp, words sceneLine, ink ui.Color) {
+func (g *sceneG) drawShots(si int, comp sceneComp, words sceneLine, ink style.Color) {
 	cur, _, prev := g.shotState(si)
 	k := g.setOf(si)
 	for _, s := range []*sceneShot{prev, cur} {
@@ -1245,7 +1246,7 @@ func (g *sceneG) drawShots(si int, comp sceneComp, words sceneLine, ink ui.Color
 }
 
 // countdown counts 3, 2, 1 into a loud section after a quieter one.
-func (g *sceneG) countdown(si int, ink ui.Color) {
+func (g *sceneG) countdown(si int, ink style.Color) {
 	sec := &g.plan.secs[si]
 	if sec.role != 2 || si == 0 || g.plan.secs[si-1].role == 2 || sec.first == nil || g.still {
 		return
@@ -1278,7 +1279,7 @@ func (g *sceneG) countdown(si int, ink ui.Color) {
 
 // wmark draws shot s's watermark: another line's main word, huge and
 // faint, drifting.
-func (g *sceneG) wmark(s *sceneShot, xf shotXf, c ui.Color, alpha float64) {
+func (g *sceneG) wmark(s *sceneShot, xf shotXf, c style.Color, alpha float64) {
 	if s.wm == "" {
 		return
 	}

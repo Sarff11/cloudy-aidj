@@ -8,9 +8,9 @@ import (
 // A tap on the cover closes Now Playing, as the chevron does.
 func TestTapCoverCloses(t *testing.T) {
 	a, tt, r := coverApp(t)
-	tt.Press(r.X+r.W/2, r.Y+r.H/2)
+	tt.Press(r.Center(), 0)
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(r.X+r.W/2, r.Y+r.H/2)
+	tt.Release(r.Center())
 	tt.Frame()
 	if a.nowPlaying {
 		t.Fatal("still open after a tap on the cover")

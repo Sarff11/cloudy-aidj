@@ -5,8 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -129,8 +128,8 @@ func TestDeskToolsOnEverySide(t *testing.T) {
 		}
 		body.Y = a.deskBodyTop()
 		a.desk.bodyAt = body
-		shown := nui.NewSignal(false)
-		tt := nui.NewTester(func() { a.deskTools(newLive(), newLive(), shown.Get) }, float32(w), float32(h))
+		shown := ui.NewSignal(false)
+		tt := ui.NewTester(func() { a.deskTools(newLive(), newLive(), shown.Get) }, float32(w), float32(h))
 		defer tt.Close()
 		tt.Frame()
 		shown.Set(true)
@@ -185,10 +184,10 @@ func TestDeskToolsTakeTheirClicks(t *testing.T) {
 		if vertical {
 			w, h = deskVW, deskVH
 		}
-		tt := nui.NewTester(a.deskView, float32(w), float32(h))
+		tt := ui.NewTester(a.deskView, float32(w), float32(h))
 		defer tt.Close()
 		tt.Frame()
-		body := nui.Rect(a.desk.bodyAt)
+		body := ui.Rect(a.desk.bodyAt)
 		tt.MoveTo(body.Center())
 		tt.Advance(100 * time.Millisecond)
 		if err := tt.Click("锁定桌面歌词"); err != nil {
@@ -215,12 +214,12 @@ func TestDeskToolsHoverAgain(t *testing.T) {
 	a.settings = defaultSettings()
 	a.settings.DeskLyrics = true
 	a.motion = motionFull
-	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+	tt := ui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
 	defer tt.Close()
 	settle := func() { tt.Advance(512 * time.Millisecond) }
 	settle()
 	for range 2 {
-		tt.MoveTo(nui.Rect(a.desk.bodyAt).Center())
+		tt.MoveTo(ui.Rect(a.desk.bodyAt).Center())
 		settle()
 		if a.desk.toolsAt.W <= 0 {
 			t.Fatal("tools missing on hover")
@@ -237,7 +236,7 @@ func TestDeskToolsHoverAgain(t *testing.T) {
 		if a.settings.DeskStyle == before {
 			t.Fatal("style did not change")
 		}
-		tt.MoveTo(nui.Point{X: -10, Y: -10})
+		tt.MoveTo(ui.Point{X: -10, Y: -10})
 		settle()
 		if tt.Image().RGBAAt(x, y) == painted {
 			t.Fatal("hover did not paint the toolbar over the empty margin")

@@ -6,9 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -56,12 +55,12 @@ func (a *app) openMiniMore() {
 	w, h := miniMoreW+2*deskMoreEdge, miniMoreH+2*deskMoreEdge
 	var win *mygo.Window
 	if a.tray != nil {
-		win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Focusable: true, Width: w, Height: h, Content: nui.View(a.miniMoreView)})
+		win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Focusable: true, Width: w, Height: h, Content: ui.View(a.miniMoreView)})
 	} else {
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Title: mygo.App.Name() + " 迷你窗口设置", Panel: true, Hidden: true, Frameless: true, Transparent: true,
 			DisableShadow: true, DisableResize: true, AlwaysOnTop: true, SkipTaskbar: true,
-			Width: w, Height: h, Content: nui.View(a.miniMoreView),
+			Width: w, Height: h, Content: ui.View(a.miniMoreView),
 		})
 	}
 	win.OnClose(func(e *mygo.CloseEvent) {
@@ -157,11 +156,11 @@ func (a *app) miniMoreView() {
 	l := newLive()
 	a.more.miniMore.live = l
 	st := &a.settings
-	lamp := func() ui.Color { return a.pal.accent }
+	lamp := func() s.Color { return a.pal.accent }
 	a.nFloatTheme(l, true)
 	a.nPane(l, deskMoreEdge, func() {
 		nPaneHead("迷你窗口", func() { a.post(a.closeMiniMore) })
-		nui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 14, 14, 14)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 14, 14, 14)).Children(func() {
 			nGroup("窗口", func() {
 				nToggle(l, "固定在桌面", nil, func() bool { return st.MiniDesk }, lamp, func() {
 					st.MiniDesk = !st.MiniDesk
@@ -206,43 +205,43 @@ func (a *app) miniQueueSongs() ([]miniQueueSong, int) {
 // miniQueue is the queue, in the order it plays, the song playing lit and
 // in view as it opens: a click plays another.
 func (a *app) miniQueue(l *live) {
-	songs := nui.NewMemoFunc(from(l, func() []miniQueueSong {
+	songs := ui.NewMemoFunc(from(l, func() []miniQueueSong {
 		songs, _ := a.miniQueueSongs()
 		return songs
 	}), slices.Equal)
-	cur := nui.NewMemo(from(l, func() int {
+	cur := ui.NewMemo(from(l, func() int {
 		_, cur := a.pl.PlayOrder()
 		return cur
 	}))
 	some := func() bool { return len(songs.Get()) > 0 }
-	nui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(7), s.Margin(14, 0, 0, 0)).Children(func() {
-		nui.Text(func() string {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(7), s.Margin(14, 0, 0, 0)).Children(func() {
+		ui.Text(func() string {
 			if n := len(songs.Get()); n > 0 {
 				return fmt.Sprintf("待播清单 · %d 首", n)
 			}
 			return "待播清单"
 		}).Style(nHeading)
-		nui.Column().Style(nGroupCard, s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
-			nui.Show(some, func() {
-				list := nui.List(songs, func(t miniQueueSong) int { return t.at }, func(t miniQueueSong, r nui.ListRow) {
+		ui.Column().Style(nGroupCard, s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+			ui.Show(some, func() {
+				list := ui.List(songs, func(t miniQueueSong) int { return t.at }, func(t miniQueueSong, r ui.ListRow) {
 					a.miniQueueRow(l, t, func() bool { return r.Index() == cur.Get() })
 				})
 				list.RowHeight(miniMoreRowH+2).Style(s.Grow(1), s.Padding(4))
 				seen := false
-				nui.Watch(cur.Get, func(at, _ int) {
+				ui.Watch(cur.Get, func(at, _ int) {
 					if at < 0 {
 						return
 					}
 					if !seen {
 						list.ScrollTo(max(at-1, 0), s.Start)
 					} else if first, last := list.Visible(); at <= first || at >= last {
-						list.ScrollTo(at, s.Center, nui.Smooth)
+						list.ScrollTo(at, s.Center, ui.Smooth)
 					}
 					seen = true
 				})
 			}, func() {
-				nui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					nui.Text("待播清单是空的").Style(s.FontSize(12.5), s.TextColor(nWhite(0.45)))
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text("待播清单是空的").Style(s.FontSize(12.5), s.TextColor(nWhite(0.45)))
 				})
 			})
 		})
@@ -251,10 +250,10 @@ func (a *app) miniQueue(l *live) {
 
 // miniQueueRow is a song of the panel's queue.
 func (a *app) miniQueueRow(l *live, t miniQueueSong, playing func() bool) {
-	row := nui.ButtonBase().Label(t.name).Checked(playing).OnClick(func() { a.miniQueuePlay(t, playing()) })
+	row := ui.ButtonBase().Label(t.name).Checked(playing).OnClick(func() { a.miniQueuePlay(t, playing()) })
 	row.Style(
 		s.Width(s.Fill), s.Height(miniMoreRowH), s.MarginBottom(2), s.PaddingX(8), s.Gap(10), s.Radius(14),
-		s.Align(s.Center), s.Justify(s.Start), s.Background(nWhite(0)), nui.Animate(nCard),
+		s.Align(s.Center), s.Justify(s.Start), s.Background(nWhite(0)), ui.Animate(nCard),
 		s.Hover(s.Background(nWhite(0.05))), s.Checked(s.Background(nWhite(0.1))), a.nPress(0.99),
 	)
 	if t.grey {
@@ -262,12 +261,12 @@ func (a *app) miniQueueRow(l *live, t miniQueueSong, playing func() bool) {
 	}
 	row.Children(func() {
 		a.nCover(l, t.cover, 96, 32, 8, nWhite(0.08), nWhite(0.3))
-		nui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			nui.Text(t.name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(nWhite(0.86)),
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(t.name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(nWhite(0.86)),
 				s.When(playing, s.TextColor(nWhite(1))))
-			nui.Text(t.by).Style(s.FontSize(11.5), s.SingleLine(true), s.TextColor(nWhite(0.5)))
+			ui.Text(t.by).Style(s.FontSize(11.5), s.SingleLine(true), s.TextColor(nWhite(0.5)))
 		})
-		nui.Show(playing, func() { a.nPlayingBars(l) })
+		ui.Show(playing, func() { a.nPlayingBars(l) })
 	})
 }
 

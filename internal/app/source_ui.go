@@ -1,7 +1,8 @@
 package app
 
 import (
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
+
 	"github.com/nya-owo/cloudy/internal/music"
 )
 
@@ -64,11 +65,11 @@ func (a *app) missingPage(r route) string {
 	return "还没有可用音源，装一个插件才能" + action
 }
 
-func (a *app) addSourceButton(c *ui.Context) {
-	if ui.Button(c, "添加音源").Clicked() {
+func (a *app) addSourceButton() {
+	ui.Button("添加音源").OnClick(func() {
 		a.npComments, a.more.social.out = false, false
 		a.open(route{page: pageHome})
-	}
+	})
 }
 
 func accountSourceName() string {

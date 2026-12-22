@@ -1,6 +1,8 @@
 package app
 
-import "github.com/nya-owo/cloudy/internal/music"
+import (
+	"github.com/nya-owo/cloudy/internal/music"
+)
 
 // playRequest is what the listener asked to play before its songs had
 // loaded: a radio, a playlist, a podcast, a song shared or looked up. It

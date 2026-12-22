@@ -6,9 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 )
@@ -41,7 +40,7 @@ type tbState struct {
 // How the cover and the width change with the song.
 const tbCoverFade = 450 * time.Millisecond
 
-var tbGlide = nui.Animation{Spring: nui.SpringOptions{Duration: 450 * time.Millisecond}}
+var tbGlide = ui.Animation{Spring: ui.SpringOptions{Duration: 450 * time.Millisecond}}
 
 type tbWidthKey struct {
 	id    string
@@ -158,7 +157,7 @@ func (a *app) placeTaskbarLyrics() {
 // window, which never takes the keyboard. Being a child of the taskbar
 // once placed, its owner places it again only as it is resized or moves.
 func (a *app) openTaskbarLyrics() {
-	opts := mygo.FlyoutOptions{Hidden: true, Width: tbMinW, Height: 48, Content: nui.View(a.tbView)}
+	opts := mygo.FlyoutOptions{Hidden: true, Width: tbMinW, Height: 48, Content: ui.View(a.tbView)}
 	if a.tray != nil {
 		opts.Tray = a.tray
 	} else {
@@ -257,11 +256,11 @@ func tbSung(sh tbShown, pos time.Duration) float32 {
 
 // tbInk is the color of the taskbar lyrics' words: the taskbar's own, light
 // on a dark taskbar.
-func (a *app) tbInk() ui.Color {
+func (a *app) tbInk() s.Color {
 	if a.thumbDark {
 		return white
 	}
-	return ui.RGB(0, 0, 0)
+	return s.RGB(0, 0, 0)
 }
 
 const (
@@ -284,17 +283,17 @@ func (a *app) tbView() {
 	l := newLive()
 	t.live = l
 	a.nFloatTheme(l, true)
-	nui.Effect(func() { l.rev.Get(); a.followCover() })
+	ui.Effect(func() { l.rev.Get(); a.followCover() })
 	next := a.nLyricTick(l) // read again as the line changes, not on a clock
-	sh := nui.NewMemo(from(l, func() tbShown { next(); return a.tbLines() }))
+	sh := ui.NewMemo(from(l, func() tbShown { next(); return a.tbLines() }))
 	ink := from(l, a.tbInk)
-	left := nui.NewMemo(from(l, func() bool { _, left := t.layout.roomFor(a.settings.TaskbarLyricsSide); return left }))
+	left := ui.NewMemo(from(l, func() bool { _, left := t.layout.roomFor(a.settings.TaskbarLyricsSide); return left }))
 
 	// As wide as the song's longest line, between the shortest and the
 	// longest, gliding there as the song changes; the window, by the
 	// widgets, as wide at once as the lyrics grow, and narrower only once
 	// they have shrunk (by the tray it holds the room: placeTaskbarLyrics).
-	want := nui.NewMemo(from(l, func() float32 {
+	want := ui.NewMemo(from(l, func() float32 {
 		t.want = a.tbWidth()
 		if la := t.layout; la.ok && la.dpi > 0 {
 			// No wider than the room: the buttons at its end stay in it.
@@ -303,28 +302,28 @@ func (a *app) tbView() {
 		}
 		return t.want
 	}))
-	wide := nui.AnimateTo(want.Get, tbGlide)
+	wide := ui.AnimateTo(want.Get, tbGlide)
 	resize := func(w float32) {
 		if w != t.winW {
 			t.winW = w
 			a.post(a.placeTaskbarLyrics)
 		}
 	}
-	nui.Watch(want.Get, func(w, _ float32) {
+	ui.Watch(want.Get, func(w, _ float32) {
 		if w > t.winW {
 			resize(w)
 		}
 	})
-	nui.Watch(func() bool { return math.Abs(float64(wide.Get()-want.Get())) <= 0.5 }, func(there, _ bool) {
+	ui.Watch(func() bool { return math.Abs(float64(wide.Get()-want.Get())) <= 0.5 }, func(there, _ bool) {
 		if there {
 			resize(want.Peek())
 		}
 	})
 
-	over := nui.NewSignal(false)
-	shown := nui.AnimateTo(func() float32 { return b2f(over.Get()) }, nHover.Animation)
+	over := ui.NewSignal(false)
+	shown := ui.AnimateTo(func() float32 { return b2f(over.Get()) }, nHover.Animation)
 
-	nui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Font(from(l, a.nDeskFamily)),
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Font(from(l, a.nDeskFamily)),
 		s.Justify(func() s.Alignment {
 			if left.Get() {
 				return s.Start
@@ -333,9 +332,9 @@ func (a *app) tbView() {
 		})).Children(func() {
 		// Its input is on the lyrics alone: by the tray, the window holds
 		// more than them.
-		nui.Row().Style(s.Width(wide.Get), s.Shrink(0), s.Height(s.Fill), s.Align(s.Center), s.PaddingX(tbPad), s.Gap(tbGap)).
+		ui.Row().Style(s.Width(wide.Get), s.Shrink(0), s.Height(s.Fill), s.Align(s.Center), s.PaddingX(tbPad), s.Gap(tbGap)).
 			OnScroll(a.nScrollVolume).
-			ContextMenu(noMenu).OnMenuPress(func(nui.Point) { tbRightClick(a) }).
+			ContextMenu(noMenu).OnMenuPress(func(ui.Point) { tbRightClick(a) }).
 			OnHover(func(in bool) {
 				over.Set(in)
 				t.over = in
@@ -344,41 +343,41 @@ func (a *app) tbView() {
 				}
 			}).
 			Children(func() {
-				nui.ButtonBase().Label("打开 Cloudy").OnClick(a.showMain).FocusRing(false).
+				ui.ButtonBase().Label("打开 Cloudy").OnClick(a.showMain).FocusRing(false).
 					Style(s.Width(tbCover), s.Height(tbCover), s.Shrink(0), s.Cursor(s.CursorPointer)).
 					Children(func() { a.tbCoverArt(l, ink) })
-				nui.Box().PassThrough(true).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0),
-					nui.LiveOpacity(func() float32 { return 1 - 0.85*shown.Get() })).Children(func() {
+				ui.Box().PassThrough(true).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0),
+					ui.LiveOpacity(func() float32 { return 1 - 0.85*shown.Get() })).Children(func() {
 					first := true
-					nui.DynamicOn(func() string { return sh.Get().key }, func(string) {
+					ui.DynamicOn(func() string { return sh.Get().key }, func(string) {
 						a.tbWords(l, sh, ink, wide, !first)
 						first = false
 					})
 				})
-				nui.Show(func() bool { return shown.Get() > 0 }, func() { a.tbButtons(l, ink, shown, left) })
+				ui.Show(func() bool { return shown.Get() > 0 }, func() { a.tbButtons(l, ink, shown, left) })
 			})
 	})
 }
 
 // tbWords are the two lines of what sh now shows, main over sub, coming in
 // as those before go: as the desk lyrics' do (deskSwapPose), on their clock.
-func (a *app) tbWords(l *live, sh *nui.Memo[tbShown], ink func() ui.Color, wide *nui.Animated, coming bool) {
+func (a *app) tbWords(l *live, sh *ui.Memo[tbShown], ink func() s.Color, wide *ui.Animated, coming bool) {
 	// What they are, kept once the next come, as they go.
-	now := nui.NewSignal(sh.Peek())
-	nui.Watch(sh.Get, func(v, _ tbShown) {
+	now := ui.NewSignal(sh.Peek())
+	ui.Watch(sh.Get, func(v, _ tbShown) {
 		if v.key == now.Peek().key {
 			now.Set(v)
 		}
 	})
-	col := nui.Column().PassThrough(true).Style(s.Width(s.Fill), s.Gap(1), s.MinWidth(0))
+	col := ui.Column().PassThrough(true).Style(s.Width(s.Fill), s.Gap(1), s.MinWidth(0))
 	if level := a.nMotion(); level != motionOff {
 		dur, out, rise := deskSwapIn, deskSwapOut, float32(deskSwapRise)
 		if level != motionFull {
 			dur, out, rise = deskSwapLiteIn, deskSwapLiteIn, 0
 		}
 		col.Style(
-			nui.Animate(&nui.Transition{Opacity: true, Pose: true, ExitDuration: out,
-				Animation: nui.Animation{Duration: dur, Ease: nOutCubic, NonMotion: true}}),
+			ui.Animate(&ui.Transition{Opacity: true, Pose: true, ExitDuration: out,
+				Animation: ui.Animation{Duration: dur, Ease: nOutCubic, NonMotion: true}}),
 			s.Exit(s.Opacity(0), s.Y(-rise)))
 		if coming {
 			col.Style(s.Enter(s.Opacity(0), s.Y(rise)))
@@ -389,35 +388,35 @@ func (a *app) tbWords(l *live, sh *nui.Memo[tbShown], ink func() ui.Color, wide 
 		main := a.tbSlide(l, now, room, tbMainSize, 600, func(v tbShown) (string, bool) { return v.main, true })
 		sub := a.tbSlide(l, now, room, tbSubSize, 500, func(v tbShown) (string, bool) { return v.sub, v.subSung })
 		a.tbText(l, func() string { return now.Get().main }, tbMainSize, 600, ink, room, main)
-		nui.Show(func() bool { return now.Get().sub != "" }, func() {
-			a.tbText(l, func() string { return now.Get().sub }, tbSubSize, 500, func() ui.Color { return ink().Alpha(0.7) }, room, sub)
+		ui.Show(func() bool { return now.Get().sub != "" }, func() {
+			a.tbText(l, func() string { return now.Get().sub }, tbSubSize, 500, func() s.Color { return ink().Alpha(0.7) }, room, sub)
 		})
 	})
 }
 
 // tbText is a line of the taskbar lyrics, slid off along its room, or with
 // off -1, cut short.
-func (a *app) tbText(l *live, text func() string, size float32, weight int, color func() ui.Color, room func() float32, off *nui.Signal[float32]) {
-	st := s.Of(s.FontSize(size), s.FontWeight(weight), s.TextColor(func() s.Color { return nc(color()) }), s.SingleLine(true))
-	nui.Show(func() bool { return off.Get() < 0 }, func() {
-		nui.Text(text).Style(st, s.Ellipsis("…"))
+func (a *app) tbText(l *live, text func() string, size float32, weight int, color func() s.Color, room func() float32, off *ui.Signal[float32]) {
+	st := s.Of(s.FontSize(size), s.FontWeight(weight), s.TextColor(func() s.Color { return color() }), s.SingleLine(true))
+	ui.Show(func() bool { return off.Get() < 0 }, func() {
+		ui.Text(text).Style(st, s.Ellipsis("…"))
 	}, func() {
-		all := nui.NewMemo(from(l, func() nui.Point {
+		all := ui.NewMemo(from(l, func() ui.Point {
 			w, h := a.tbTextSize(text(), size, weight)
-			return nui.Point{X: w, Y: h}
+			return ui.Point{X: w, Y: h}
 		}))
 		h := func() float32 { return all.Get().Y }
-		box := nui.Box().PassThrough(true).Style(s.Width(room), s.Height(h), s.Overflow(s.Clip))
+		box := ui.Box().PassThrough(true).Style(s.Width(room), s.Height(h), s.Overflow(s.Clip))
 		box.Children(func() {
 			// As wide as the whole line: laid out in the room, it was cut short.
-			nui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(func() float32 { return all.Get().X + 1 }), s.Height(h),
-				nui.LivePose(func() s.Transform { return s.Transform{X: -max(off.Get(), 0)} }),
-			).Children(func() { nui.Text(text).Style(st) })
+			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(func() float32 { return all.Get().X + 1 }), s.Height(h),
+				ui.LivePose(func() s.Transform { return s.Transform{X: -max(off.Get(), 0)} }),
+			).Children(func() { ui.Text(text).Style(st) })
 		})
 		// Fading toward the ends it has more past.
 		fade := deskEdgeFade()
 		box.Effect(fade)
-		nui.Effect(func() {
+		ui.Effect(func() {
 			fade.set(max(off.Get(), 0), max(all.Get().X-room(), 0), false)
 			box.Repaint()
 		})
@@ -426,8 +425,8 @@ func (a *app) tbText(l *live, text func() string, size float32, weight int, colo
 
 // tbSlide is how far the line of now that of tells slides off along the
 // room, as it is sung, too long for it: -1 as it fits, or is not sung.
-func (a *app) tbSlide(l *live, now *nui.Signal[tbShown], room func() float32, size float32, weight int, of func(tbShown) (string, bool)) *nui.Signal[float32] {
-	c, off := nui.Current(), nui.NewSignal(float32(-1))
+func (a *app) tbSlide(l *live, now *ui.Signal[tbShown], room func() float32, size float32, weight int, of func(tbShown) (string, bool)) *ui.Signal[float32] {
+	c, off := ui.Current(), ui.NewSignal(float32(-1))
 	var at deskSlideState
 	// step slides the line to where it is sung and tells whether it is
 	// still moving.
@@ -439,7 +438,7 @@ func (a *app) tbSlide(l *live, now *nui.Signal[tbShown], room func() float32, si
 			return false
 		}
 		w, _ := a.tbTextSize(text, size, weight)
-		r := nui.Untrack(room)
+		r := ui.Untrack(room)
 		if w <= r+0.5 {
 			at = deskSlideState{}
 			off.Set(-1)
@@ -450,8 +449,8 @@ func (a *app) tbSlide(l *live, now *nui.Signal[tbShown], room func() float32, si
 		return moving
 	}
 	stop := func() {}
-	var loop *nui.FrameLoop
-	loop = nui.OnFrame(func(f nui.Frame) bool {
+	var loop *ui.FrameLoop
+	loop = ui.OnFrame(func(f ui.Frame) bool {
 		if step(f.Now) {
 			return true
 		}
@@ -463,7 +462,7 @@ func (a *app) tbSlide(l *live, now *nui.Signal[tbShown], room func() float32, si
 		}
 		return false
 	})
-	nui.Watch(func() [2]any { l.rev.Get(); return [2]any{now.Get(), room()} }, func(_, _ [2]any) { loop.Start() })
+	ui.Watch(func() [2]any { l.rev.Get(); return [2]any{now.Get(), room()} }, func(_, _ [2]any) { loop.Start() })
 	step(time.Now())
 	return off
 }
@@ -473,17 +472,17 @@ func (a *app) tbTextSize(text string, size float32, weight int) (w, h float32) {
 	if text == "" {
 		return 0, 0
 	}
-	l := nui.ShapeText(text, s.Of(s.Font(a.nDeskFamily()), s.FontSize(size), s.FontWeight(weight)), 0)
+	l := ui.ShapeText(text, s.Of(s.Font(a.nDeskFamily()), s.FontSize(size), s.FontWeight(weight)), 0)
 	return l.Width, l.Height
 }
 
 // tbCoverArt is the song's cover, the new one fading in over the one
 // before and growing to its size as the song changes.
-func (a *app) tbCoverArt(l *live, ink func() ui.Color) {
-	url := nui.NewMemo(from(l, a.shownCover))
-	was := nui.NewSignal("")
-	in := nui.NewAnimated(1, nui.Animation{Duration: tbCoverFade, Ease: nOutCubic})
-	nui.Watch(url.Get, func(_, before string) {
+func (a *app) tbCoverArt(l *live, ink func() s.Color) {
+	url := ui.NewMemo(from(l, a.shownCover))
+	was := ui.NewSignal("")
+	in := ui.NewAnimated(1, ui.Animation{Duration: tbCoverFade, Ease: nOutCubic})
+	ui.Watch(url.Get, func(_, before string) {
 		if before != "" && a.nMotion() != motionOff {
 			was.Set(before)
 			in.Jump(0)
@@ -491,23 +490,23 @@ func (a *app) tbCoverArt(l *live, ink func() ui.Color) {
 		}
 	})
 	art := func(url string) {
-		a.nCover(l, url, int(math.Ceil(tbCover*3)), tbCover, 8, nc(ink().Alpha(0.12)), nc(ink().Alpha(0)))
+		a.nCover(l, url, int(math.Ceil(tbCover*3)), tbCover, 8, ink().Alpha(0.12), ink().Alpha(0))
 	}
 	// Under the new one, whole: never a gap as that one loads.
-	nui.Show(func() bool { return in.Get() < 1 }, func() {
-		nui.Box().Style(s.Position(s.Absolute), s.Insets(0)).Children(func() { nui.DynamicOn(was.Get, art) })
+	ui.Show(func() bool { return in.Get() < 1 }, func() {
+		ui.Box().Style(s.Position(s.Absolute), s.Insets(0)).Children(func() { ui.DynamicOn(was.Get, art) })
 	})
-	nui.Box().Style(s.Position(s.Absolute), s.Insets(0), nui.LiveOpacity(in),
-		nui.LivePose(func() s.Transform { return s.Transform{Scale: 0.86 + 0.14*in.Get()} }),
-	).Children(func() { nui.DynamicOn(url.Get, art) })
+	ui.Box().Style(s.Position(s.Absolute), s.Insets(0), ui.LiveOpacity(in),
+		ui.LivePose(func() s.Transform { return s.Transform{Scale: 0.86 + 0.14*in.Get()} }),
+	).Children(func() { ui.DynamicOn(url.Get, art) })
 }
 
 // tbButtons are the song's buttons, over the words, coming in as the
 // pointer does: its heart, as the mini player's, then the previous song,
 // play or pause, the next. They keep to the side that stays put: by the
 // cover on the left, at the end by the tray.
-func (a *app) tbButtons(l *live, ink func() ui.Color, shown *nui.Animated, left *nui.Memo[bool]) {
-	nui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Gap(tbButtonGap), nui.LiveOpacity(shown),
+func (a *app) tbButtons(l *live, ink func() s.Color, shown *ui.Animated, left *ui.Memo[bool]) {
+	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Gap(tbButtonGap), ui.LiveOpacity(shown),
 		s.Dynamic(func() s.Attr {
 			if left.Get() {
 				return s.Left(tbPad + tbCover + tbGap - (tbButton-16)/2)
@@ -515,7 +514,7 @@ func (a *app) tbButtons(l *live, ink func() ui.Color, shown *nui.Animated, left 
 			return s.Right(tbPad)
 		})).Children(func() {
 		size := s.Of(s.Width(tbButton), s.Height(tbButton))
-		a.nLikeButton(l, a.pl.Current, just(float32(16)), ink, just(ui.Hex("#ff3b43"))).Style(size)
+		a.nLikeButton(l, a.pl.Current, just(float32(16)), ink, just(s.Hex("#ff3b43"))).Style(size)
 		a.nIconButton(just(iconPrev), just(float32(16)), ink, says("上一首"), a.did(a.pl.Prev)).Style(size)
 		a.nPlayButton(l, just(float32(18)), ink).Style(size)
 		a.nIconButton(just(iconNext), just(float32(16)), ink, says("下一首"), a.did(a.pl.Next)).Style(size)

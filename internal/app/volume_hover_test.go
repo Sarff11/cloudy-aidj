@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -22,12 +22,12 @@ func TestVolumeOpensOnHover(t *testing.T) {
 	if !ok {
 		t.Fatal("no speaker")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if !a.volumeOpen {
 		t.Fatal("the pointer over the speaker did not open the volume")
 	}
-	tt.Move(20, 400)
+	tt.MoveTo(ui.Point{X: 20, Y: 400})
 	tt.Frame()
 	if !a.volumeOpen {
 		t.Fatal("it closed at once, before the pointer could reach it")
@@ -39,14 +39,15 @@ func TestVolumeOpensOnHover(t *testing.T) {
 	}
 
 	a.volume = 0.37
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	a.redraw()
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if a.volume != 0 {
 		t.Fatalf("a click left the volume at %v", a.volume)
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if a.volume != 0.37 {
 		t.Fatalf("a second click brought the volume to %v, not 0.37", a.volume)

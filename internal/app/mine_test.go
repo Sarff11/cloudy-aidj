@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -172,8 +172,8 @@ func TestSidebarLocatesSavedPlaylists(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	tt.Frame()
-	if a.route != (route{page: pageUser, ref: neteaseRef(1)}) || a.mineView.only != onlyPlaylists || a.pageScroll.Y <= 0 {
-		t.Fatalf("saved playlists opened at %+v, filter %d, scroll %v", a.route, a.mineView.only, a.pageScroll.Y)
+	if a.route != (route{page: pageUser, ref: neteaseRef(1)}) || a.mineView.only != onlyPlaylists || a.pageScroll.Y() <= 0 {
+		t.Fatalf("saved playlists opened at %+v, filter %d, scroll %v", a.route, a.mineView.only, a.pageScroll.Y())
 	}
 	card, ok := tt.Find("收藏歌单 10") // beyond the eight sidebar entries
 	if !ok || card.Y >= 1400 {
@@ -183,8 +183,8 @@ func TestSidebarLocatesSavedPlaylists(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.pageScroll.Y != 0 {
-		t.Fatalf("the created playlists did not return to the top: %v", a.pageScroll.Y)
+	if a.pageScroll.Y() != 0 {
+		t.Fatalf("the created playlists did not return to the top: %v", a.pageScroll.Y())
 	}
 }
 
@@ -255,17 +255,20 @@ func TestMinePageSearches(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 820)
 	tt.Frame()
 	a.mineView.query = "gam"
+	a.redraw()
 	tt.Frame()
 	if tt.HasText("创建的歌单") || tt.HasText("订阅的播客") || !tt.HasText("收藏的专辑") || !tt.HasText("关注的歌手") {
 		t.Errorf("searching gam shows %v", tt.Texts())
 	}
 	a.mineView.query = "歌单 1"
+	a.redraw()
 	tt.Frame()
 	// 歌单 1 is the liked songs: 歌单 10 to 14 are found, past the first row.
 	if !tt.HasText("歌单 14") || tt.HasText("展开全部 5") {
 		t.Errorf("searching 歌单 1 shows %v", tt.Texts())
 	}
 	a.mineView.query = "nothing"
+	a.redraw()
 	tt.Frame()
 	if !tt.HasText("没有找到包含「nothing」的歌单、专辑、歌手或播客") {
 		t.Errorf("searching what is not there shows %v", tt.Texts())
@@ -303,10 +306,13 @@ func TestMinePageFrames(t *testing.T) {
 		tt.SetDark(dark)
 		save("mine-"+appearance, tt)
 		a.mineView.open = map[string]bool{mineMade: true}
+		a.redraw()
 		save("mine-open-"+appearance, tt)
 		a.mineView.query = "a"
+		a.redraw()
 		save("mine-search-"+appearance, tt)
 		a.mineView.only, a.mineView.query = onlyAlbums, "gam"
+		a.redraw()
 		save("mine-only-albums-"+appearance, tt)
 	}
 }
@@ -326,11 +332,13 @@ func TestMinePageNarrows(t *testing.T) {
 		t.Fatalf("narrowed to playlists, the page shows %v", tt.Texts())
 	}
 	a.mineView.only, a.mineView.query = onlyAlbums, "gam"
+	a.redraw()
 	tt.Frame()
 	if !tt.HasText("收藏的专辑") || tt.HasText("关注的歌手") || len(filterAlbums(a.sortedAlbums(), mineQuery(a.mineView.query))) != 1 {
 		t.Errorf("narrowed to albums, gam shows %v", tt.Texts())
 	}
 	a.mineView.only, a.mineView.query = onlyArtists, "zebra"
+	a.redraw()
 	tt.Frame()
 	if !tt.HasText("没有找到包含「zebra」的歌手") {
 		t.Errorf("narrowed to artists, zebra shows %v", tt.Texts())

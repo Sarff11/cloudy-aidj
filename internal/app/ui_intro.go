@@ -3,7 +3,8 @@ package app
 import (
 	"strings"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -25,34 +26,24 @@ type introView struct {
 	loading  bool
 	sections []music.IntroSection
 	err      string
-	scroll   ui.ScrollState
 }
 
 // introLine is the two lines of an introduction in a page's header, which
 // open the whole of it. artist is the artist, for theirs.
-func (a *app) introLine(c *ui.Context, title, text string, artist music.Ref) {
-	p := a.pal
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return
-	}
-	b := ui.ButtonBase(c.Key("intro-line")).Gap(8).AlignItems(ui.End).Justify(ui.Start).FocusRing(false).
-		Label(title).Tooltip("查看全部").Margin(2, 0, 0, 0)
-	b.Children(func() {
-		ui.Text(c, strings.Join(strings.Fields(text), " ")).FontSize(12.5).TextColor(p.muted).MaxLines(2).LineHeight(1.45).
-			Grow(1).Shrink(1).MinWidth(0)
-		ink := p.muted
-		if b.Hovered() {
-			ink = p.text
-		}
-		ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Text(c, "全部").FontSize(12).FontWeight(600).TextColor(ink)
-			ui.Icon(c, iconForward).Size(12, 12).TextColor(ink)
+func (a *app) introLine(title string, text func() string, artist music.Ref) {
+	text = now(text)
+	line := func() string { return strings.Join(strings.Fields(text()), " ") }
+	ui.Show(func() bool { return line() != "" }, func() {
+		b := ui.ButtonBase().FocusRing(false).Label(title).Tooltip("查看全部").Style(s.Gap(8), s.Align(s.End), s.Justify(s.Start), s.Margin(2, 0, 0, 0))
+		b.OnClick(func() { a.openIntro(title, strings.TrimSpace(ui.Untrack(text)), artist) })
+		b.Children(func() {
+			ui.Text(line).Style(s.FontSize(12.5), s.TextColor(pal.muted), s.MaxLines(2), s.LineHeight(1.45), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Shrink(0), s.TextColor(pal.muted), s.When(hovering(b), s.TextColor(pal.text))).Children(func() {
+				ui.Text("全部").Style(s.FontSize(12), s.FontWeight(600))
+				ui.Icon(iconForward).Style(square(12))
+			})
 		})
 	})
-	if b.Clicked() {
-		a.openIntro(title, text, artist)
-	}
 }
 
 func (a *app) openIntro(title, text string, artist music.Ref) {
@@ -104,42 +95,46 @@ func (v *introView) useArtistIntro(got artistIntro) {
 }
 
 // introDialog shows a whole introduction.
-func (a *app) introDialog(c *ui.Context) {
+func (a *app) introDialog() {
 	v := &a.more.intro
-	a.dialog(c, "intro", 0.35, &v.open, func(panel ui.Element) {
+	win := ui.Current().Size()
+	a.dialog("intro", 0.35, &v.open, func(panel ui.Element) {
 		a.dialogPane(panel, 26, false)
 		ink := a.inkOn(false)
-		_, h := c.Size()
-		panel.Width(560).MaxHeight(max(240, h-120)).TextColor(ink.text)
-		dialogHeader(c, ink, v.title, "", func() { v.open = false })
-		ui.Scroll(c.Key("intro-scroll")).TrackScroll(&v.scroll).Shrink(1).MinHeight(0).Padding(0, 28, 26, 28).Children(func() {
-			ui.Column(c).Gap(18).Children(func() {
-				introText(c, v.text, ink)
-				for i, s := range v.sections {
-					ui.Column(c.Key(i)).Gap(8).Children(func() {
-						if s.Title != "" {
-							ui.Text(c, s.Title).FontSize(15).FontWeight(700)
-						}
-						introText(c, s.Text, ink)
+		panel.Style(s.Width(560), s.MaxHeight(func() float32 { return max(240, win.Get().Height-120) }), s.TextColor(ink.text))
+		panel.Children(func() {
+			dialogHeader(ink, v.title, "", func() { v.open = false; a.redraw() })
+			ui.ScrollView().Style(s.Shrink(1), s.MinHeight(0), s.Padding(0, 28, 26, 28)).Children(func() {
+				ui.Column().Style(s.Gap(18)).Children(func() {
+					by(func() string { return v.text }, func(text string) { introText(text, ink) })
+					each(func() []music.IntroSection { return v.sections }, func(_ int, sec *music.IntroSection) {
+						ui.Column().Style(s.Gap(8)).Children(func() {
+							if sec.Title != "" {
+								ui.Text(sec.Title).Style(s.FontSize(15), s.FontWeight(700))
+							}
+							introText(sec.Text, ink)
+						})
 					})
-				}
-				switch {
-				case v.loading:
-					ui.Text(c, "正在加载完整介绍…").FontSize(13).TextColor(ink.muted)
-				case v.err != "":
-					ui.Text(c, v.err).FontSize(13).TextColor(ink.muted)
-				}
+					when(func() bool { return v.loading || v.err != "" }, func() {
+						ui.Text(now(func() string {
+							if v.loading {
+								return "正在加载完整介绍…"
+							}
+							return v.err
+						})).Style(s.FontSize(13), s.TextColor(ink.muted))
+					})
+				})
 			})
 		})
 	})
 }
 
 // introText is paragraphs, as they were written.
-func introText(c *ui.Context, text string, ink paneInk) {
-	ui.Column(c).Gap(8).Children(func() {
-		for i, para := range strings.Split(text, "\n") {
+func introText(text string, ink paneInk) {
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		for para := range strings.SplitSeq(text, "\n") {
 			if para = strings.TrimSpace(para); para != "" {
-				ui.Text(c.Key(i), para).FontSize(14).LineHeight(1.65).TextColor(ink.text.Alpha(0.86)).Selectable()
+				ui.Text(para).Selectable().Style(s.FontSize(14), s.LineHeight(1.65), s.TextColor(ink.text.Alpha(0.86)))
 			}
 		}
 	})

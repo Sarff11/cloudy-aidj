@@ -6,8 +6,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // A line too long for the desktop lyrics' room, even smaller, slides along
@@ -23,7 +23,7 @@ const (
 
 // deskRuneMiddles returns where the middle of each character of ink is
 // across it, by its runes.
-func deskRuneMiddles(ink *nui.TextLayout) []float32 {
+func deskRuneMiddles(ink *ui.TextLayout) []float32 {
 	out := make([]float32, len(ink.Runes))
 	for at := 0; at < len(out); {
 		next := ink.NextBoundary(at)
@@ -49,7 +49,7 @@ var deskEffectAlways bool
 // faded as the character is they showed much darker than it, the
 // characters fading going grey (#357); faded so, together they show about
 // k of the way.
-func deskEdgeFaded(c ui.Color, k float32) ui.Color {
+func deskEdgeFaded(c style.Color, k float32) style.Color {
 	if k >= 1 {
 		return c
 	}
@@ -62,7 +62,7 @@ func deskEdgeFaded(c ui.Color, k float32) ui.Color {
 // drawn solid white there, cut by its edge (#357). Its own alpha is kept:
 // it was multiplied in twice, and the line sliding was dimmer than the
 // same line still.
-func deskFaded(c ui.Color, k float32) ui.Color {
+func deskFaded(c style.Color, k float32) style.Color {
 	if c.A == 0 || k >= 1 {
 		return c
 	}

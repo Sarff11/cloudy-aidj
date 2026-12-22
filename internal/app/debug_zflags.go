@@ -1,6 +1,8 @@
 package app
 
-import "os"
+import (
+	"os"
+)
 
 // xParts is which parts of the motion scene to go through (NM_PARTS), all
 // of them when empty.

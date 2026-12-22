@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/picture"
@@ -62,6 +63,7 @@ func TestExitHeartMode(t *testing.T) {
 
 	a.pl.AttachRadio(heartRadio, func(got func([]music.Track)) {})
 	a.nowPlaying = true
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("退出心动模式"); err != nil {
@@ -129,7 +131,10 @@ func TestFMNextCoverFollowsPlayback(t *testing.T) {
 	a.pl.Cue([]music.Track{namedSong(1, "一"), namedSong(2, "二"), namedSong(3, "三"), namedSong(4, "四")})
 	a.pl.AttachRadio(fmRadio(music.FMDefault), func(func([]music.Track)) {})
 	a.pl.ToggleShuffle()
-	tt := ui.NewTester(a.fmCard, 1000, 400)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.fmCard()
+	}, 1000, 400)
 	tt.Frame()
 	for range 2 {
 		next := a.pl.NextIndex()
@@ -160,17 +165,22 @@ func TestFMCoversKeepDepartingUntilFaded(t *testing.T) {
 	a := newTestApp()
 	a.pl.Cue([]music.Track{namedSong(1, "一"), namedSong(2, "二"), namedSong(3, "三"), namedSong(4, "四")})
 	a.pl.AttachRadio(fmRadio(music.FMDefault), func(func([]music.Track)) {})
-	tt := ui.NewTester(func(c *ui.Context) { a.fmCovers(c, a.pl.Current()) }, 360, 300)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.fmCovers(a.pl.Current)
+	}, 360, 300)
 	tt.Frame()
 	a.pl.Next()
-	tt.Frame()
-	tt.Advance(60 * time.Millisecond)
+	a.redraw()
+	tt.Advance(48 * time.Millisecond)
 	a.pl.Next()
+	a.redraw()
 	tt.Frame()
 	if len(a.fmCoversState.leaving) != 2 {
 		t.Fatal("a quick skip dropped a cover before it faded")
 	}
 	a.pl.Prev()
+	a.redraw()
 	tt.Frame()
 	for _, item := range a.fmCoversState.leaving {
 		if item.track.ID == "2" || item.track.ID == "3" {
@@ -199,39 +209,57 @@ func TestFMCoverKeepsMovingWhenBackdropLoads(t *testing.T) {
 		{"cold-160ms", false, 160 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := newTestApp()
-			a.settings = defaultSettings()
-			tracks := []music.Track{namedSong(1, "一"), namedSong(2, "二"), namedSong(3, "三")}
-			for i := range tracks {
-				tracks[i].Album.ImageURL = "https://example.com/fm" + tracks[i].Name
-				markArt(a, tracks[i].Album.ImageURL, 600)
-				a.art.busy[picture.Sized(tracks[i].Album.ImageURL, 600)+"#backdrop"] = true
+			// Where the cover is a moment on, with the backdrop arrived meanwhile
+			// or not: a Tester's clock moves with each frame, so the cover moves
+			// too, and the two are told apart only by the backdrop.
+			run := func(backdrop bool) (ui.Rect, ui.Rect) {
+				a := newTestApp()
+				a.settings = defaultSettings()
+				tracks := []music.Track{namedSong(1, "一"), namedSong(2, "二"), namedSong(3, "三")}
+				for i := range tracks {
+					tracks[i].Album.ImageURL = "https://example.com/fm" + tracks[i].Name
+					markArt(a, tracks[i].Album.ImageURL, 600)
+					a.art.busy[picture.Sized(tracks[i].Album.ImageURL, 600)+"#backdrop"] = true
+				}
+				if tc.oldReady {
+					first := a.art.peek(picture.Sized(tracks[0].Album.ImageURL, 600))
+					a.art.add(picture.Sized(tracks[0].Album.ImageURL, 600)+"#backdrop", &artwork{backdrop: first.bmp})
+				}
+				a.pl.Cue(tracks)
+				a.pl.Hold(0)
+				a.pl.AttachRadio(fmRadio(music.FMDefault), func(func([]music.Track)) {})
+				tt := ui.NewTester(func() {
+					a.liveHere()
+					a.fmCard()
+				}, 1000, 400)
+				tt.Frame()
+				a.pl.Next()
+				a.redraw()
+				tt.Frame()
+				tt.Advance(tc.arrives)
+				tt.Frame()
+				before, ok := tt.Find("当前封面：二")
+				if !ok || before.X <= 45 {
+					t.Fatalf("the next cover did not start moving forward: %+v", before)
+				}
+				second := a.art.peek(picture.Sized(tracks[1].Album.ImageURL, 600))
+				if backdrop {
+					a.art.add(picture.Sized(tracks[1].Album.ImageURL, 600)+"#backdrop", &artwork{backdrop: second.bmp})
+				}
+				a.redraw()
+				tt.Frame()
+				tt.Advance(time.Millisecond)
+				tt.Frame()
+				after, ok := tt.Find("当前封面：二")
+				if !ok {
+					t.Fatal("the next cover is gone")
+				}
+				return before, after
 			}
-			if tc.oldReady {
-				first := a.art.peek(picture.Sized(tracks[0].Album.ImageURL, 600))
-				a.art.add(picture.Sized(tracks[0].Album.ImageURL, 600)+"#backdrop", &artwork{backdrop: first.bmp})
-			}
-			a.pl.Cue(tracks)
-			a.pl.Hold(0)
-			a.pl.AttachRadio(fmRadio(music.FMDefault), func(func([]music.Track)) {})
-			tt := ui.NewTester(a.fmCard, 1000, 400)
-			tt.Frame()
-			a.pl.Next()
-			tt.Frame()
-			tt.Advance(tc.arrives)
-			tt.Frame()
-			before, ok := tt.Find("当前封面：二")
-			if !ok || before.X <= 45 {
-				t.Fatalf("the next cover did not start moving forward: %+v", before)
-			}
-			second := a.art.peek(picture.Sized(tracks[1].Album.ImageURL, 600))
-			a.art.add(picture.Sized(tracks[1].Album.ImageURL, 600)+"#backdrop", &artwork{backdrop: second.bmp})
-			tt.Frame()
-			tt.Advance(time.Millisecond)
-			tt.Frame()
-			after, ok := tt.Find("当前封面：二")
-			if !ok || math.Abs(float64(after.X-before.X)) > 1 || math.Abs(float64(after.W-before.W)) > 1 {
-				t.Fatalf("the backdrop made the cover jump in 1 ms: before %+v, after %+v", before, after)
+			_, want := run(false)
+			before, after := run(true)
+			if math.Abs(float64(after.X-want.X)) > 1 || math.Abs(float64(after.W-want.W)) > 1 {
+				t.Fatalf("the backdrop made the cover jump: before %+v, after %+v, without it %+v", before, after, want)
 			}
 		})
 	}
@@ -267,18 +295,18 @@ func TestFMPageFrames(t *testing.T) {
 			for i := 0; i < len(img.Pix); i += 4 {
 				img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = 60, 180, 110, 255
 			}
-			a.art.add(picture.Sized(url, 600), &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(img), tint: ui.RGB(60, 180, 110), used: time.Now(), size: 1})
+			a.art.add(picture.Sized(url, 600), &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(img), tint: s.RGB(60, 180, 110), used: time.Now(), size: 1})
 			a.art.add(picture.Sized(url, 600)+"#backdrop", a.art.peek(picture.Sized(url, 600)))
 			a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一", Album: music.Album{ImageURL: url}})})
 		}
 		a.pl.AttachRadio(styleRadio("欢快"), func(func([]music.Track)) {})
-		tt := ui.NewTester(a.view, tc.w, 1120)
+		tt := ui.NewTester(a.view, float32(tc.w), 1120)
 		tt.SetDark(tc.dark)
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
 		if r, ok := tt.Find("放松"); ok {
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		}
 		tt.Frame()
 		tt.Advance(500 * time.Millisecond)
@@ -318,12 +346,16 @@ func TestFMCoverFrames(t *testing.T) {
 	a.pl.Cue(tracks)
 	a.pl.Hold(0)
 	a.pl.AttachRadio(fmRadio(music.FMDefault), func(func([]music.Track)) {})
-	tt := ui.NewTester(a.fmCard, 1000, 400)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.fmCard()
+	}, 1000, 400)
 	tt.Frame()
 	tt.Advance(time.Second)
 	for i, elapsed := range []time.Duration{0, 60 * time.Millisecond, 140 * time.Millisecond, 500 * time.Millisecond} {
 		if i == 1 {
 			a.pl.Next()
+			a.redraw()
 			tt.Frame()
 		}
 		tt.Advance(elapsed)
@@ -341,13 +373,18 @@ func TestFMCoverFrames(t *testing.T) {
 	a.pl.Cue(tracks)
 	a.pl.Hold(0)
 	a.fmCoversState = fmCoverStack{}
-	tt = ui.NewTester(a.fmCard, 1000, 400)
+	tt = ui.NewTester(func() {
+		a.liveHere()
+		a.fmCard()
+	}, 1000, 400)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	animation := &gif.GIF{LoopCount: 0}
 	for frame := range 40 {
 		if frame == 6 {
 			a.pl.Next()
+			a.redraw()
 			tt.Frame()
 		}
 		tt.Advance(40 * time.Millisecond)

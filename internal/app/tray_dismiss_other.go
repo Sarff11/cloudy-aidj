@@ -5,7 +5,7 @@ package app
 import (
 	"image"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // Only Windows draws its own tray menu: these are its platform parts.

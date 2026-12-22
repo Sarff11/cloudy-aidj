@@ -6,7 +6,6 @@ import (
 	"hash/fnv"
 	"image"
 	_ "image/jpeg"
-	_ "image/png"
 	"os"
 	"path/filepath"
 	"strings"

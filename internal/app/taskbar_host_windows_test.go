@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 // The taskbar of a Windows 11 screen 2560 pixels wide at 150%, centered,
 // as UI Automation told of it (26300): the widgets at its left, Start and

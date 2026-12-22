@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // 关于 gives the QQ group's number to copy, and keeps the message to write
@@ -21,7 +21,7 @@ func TestAboutTalk(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	pane, _ := tt.Find("关于设置项")
-	tt.Scroll(pane.X+40, pane.Y+pane.H/2, 0, 600)
+	tt.Scroll(ui.Point{X: pane.X + 40, Y: pane.Y + pane.H/2}, 0, 600)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if !tt.HasText(qqGroup) || !tt.HasText("问题和建议") || !tt.HasText("打开诊断日志") {

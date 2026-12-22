@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // The issue is written with what was typed: its first line the title, all
@@ -190,6 +190,7 @@ func TestSupportWallSecondHall(t *testing.T) {
 		t.Fatal("the whole wall does not open on the hall shown")
 	}
 	a.support.hall = 2
+	a.redraw()
 	later()
 	if !tt.HasText("已入座 5 位，还剩 95 个座位") || !tt.HasText("友103") {
 		t.Error("the second hall does not list its names")
@@ -287,6 +288,7 @@ func TestSupportPage(t *testing.T) {
 		t.Error("the code does not open large")
 	}
 	a.support.large = false
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("返回关于"); err != nil {
@@ -297,6 +299,7 @@ func TestSupportPage(t *testing.T) {
 		t.Error("back did not go back")
 	}
 	a.support.page = true
+	a.redraw()
 	tt.Frame()
 	_ = tt.Click("播放")
 	tt.Frame()

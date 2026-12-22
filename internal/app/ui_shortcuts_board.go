@@ -6,7 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // 快捷键's picture is a keyboard, the keys Cloudy has lit on it with what
@@ -119,18 +120,19 @@ func layerName(mods string) string {
 
 // settingsShortcutsPage is 快捷键: the keyboard, then all the actions.
 func (a *app) settingsShortcutsPage(k *settingsKit) {
-	c := k.c
 	st := &a.keys.setup
 	acts := a.shortcutsHere()
 	words := "快捷键 全局快捷键 键盘 组合键 录制"
 	for _, act := range acts {
 		words += " " + act.label
 	}
-	chosen := acts[0]
-	for _, act := range acts {
-		if act.id == st.chosen {
-			chosen = act
+	chosen := func() shortcutAction {
+		for _, act := range acts {
+			if act.id == st.chosen {
+				return act
+			}
 		}
+		return acts[0]
 	}
 	k.lead("", func() {
 		k.block(words, func() {
@@ -139,19 +141,26 @@ func (a *app) settingsShortcutsPage(k *settingsKit) {
 			a.shortcutBar(k, chosen)
 			// What the keys pressed while an action records go to: out of the
 			// way, taking no room.
-			capture := ui.Box(c.Key("shortcut-capture")).Absolute().Size(1, 1).Focusable().Bind(&st.capture)
-			capture.HandleInput(func(ev ui.InputEvent) bool { return a.recordShortcut(ev) })
-			if st.focus {
-				st.focus = false
-				st.capture.Focus(c)
-			}
+			capture := ui.Box().Key("shortcut-capture").Style(s.Position(s.Absolute), square(1)).Focusable().Ref(&st.capture)
+			capture.OnKey(func(ev ui.KeyEvent) bool {
+				return a.recordShortcut(ui.InputEvent{Kind: ui.InputKeyDown, Key: ev.Key, Code: ev.Code, Mods: ev.Mods, Repeat: ev.Repeat})
+			})
+			follow(func() bool { return st.focus }, func(wanted, _ bool) {
+				if wanted {
+					ui.OnFrame(func(ui.Frame) bool {
+						st.focus = false
+						capture.Focus()
+						return false
+					})
+				}
+			})
 		})
 	})
 	k.group("全部快捷键", func() {
 		k.block(words, func() {
-			ui.Grid(c).Columns(2).GapX(6).GapY(2).Padding(6).Children(func() {
+			grid(just(2)).Style(s.GapX(6), s.GapY(2), s.Padding(6)).Children(func() {
 				for _, act := range acts {
-					a.shortcutItem(k, act, act.id == chosen.id)
+					a.shortcutItem(k, act, func() bool { return chosen().id == act.id })
 				}
 			})
 		})
@@ -193,27 +202,24 @@ func (a *app) shortcutLayer(chosen shortcutAction, layers []string) int {
 // keyboardHead is the line over the keyboard: whether the keys work in
 // other apps too, and how many of them one holds.
 func (a *app) keyboardHead(k *settingsKit) {
-	c, s := k.c, &a.settings
-	ui.Row(c).Height(56).Padding(0, 12, 0, 16).Gap(14).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "全局快捷键").FontSize(14).Shrink(0).Tooltip("在其他软件里也能用")
-		if n := len(a.keys.taken); s.GlobalKeys && n > 0 {
-			ui.Text(c, fmt.Sprintf("%s正在用其中 %d 个", a.keysHolder(), n)).FontSize(12.5).TextColor(a.holderColor(k.ink)).SingleLine().Shrink(1).MinWidth(0)
-		}
-		ui.Spacer(c)
-		k.toggle("global-keys", "全局快捷键", &s.GlobalKeys, false, a.applyGlobalKeys)
+	set := &a.settings
+	ui.Row().Style(s.Height(56), s.Padding(0, 12, 0, 16), s.Gap(14), s.Align(s.Center)).Children(func() {
+		ui.Text("全局快捷键").Style(s.FontSize(14), s.NoShrink(true)).Tooltip("在其他软件里也能用")
+		when(func() bool { return set.GlobalKeys && len(a.keys.taken) > 0 }, func() {
+			ui.Text(now(func() string { return fmt.Sprintf("%s正在用其中 %d 个", a.keysHolder(), len(a.keys.taken)) })).
+				Style(s.FontSize(12.5), s.TextColor(now(func() s.Color { return a.holderColor(k.ink) })), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+		})
+		ui.Spacer()
+		k.toggle("global-keys", "全局快捷键", &set.GlobalKeys, false, a.applyGlobalKeys)
 	})
 }
 
-// keyboard is the keys, those of the layer shown lit.
-func (a *app) keyboard(k *settingsKit, acts []shortcutAction, chosen shortcutAction) {
-	c, ink, dark := k.c, k.ink, a.pal.dark
-	st := &a.keys.setup
+// keyboardShows is the layer the keyboard shows, what each key does on it,
+// and whether a row of function keys is over it.
+func (a *app) keyboardShows(acts []shortcutAction, chosen shortcutAction) (layer string, lit map[string]shortcutAction, fRow bool) {
 	layers := a.shortcutLayers()
-	at := a.shortcutLayer(chosen, layers)
-	layer := layers[at]
-	// What each key does on this layer.
-	lit := map[string]shortcutAction{}
-	rows := keyBoard
+	layer = layers[a.shortcutLayer(chosen, layers)]
+	lit = map[string]shortcutAction{}
 	for _, act := range acts {
 		if _, off := a.shortcutSetting(act.id); off {
 			continue
@@ -226,212 +232,297 @@ func (a *app) keyboard(k *settingsKit, acts []shortcutAction, chosen shortcutAct
 		if mods == layer {
 			lit[key] = act
 		}
-		if len(key) > 1 && key[0] == 'F' && len(rows) == len(keyBoard) {
-			rows = append([][]boardKey{boardFKeys}, keyBoard...)
+		if len(key) > 1 && key[0] == 'F' {
+			fRow = true
 		}
 	}
-	held := strings.Split(layer, "+")
-	// The keys of the narrowest pane hold two characters.
-	width, _ := c.Size()
-	short := strings.NewReplacer()
-	if width < 960 {
-		short = strings.NewReplacer("上一首", "上首", "下一首", "下首")
-	}
-	face, edge := ui.Hex(pick2(dark, "#34333a", "#f6f5f8")), ui.Hex(pick2(dark, "#16151a", "#cfced5"))
-	down := ui.Hex(pick2(dark, "#5a5961", "#c4c3cb"))
-	accent := a.pal.accent
-	box := ui.Column(c.Key("keyboard")).Padding(2, 12, 14, 16).Gap(5).Label("键盘，按住 " + layerName(layer))
-	if !a.settings.GlobalKeys {
-		box.Opacity(0.45)
-	}
+	return layer, lit, fRow
+}
+
+// keyboard is the keys, those of the layer shown lit.
+func (a *app) keyboard(k *settingsKit, acts []shortcutAction, chosen func() shortcutAction) {
+	st := &a.keys.setup
+	layer := func() string { l, _, _ := a.keyboardShows(acts, chosen()); return l }
+	box := ui.Column().Key("keyboard").Style(s.Padding(2, 12, 14, 16), s.Gap(5)).
+		Label(now(func() string { return "键盘，按住 " + layerName(layer()) }))
 	box.Children(func() {
-		for i, row := range rows {
-			ui.Row(c.Key(i)).Height(44).Children(func() {
-				for j, key := range row {
-					act, on := lit[key.name]
-					on = on && key.name != ""
-					pressed := slices.Contains(held, key.name)
-					b := ui.ButtonBase(c.Key(j)).Basis(0).Grow(float32(key.span)).MinWidth(0).Margin(0, 4, 0, 0).Height(42).Radius(8).
-						Center().FocusRing(false).Cursor(ui.CursorDefault)
-					fill, under, fg, weight := face, edge, ink.muted, 500
-					switch {
-					case on && a.keys.taken[act.id]:
-						fill, fg, weight = ui.Hex(pick2(dark, "#5a4520", "#f6dfae")), ui.Hex(pick2(dark, "#ffdf9e", "#5c3b00")), 700
-					case on:
-						fill, fg, weight = accent, a.pal.onAccent, 700
-						under = accent.Mix(ui.Hex("#000000"), 0.38)
-					case pressed:
-						fill, fg, weight = down, ink.text, 700
+		by(func() bool { _, _, f := a.keyboardShows(acts, chosen()); return f }, func(fRow bool) {
+			rows := keyBoard
+			if fRow {
+				rows = append([][]boardKey{boardFKeys}, keyBoard...)
+			}
+			for i, row := range rows {
+				ui.Row().Key(i).Style(s.Height(44)).Children(func() {
+					for j, key := range row {
+						a.boardKeyCap(k, j, key, acts, chosen)
 					}
-					b.Label(strings.TrimSpace(key.shown))
-					if on {
-						b.Label(key.shown + "，" + act.label).Cursor(ui.CursorPointer)
-						if b.Hovered() {
-							fill = fill.Mix(white, 0.1)
-						}
-						if act.id == chosen.id {
-							b.Border(2, ink.text)
-						}
-					}
-					// Held down, the modifiers of the layer sit lower.
-					b.Background(b.AnimateColor("key", fill, motionHover)).TextColor(fg)
-					if pressed {
-						b.Translate(0, 1.5).Shadow(0, 0.5, 0, 0, under)
-					} else {
-						b.Shadow(0, 2, 0, 0, under)
-					}
-					b.Children(func() {
-						ui.Column(c).AlignItems(ui.Center).Children(func() {
-							size := float32(13)
-							if len(key.shown) > 1 && len(key.shown) != len("↑") {
-								size = 11
-							}
-							ui.Text(c, key.shown).FontSize(size).FontWeight(weight).LineHeight(1.15).SingleLine()
-							if on {
-								ui.Text(c, short.Replace(shortcutCaps[act.id])).FontSize(10.5).FontWeight(600).LineHeight(1.25).SingleLine()
-							}
-						})
-					})
-					if b.Clicked() && on {
-						a.chooseShortcut(act.id)
-					}
-				}
-			})
-		}
-		if len(layers) > 1 {
-			ui.Row(c).Justify(ui.Center).Margin(8, 4, 0, 0).Children(func() {
-				names := make([]string, len(layers))
-				for i, l := range layers {
+				})
+			}
+		})
+		layers := func() string { return strings.Join(a.shortcutLayers(), "\n") }
+		by(layers, func(string) {
+			all := a.shortcutLayers()
+			if len(all) < 2 {
+				return
+			}
+			ui.Row().Style(s.Justify(s.Center), s.Margin(8, 4, 0, 0), s.When(now(func() bool { return !a.settings.GlobalKeys }), s.Opacity(0.45))).Children(func() {
+				names := make([]string, len(all))
+				for i, l := range all {
 					names[i] = layerName(l)
 				}
-				pick := func(i int) { st.layer = &layers[i] }
-				if len(layers) <= 3 {
-					if a.segmentedNamed(c.Key("layers"), "按住的键", &at, names...) {
-						pick(at)
-					}
+				at := func() int { return a.shortcutLayer(chosen(), all) }
+				pick := func(i int) {
+					st.layer = &all[i]
+					a.redraw()
+				}
+				if len(all) <= 3 {
+					a.segmented(at, pick, names...).Label("按住的键")
 					return
 				}
-				k.choose("layers", "按住的键", names[at], names, pick)
+				k.choose("layers", "按住的键", func() string { return names[at()] }, names, pick)
 			})
+		})
+	})
+}
+
+// boardKeyCap is one key of the keyboard, the jth of its row.
+func (a *app) boardKeyCap(k *settingsKit, j int, key boardKey, acts []shortcutAction, chosen func() shortcutAction) {
+	ink := k.ink
+	// lit is what the key does on the layer shown.
+	lit := func() (shortcutAction, bool) {
+		_, on, _ := a.keyboardShows(acts, chosen())
+		act, ok := on[key.name]
+		return act, ok && key.name != ""
+	}
+	isLit := now(func() bool { _, on := lit(); return on })
+	pressed := now(func() bool {
+		layer, _, _ := a.keyboardShows(acts, chosen())
+		return slices.Contains(strings.Split(layer, "+"), key.name)
+	})
+	b := ui.ButtonBase().Key(j).Style(s.Basis(0), s.Grow(float32(key.span)), s.MinWidth(0), s.Margin(0, 4, 0, 0), s.Height(42), s.Radius(8), centered).
+		FocusRing(false)
+	over := hovering(b)
+	dim := func() float32 { return pick2(a.settings.GlobalKeys, float32(1), 0.45) }
+	// look is the key's face, the shade under it, its ink and its weight.
+	look := func() (fill, under, fg s.Color, weight int) {
+		dark := a.pal.dark
+		fill = s.Hex(pick2(dark, "#34333a", "#f6f5f8"))
+		under, fg, weight = s.Hex(pick2(dark, "#16151a", "#cfced5")), ink.muted, 500
+		act, on := lit()
+		switch {
+		case on && a.keys.taken[act.id]:
+			fill, fg, weight = s.Hex(pick2(dark, "#5a4520", "#f6dfae")), s.Hex(pick2(dark, "#ffdf9e", "#5c3b00")), 700
+		case on:
+			fill, fg, weight = a.pal.accent, a.pal.onAccent, 700
+			under = fill.Mix(s.Hex("#000000"), 0.38)
+		case pressed():
+			fill, fg, weight = s.Hex(pick2(dark, "#5a5961", "#c4c3cb")), ink.text, 700
 		}
+		if on && over.Get() {
+			fill = fill.Mix(white, 0.1)
+		}
+		// With the global keys off, each of the key's colors fades by itself,
+		// white on the accent staying whitish: an opacity would fade the key
+		// whole, its words into grey.
+		d := dim()
+		return fill.Alpha(d), under.Alpha(d), fg.Alpha(d), weight
+	}
+	fill := inkTo(func() s.Color { f, _, _, _ := look(); return f }, motionHover)
+	weight := now(func() s.Weight { _, _, _, w := look(); return s.Weight(w) })
+	b.Label(now(func() string {
+		if act, on := lit(); on {
+			return key.shown + "，" + act.label
+		}
+		return strings.TrimSpace(key.shown)
+	}))
+	b.Style(s.Background(fill.Get), s.TextColor(now(func() s.Color { _, _, fg, _ := look(); return fg })),
+		s.Cursor(now(func() s.CursorShape {
+			if isLit() {
+				return s.CursorPointer
+			}
+			return s.CursorDefault
+		})),
+		s.When(now(func() bool { act, on := lit(); return on && act.id == chosen().id }), s.BorderWidth(2), s.BorderColor(ink.text)),
+		s.When(now(func() bool { return !a.settings.GlobalKeys }), s.BorderColor(ink.text.Alpha(0.45))),
+		// Held down, the modifiers of the layer sit lower.
+		s.Dynamic(now(func() s.Attr {
+			_, under, _, _ := look()
+			if pressed() {
+				return s.Shadow(s.BoxShadow{Y: 0.5, Color: under})
+			}
+			return s.Shadow(s.BoxShadow{Y: 2, Color: under})
+		})), ui.LivePose(func() s.Transform {
+			if pressed() {
+				return s.Transform{Y: 1.5}
+			}
+			return s.Transform{}
+		}))
+	b.OnClick(func() {
+		if act, on := lit(); on {
+			a.chooseShortcut(act.id)
+		}
+	})
+	// The keys of the narrowest pane hold two characters.
+	short := strings.NewReplacer("上一首", "上首", "下一首", "下首")
+	b.Children(func() {
+		ui.Column().Style(s.Align(s.Center)).Children(func() {
+			size := float32(13)
+			if len(key.shown) > 1 && len(key.shown) != len("↑") {
+				size = 11
+			}
+			ui.Text(key.shown).Style(s.FontSize(size), s.FontWeight(weight), s.LineHeight(1.15), s.SingleLine(true))
+			when(isLit, func() {
+				ui.Text(now(func() string {
+					act, _ := lit()
+					words := shortcutCaps[act.id]
+					if a.wc.Size().Get().Width < 960 {
+						words = short.Replace(words)
+					}
+					return words
+				})).Style(s.FontSize(10.5), s.FontWeight(600), s.LineHeight(1.25), s.SingleLine(true))
+			})
+		})
 	})
 }
 
 // shortcutBar sets the action chosen: its keys, a press on them recording
 // others, why they don't work where they don't, and its switch.
-func (a *app) shortcutBar(k *settingsKit, act shortcutAction) {
-	c, ink := k.c, k.ink
+func (a *app) shortcutBar(k *settingsKit, chosen func() shortcutAction) {
+	ink := k.ink
 	st := &a.keys.setup
-	key, held := a.shortcutShown(act)
-	custom, off := a.shortcutSetting(act.id)
-	global := a.settings.GlobalKeys
-	held = held && global && !off
-	recording := st.recording == act.id
-	ui.Row(c.Key("shortcut-bar")).MinHeight(56).Padding(8, 12, 8, 16).Gap(12).AlignItems(ui.Center).
+	ui.Row().Key("shortcut-bar").Style(s.MinHeight(56), s.Padding(8, 12, 8, 16), s.Gap(12), s.Align(s.Center)).
 		Draw(func(p *ui.Painter, r ui.Rect) { a.barFill(p, r, ink, barLast) }).Children(func() {
-		ui.Text(c, act.label).FontSize(14).FontWeight(600).SingleLine().Shrink(0)
-		b := ui.ButtonBase(c.Key("keys")).Height(32).PaddingX(6).Gap(4).Radius(8).AlignItems(ui.Center).Shrink(0).
-			FocusRing(false).Label(act.label + "的组合键").Tooltip("点击录制新的组合键")
-		bg := ui.Transparent
-		if b.Hovered() || recording {
-			bg = ink.hover
-		}
-		b.Background(b.AnimateColor("bg", bg, motionHover))
-		if recording {
-			b.Border(1.5, a.pal.accent)
-		}
-		b.Children(func() {
-			switch {
-			case recording:
-				ui.Text(c, "按下组合键… Esc 取消").FontSize(12.5).FontWeight(600).TextColor(a.pal.accent).SingleLine().Margin(0, 4, 0, 4)
-			case key == "":
-				ui.Text(c, "未设置").FontSize(12.5).TextColor(ink.muted).Margin(0, 4, 0, 4)
-			default:
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Opacity(pick2(off || !global, float32(0.5), 1)).Children(func() { keycaps(c, keyLabel(key), ink) })
+		by(func() string { return chosen().id }, func(string) {
+			act := chosen()
+			type shown struct {
+				key                    string
+				off, global, recording bool
 			}
-		})
-		record := func() {
-			if recording {
-				st.recording, st.err = "", ""
-			} else {
-				a.recordFor(act.id)
+			is := func() shown {
+				key, _ := a.shortcutShown(act)
+				_, off := a.shortcutSetting(act.id)
+				return shown{key, off, a.settings.GlobalKeys, st.recording == act.id}
 			}
-			a.redraw()
-		}
-		if b.Clicked() {
-			record()
-		}
-		said := ""
-		switch {
-		case st.errFor == act.id && st.err != "":
-			said = st.err
-		case held:
-			said = a.keysHolder() + "正在用"
-		}
-		ui.Text(c, said).FontSize(12.5).TextColor(warnColor).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(said)
-		if !recording {
-			label := "重新录制"
-			if key == "" {
-				label = "录制"
-			}
-			if k.button("record", label, nil, false, false).Clicked() {
-				record()
-			}
-			if custom != "" && len(act.keys) > 0 {
-				if k.button("default", "恢复默认", nil, false, false).Tooltip("恢复为 " + keyLabel(act.keys[0])).Clicked() {
-					a.resetShortcut(act)
-					st.layer = nil
+			recording := now(func() bool { return is().recording })
+			record := func() {
+				if st.recording == act.id {
+					st.recording, st.err = "", ""
+				} else {
+					a.recordFor(act.id)
 				}
+				a.redraw()
 			}
-		}
-		on := !off
-		// Off with all of them, it shows so, and may still be set.
-		sw := settingSwitch(c.Key("on-"+act.id), &on).Label("启用" + act.label + "的快捷键")
-		if !global {
-			sw.Opacity(0.5)
-		}
-		if sw.Changed() {
-			a.setShortcutOff(act, !on)
-		}
+			ui.Text(act.label).Style(s.FontSize(14), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true))
+			b := ui.ButtonBase().Key("keys").Style(s.Height(32), s.PaddingX(6), s.Gap(4), s.Radius(8), s.Align(s.Center), s.NoShrink(true)).
+				FocusRing(false).Label(act.label + "的组合键").Tooltip("点击录制新的组合键")
+			over := hovering(b)
+			bg := inkTo(func() s.Color {
+				if over.Get() || recording() {
+					return ink.hover
+				}
+				return s.Transparent
+			}, motionHover)
+			b.Style(s.Background(bg.Get), s.BorderColor(now(func() s.Color { return a.pal.accent })), s.BorderWidth(func() float32 { return 1.5 * b2f(recording()) }))
+			b.OnClick(record)
+			b.Children(func() {
+				by(is, func(v shown) {
+					switch {
+					case v.recording:
+						ui.Text("按下组合键… Esc 取消").Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(a.pal.accent), s.SingleLine(true), s.Margin(0, 4, 0, 4))
+					case v.key == "":
+						ui.Text("未设置").Style(s.FontSize(12.5), s.TextColor(ink.muted), s.Margin(0, 4, 0, 4))
+					default:
+						ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Opacity(pick2(v.off || !v.global, float32(0.5), 1))).Children(func() { keycaps(keyLabel(v.key), ink) })
+					}
+				})
+			})
+			said := now(func() string {
+				_, held := a.shortcutShown(act)
+				_, off := a.shortcutSetting(act.id)
+				switch {
+				case st.errFor == act.id && st.err != "":
+					return st.err
+				case held && a.settings.GlobalKeys && !off:
+					return a.keysHolder() + "正在用"
+				}
+				return ""
+			})
+			ui.Text(said).Style(s.FontSize(12.5), s.TextColor(warnColor), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Tooltip(said)
+			when(func() bool { return !recording() }, func() {
+				k.button("record", func() string {
+					if is().key == "" {
+						return "录制"
+					}
+					return "重新录制"
+				}, nil, false, false).OnClick(record)
+				when(func() bool {
+					custom, _ := a.shortcutSetting(act.id)
+					return custom != "" && len(act.keys) > 0
+				}, func() {
+					k.button("default", "恢复默认", nil, false, false).Tooltip("恢复为 " + keyLabel(act.keys[0])).OnClick(func() {
+						a.resetShortcut(act)
+						st.layer = nil
+					})
+				})
+			})
+			off := func() bool { _, off := a.shortcutSetting(act.id); return off }
+			// Off with all of them, it shows so, and may still be set.
+			sw := settingSwitch(func() bool { return !off() }, func() { a.setShortcutOff(act, !off()) }).Label("启用" + act.label + "的快捷键")
+			sw.Style(s.When(now(func() bool { return !a.settings.GlobalKeys }), s.Opacity(0.5)))
+		})
 	})
 }
 
 // shortcutItem is an action in the list of all: its name and its keys.
-func (a *app) shortcutItem(k *settingsKit, act shortcutAction, chosen bool) {
-	c, ink := k.c, k.ink
-	key, held := a.shortcutShown(act)
-	_, off := a.shortcutSetting(act.id)
-	b := ui.ButtonBase(c.Key("shortcut-" + act.id)).Height(42).PaddingX(10).Gap(8).Radius(8).AlignItems(ui.Center).Justify(ui.Start).MinWidth(0).
-		FocusRing(false).Label(act.label).Selected(chosen)
-	bg := ui.Transparent
-	if chosen {
-		bg = ink.press
-	} else if b.Hovered() {
-		bg = ink.hover
+func (a *app) shortcutItem(k *settingsKit, act shortcutAction, chosen func() bool) {
+	ink := k.ink
+	chosen = now(chosen)
+	type shown struct {
+		key               string
+		held, off, global bool
+		holder            string
 	}
-	fg := ink.text
-	if off || !a.settings.GlobalKeys {
-		fg = ink.muted
+	is := func() shown {
+		key, held := a.shortcutShown(act)
+		_, off := a.shortcutSetting(act.id)
+		return shown{key, held, off, a.settings.GlobalKeys, a.keys.holder}
 	}
-	b.Background(bg).TextColor(fg).Children(func() {
-		ui.Text(c, act.label).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
-		if held && !off && a.settings.GlobalKeys {
-			why := a.keysHolder() + "正在用这个组合键"
-			ui.Box(c).Shrink(0).Tooltip(why).Label(why).Children(func() {
-				ui.Icon(c, iconInUse).Size(15, 15).TextColor(a.holderColor(ink))
-			})
-		}
-		ui.Spacer(c)
+	b := ui.ButtonBase().Key("shortcut-"+act.id).Style(s.Height(42), s.PaddingX(10), s.Gap(8), s.Radius(8), s.Align(s.Center), s.Justify(s.Start), s.MinWidth(0)).
+		FocusRing(false).Label(act.label).AccessSelected(chosen)
+	over := hovering(b)
+	b.Style(s.Background(now(func() s.Color {
 		switch {
-		case off:
-			ui.Text(c, "已停用").FontSize(12.5).TextColor(ink.muted).Shrink(0)
-		case key == "":
-			ui.Text(c, "未设置").FontSize(12.5).TextColor(ink.muted).Shrink(0)
-		default:
-			ui.Row(c).Gap(3).Shrink(0).Children(func() { keycaps(c, keyLabel(key), ink) })
+		case chosen():
+			return ink.press
+		case over.Get():
+			return ink.hover
 		}
+		return s.Transparent
+	})), s.TextColor(now(func() s.Color {
+		if v := is(); v.off || !v.global {
+			return ink.muted
+		}
+		return ink.text
+	})))
+	b.OnClick(func() { a.chooseShortcut(act.id) })
+	b.Children(func() {
+		ui.Text(act.label).Style(s.FontSize(14), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+		by(is, func(v shown) {
+			if v.held && !v.off && v.global {
+				why := a.keysHolder() + "正在用这个组合键"
+				ui.Box().Style(s.NoShrink(true)).Tooltip(why).Label(why).Children(func() {
+					ui.Icon(iconInUse).Style(square(15), s.TextColor(a.holderColor(ink)))
+				})
+			}
+			ui.Spacer()
+			switch {
+			case v.off:
+				ui.Text("已停用").Style(s.FontSize(12.5), s.TextColor(ink.muted), s.NoShrink(true))
+			case v.key == "":
+				ui.Text("未设置").Style(s.FontSize(12.5), s.TextColor(ink.muted), s.NoShrink(true))
+			default:
+				ui.Row().Style(s.Gap(3), s.NoShrink(true)).Children(func() { keycaps(keyLabel(v.key), ink) })
+			}
+		})
 	})
-	if b.Clicked() {
-		a.chooseShortcut(act.id)
-	}
 }

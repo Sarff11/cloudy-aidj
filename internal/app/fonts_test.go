@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // A font id kept in settings but no longer on offer reads as the default,
@@ -110,7 +111,7 @@ func TestFontsByLanguage(t *testing.T) {
 	if got := a.lyricFamily(); !strings.HasPrefix(got, lyricScriptFamily) {
 		t.Fatalf("lyrics' Japanese apart: family %q", got)
 	}
-	l := ui.ShapeText("Hi 中文", ui.Font{Family: a.lyricFamily(), Size: 20}, 0)
+	l := ui.ShapeText("Hi 中文", style.Of(style.Font(a.lyricFamily()), style.FontSize(20)), 0)
 	if l == nil {
 		t.Fatal("no layout")
 	}
@@ -147,6 +148,7 @@ func TestFontLanguageRows(t *testing.T) {
 		}
 	}
 	a.settingsView.fontLang = langLatin
+	a.redraw()
 	tt.Frame()
 	if _, ok := tt.Find(followChinese); !ok {
 		t.Fatal("English's fonts do not follow Chinese")

@@ -3,7 +3,7 @@ package app
 import (
 	"sync"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // Icons drawn on a 24-point grid, in the color of the text: transport

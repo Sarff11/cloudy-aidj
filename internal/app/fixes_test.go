@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -98,11 +98,13 @@ func TestRoamStyleLanguageToggle(t *testing.T) {
 			a.roam.dealing[label] = append(a.roam.dealing[label], fixtureSong(int64(100*i+j+1)))
 		}
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
 		a.pal = paletteFor(c.Theme())
-		ui.Column(c).Children(func() {
+		ui.Column().Children(func() {
 			for _, label := range []string{"伤感", "摇滚", "日语"} {
-				a.styleTile(c.Key(label), &roamStyle{label: label, glyph: label})
+				a.styleTile(&roamStyle{label: label, glyph: label})
 			}
 		})
 	}, 600, 600)
@@ -188,9 +190,11 @@ func TestRoamDeselectPlayingStyle(t *testing.T) {
 	a.settings = defaultSettings()
 	a.pl.Cue([]music.Track{namedSong(1, "current"), fixtureSong(2)})
 	a.pl.AttachRadio(styleRadio("伤感"), func(func([]music.Track)) {})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
 		a.pal = paletteFor(c.Theme())
-		a.styleTile(c, &roamStyle{label: "伤感", glyph: "心"})
+		a.styleTile(&roamStyle{label: "伤感", glyph: "心"})
 	}, 200, 150)
 	tt.Frame()
 	if err := tt.Click("伤感"); err != nil {

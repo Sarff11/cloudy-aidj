@@ -108,11 +108,16 @@ func TestChisuStage(t *testing.T) {
 	a, tt, _ := playingApp()
 	a.nowPlaying, a.npPane = true, paneStage
 	a.settings.StageStyle = "chisu"
+	a.settings.NpCalm = false // its menu is clicked with no pointer in the window
 	for _, at := range []time.Duration{0, 2 * time.Second, 31 * time.Second, 12 * time.Second, 115 * time.Second} {
 		a.pl.Seek(at)
+		a.redraw()
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
+		if d := a.chisuCam.pos - at; d < -500*time.Millisecond || d > 500*time.Millisecond {
+			t.Errorf("sought to %v, the page is painted at %v", at, a.chisuCam.pos)
+		}
 	}
 	if a.chisu == nil || len(a.chisu.blocks) != 12 {
 		t.Fatalf("the page is %v, want the 12 lines", a.chisu)

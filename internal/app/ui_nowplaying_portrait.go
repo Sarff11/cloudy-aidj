@@ -3,9 +3,8 @@ package app
 import (
 	"math"
 
-	"github.com/egoist/mygo/legacy/ui"
-
-	"github.com/nya-owo/cloudy/internal/music"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // Tall, as a window on a screen turned on its side is, Now Playing puts the
@@ -50,54 +49,56 @@ func npPortraitCover(w, h float32) float32 {
 // plays and the controls, then the pane chosen under them, the width of
 // the view. Calm, the controls fold up beside the cover, which stays, as
 // do the lyrics.
-func (a *app) npPortrait(c *ui.Context, tr *music.Track, art *artwork, accent ui.Color, w, h, calm float32) {
-	padX := npSideX(w)
-	// The comments, out, come over the lyrics rather than take their room:
-	// the lines stay where they were, as the head stays (see npNowPlaying).
-	gap := max(40, npGapX(w)*0.75)
-	cover := npPortraitCover(w, h)
-	colW := max(npSideLeast, min(npPortraitColW, w-2*padX-cover-gap))
-	a.more.npPaneW = w - 2*padX
+func (a *app) npPortrait(v *npView) {
+	cs := &a.more.npCalm
+	w, h := v.w, v.h
+	padX := func() float32 { return npSideX(w()) }
+	gap := func() float32 { return max(40, npGapX(w())*0.75) }
+	cover := func() float32 { return npPortraitCover(w(), h()) }
+	colW := func() float32 { return max(npSideLeast, min(npPortraitColW, w()-2*padX()-cover()-gap())) }
+	ui.Watch(func() float32 { return w() - 2*padX() }, func(w, _ float32) { a.npPaneWide(w) })
 	// As tall as the cover, or as what goes beside it awake if that is
 	// taller: calming folds it up, and the lyrics under it would move.
-	headH := max(cover, a.more.npHeadH)
-	page := ui.Column(c.Key("np-portrait")).Grow(1).Padding(npTabsHeight+npTabsGap, 0, npPortraitFoot, 0)
+	beside := ui.NewSignal(cs.headH)
+	headH := func() float32 { return max(cover(), beside.Get()) }
+	const top = npTabsHeight + npTabsGap
+	page := ui.Column().Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Padding(top, 0, npPortraitFoot, 0))
 	page.Children(func() {
-		var col ui.Element
-		ui.Row(c.Key("np-head")).Height(headH).Padding(0, padX, 0, padX).Gap(gap).AlignItems(ui.Center).Children(func() {
-			a.npCover(c, tr, art, cover)
-			col = ui.Column(c.Key("np-side")).Width(colW).Gap(0)
+		ui.Row().Style(s.Height(headH), s.Shrink(0), s.PaddingX(padX), s.Gap(gap), s.Align(s.Center)).Children(func() {
+			a.npCover(v, cover)
+			col := ui.Column().Style(s.Width(colW), s.Shrink(0))
 			col.Children(func() {
-				ui.Column(c.Key("np-info")).Gap(4).Children(func() { a.npInfo(c, tr, 22) })
+				ui.Column().Style(s.Gap(4), s.Shrink(0)).Children(func() { a.npInfo(v, just(float32(22))) })
 				// The heart and the comments at the left, the menu at the
 				// right, as under a song in a list. Calm, they fold up.
-				a.npFold(c, "np-actions", calm, func() {
-					ui.Row(c.Key("np-actions")).Padding(6, 0, 10, 0).Margin(0, -6, 0, -6).Gap(14).AlignItems(ui.Center).Children(func() {
-						a.npActions(c, tr, 20)
-						ui.Spacer(c)
-						a.songMenu(c.Key("more"), tr, 20, white.Alpha(0.7))
+				a.npFold(v.calm, func() {
+					ui.Row().Style(s.Padding(6, 0, 10, 0), s.MarginX(-6), s.Gap(14), s.Align(s.Center)).Children(func() {
+						a.npActions(v, 20)
+						ui.Spacer()
+						a.songMenuOf(v.tr, false, 20, just(white.Alpha(0.7)), "更多", nil)
 					})
 				})
-				a.npControls(c, tr, accent, calm)
+				a.npControls(v)
+			})
+			ui.Watch(func() float32 {
+				if v.calm() > 0 {
+					return 0
+				}
+				return col.Size().Get().Height
+			}, func(h, _ float32) {
+				if h > 0 {
+					cs.headH = h
+					beside.Set(h)
+				}
 			})
 		})
-		if b := col.LayoutBounds(); calm == 0 && b.H > 0 && math.Abs(float64(b.H-a.more.npHeadH)) > 0.5 {
-			a.more.npHeadH = b.H
-			c.AnimationFrame()
-		}
-		tools := lyricToolsNone
-		pane := ui.Column(c.Key("pane")).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Margin(npPortraitGap, padX, 0, padX)
-		pane.Children(func() { tools = a.npPaneBody(c, tr, h) })
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.MarginTop(npPortraitGap), s.MarginX(padX)).
+			Children(func() { a.npPaneBody(v) })
 		// The lyrics' tools go under the lyrics, in the room the view
 		// leaves at its foot.
-		if tools != lyricToolsNone && calm < 0.5 {
-			p, pg := pane.LayoutBounds(), page.LayoutBounds()
-			if p.H == 0 {
-				c.AnimationFrame() // not laid out yet: the next frame places them
-				return
-			}
-			a.lyricTools(c, tr.Ref(), ui.Rect{X: p.X - pg.X, Y: p.Y + p.H - pg.Y + 8, W: p.W}, tools)
-		}
+		a.npLyricTools(v, func() ui.Rect {
+			return ui.Rect{X: padX(), Y: page.Size().Get().Height - npPortraitFoot + 8, W: w() - 2*padX()}
+		})
 	})
 }
 

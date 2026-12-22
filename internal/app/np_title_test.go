@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/picture"
@@ -35,7 +35,7 @@ func TestNowPlayingTitleFlightNoColorOrHandoverFlash(t *testing.T) {
 
 			tt := ui.NewTester(a.view, 1100, 760)
 			tt.SetScale(scale)
-			tt.Move(550, 380)
+			tt.MoveTo(ui.Point{X: 550, Y: 380})
 			settle := func() {
 				for range 3 {
 					tt.Frame()
@@ -46,8 +46,10 @@ func TestNowPlayingTitleFlightNoColorOrHandoverFlash(t *testing.T) {
 			tt.Frame()
 			// Open and close once so Now Playing's layout settles before measuring the flight.
 			a.nowPlaying = true
+			a.redraw()
 			settle()
 			a.nowPlaying = false
+			a.redraw()
 			settle()
 
 			measureTitle := func(img *image.RGBA, rect ui.Rect) (maxLum, sumLum, maxChroma int) {
@@ -88,18 +90,19 @@ func TestNowPlayingTitleFlightNoColorOrHandoverFlash(t *testing.T) {
 			}
 			var samples []sample
 			a.nowPlaying = true
+			a.redraw()
 			for i := 0; i < 45; i++ {
 				if i > 0 {
 					tt.Advance(16 * time.Millisecond)
 				}
 				tt.Frame()
-				k := a.npK
+				k := a.npAt()
 				if k < 0.35 {
 					continue
 				}
-				rect := a.npSpot.title
+				rect := a.npSpot.title.LayoutBounds()
 				if a.npTitleFlying() {
-					rect = lerpRect(a.barSpot.title, a.npSpot.title, k)
+					rect = lerpRect(a.barSpot.title.LayoutBounds(), a.npSpot.title.LayoutBounds(), k)
 				}
 				maxLum, sumLum, maxChroma := measureTitle(tt.Image(), rect)
 				samples = append(samples, sample{k: k, maxLum: maxLum, sumLum: sumLum, maxChroma: maxChroma})

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -54,6 +54,7 @@ func TestSeekKeysEverywhere(t *testing.T) {
 	}
 	// Now Playing, the focus on a button, then on nothing.
 	a.nowPlaying = true
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("播放/暂停"); err != nil {
@@ -64,7 +65,7 @@ func TestSeekKeysEverywhere(t *testing.T) {
 	if got := start - at(); got != 2*seekStep {
 		t.Fatalf("on Now Playing, a button focused, ← twice moved %v back", got)
 	}
-	tt.ClickAt(640, 200)
+	tt.ClickAt(ui.Point{X: 640, Y: 200})
 	tt.Frame()
 	start = at()
 	press(ui.KeyRight, 1)
@@ -73,6 +74,7 @@ func TestSeekKeysEverywhere(t *testing.T) {
 	}
 	a.nowPlaying = false
 	a.settingsView.open = true
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
 	start = at()

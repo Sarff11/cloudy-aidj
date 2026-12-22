@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 type stickerFrame struct {
@@ -36,7 +36,7 @@ func (a *stickerAnimation) paint(p *ui.Painter, r ui.Rect) {
 	for _, frame := range a.frames {
 		if phase < frame.end {
 			p.Image(frame.bitmap, r, ui.Contain)
-			p.After(frame.end - phase)
+			p.RepaintAfter(frame.end - phase)
 			return
 		}
 	}

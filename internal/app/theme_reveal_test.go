@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // Dark turning light shows as a round of the light theme growing out of
@@ -29,13 +29,18 @@ func TestThemeRevealGrowsFromTheControl(t *testing.T) {
 
 	r := &themeReveal{a: a, origin: ui.Point{X: 40, Y: 640}, dark: true, apply: func() { tt.SetDark(false) }}
 	a.reveal = r
+	a.redraw()
 	tt.Frame() // keeps the window as it was
 	if r.old == nil {
 		t.Fatal("the window as it was is not kept")
 	}
+	// A window draws the canvas with its frame; the tester only as it is
+	// asked for an image, and from what the layers hold then.
+	tt.Image()
 	// What post would run, with a window.
-	r.applied = tt.Now()
+	r.applied = testerNow(tt)
 	r.apply()
+	a.redraw()
 	tt.Frame()
 	if r.start.IsZero() {
 		t.Fatal("the reveal did not start as the theme changed")

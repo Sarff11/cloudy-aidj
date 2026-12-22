@@ -4,7 +4,8 @@ import (
 	"image"
 	"testing"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // The bokeh's lights are where the numbers worked out on the CPU put
@@ -38,9 +39,9 @@ func TestBokehLightsFromTheCPU(t *testing.T) {
 		was := sc.lights
 		sc.lights = func() []float32 { return lights }
 		defer func() { sc.lights = was }()
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
-				drawScene(p, r, "bokeh", ui.RGB(120, 120, 130), 5, 0.3)
+		tt := ui.NewTester(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
+				drawScene(p, r, "bokeh", s.RGB(120, 120, 130), 5, 0.3)
 			})
 		}, 120, 80)
 		tt.Frame()

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/plugin"
 )
@@ -91,6 +91,7 @@ func TestAddSourceHome(t *testing.T) {
 	// The download answers with a plugin that is not the official one.
 	a.plugins.busy = false
 	a.plugins.pending = &plugin.Pending{Manifest: plugin.Manifest{ID: accountSource(), Name: "Other"}}
+	a.redraw()
 	tt.Frame()
 	tt.Frame()
 	if a.pluginUI.oneClick || !a.pluginUI.confirm {

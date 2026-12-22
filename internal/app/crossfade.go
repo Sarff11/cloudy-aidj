@@ -1,6 +1,8 @@
 package app
 
-import "time"
+import (
+	"time"
+)
 
 // crossfadeChoices are how many seconds songs may fade into each other.
 var crossfadeChoices = []int{1, 2, 3, 5, 8}

@@ -1,6 +1,8 @@
 package app
 
-import "syscall"
+import (
+	"syscall"
+)
 
 // cpuTime is the process's CPU time so far, in ms, all its threads.
 func cpuTime() int64 {

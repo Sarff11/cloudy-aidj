@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -53,13 +55,13 @@ type commentState struct {
 	loaded  bool
 	loading bool
 	err     string
-	scroll  ui.ScrollState
-	draft   commentDraft // the comment being written
+	scroll  *ui.ScrollState // made as the best first show
+	draft   commentDraft    // the comment being written
 	// newest shows the latest comments in place of the best: the
 	// drawer's 精彩 / 最新. A thread with no best ones shows the latest.
 	newest    bool
-	swapped   bool           // the listener chose one or the other, which comes in
-	scrollNew ui.ScrollState // where the latest are scrolled to
+	swapped   bool            // the listener chose one or the other, which comes in
+	scrollNew *ui.ScrollState // where the latest are scrolled to
 }
 
 // commentViews are the drawer's two lists of comments.
@@ -143,67 +145,84 @@ func (a *app) commentsTab() string {
 func (a *app) commentCount() int {
 	switch cs := &a.comments; {
 	case cs.loaded:
-		return cs.total
+		a.tabCount = cs.total
 	case cs.err != "":
-		return 0
+		a.tabCount = 0
 	}
-	return a.tabCount.n
-}
-
-// rollState is a count as it rolls from one value to another.
-type rollState struct {
-	n    int
-	up   bool       // whether it went up, last it changed
-	exit *ui.Motion // where the characters shown go as it changes
+	return a.tabCount
 }
 
 // rollLine is how far a character rolls, about a line of the tab's text.
 const rollLine = 16
 
 // rollCount is rollText in the size of the comments' count.
-func rollCount(c *ui.Context, st *rollState, n int, text string, fg ui.Color) {
-	rollText(c, st, n, text, fg, 13)
-}
+func rollCount(n func() int, text func() string, fg func() s.Color) { rollText(n, text, fg, 13) }
 
-// rollText shows n as text, each character in a slot of its own, as
-// the wheels of a counter: one that changes rolls out as the next rolls
-// in, upward as n grows and downward as it shrinks, the others staying.
-func rollText(c *ui.Context, st *rollState, n int, text string, fg ui.Color, size float32) {
-	if n != st.n {
-		st.up = n > st.n
-		dir := float32(1)
-		if !st.up {
-			dir = -1
-		}
-		if st.exit != nil {
-			// The characters shown leave from this frame on, which first
-			// knows the way.
-			st.exit.Y = -dir * rollLine
-		}
-		st.n, st.exit = n, &ui.Motion{}
+// rollText is text, which says n, its characters rolling to the new ones as
+// n changes, as the wheels of a counter: up as it grows, down as it shrinks.
+func rollText(n func() int, text func() string, fg func() s.Color, size float32) {
+	n, text = now(n), now(text)
+	was, dir := ui.Untrack(n), float32(1)
+	type rolled struct {
+		k  int // the slot's place from the right: the units are always the last
+		ch rune
 	}
-	dir := float32(1)
-	if !st.up {
-		dir = -1
+	chars := func() []rolled {
+		rs := []rune(ui.Untrack(text))
+		out := make([]rolled, len(rs))
+		for i, ch := range rs {
+			out[i] = rolled{len(rs) - 1 - i, ch}
+		}
+		return out
 	}
-	chars := []rune(text)
+	slots := ui.NewSignalFunc(chars(), slices.Equal[[]rolled])
+	shown := map[int]ui.Element{}
+	turn := func(k int) ui.Animation {
+		return ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.15}, Delay: time.Duration(k) * 30 * time.Millisecond}
+	}
+	follow(text, func(_, _ string) {
+		if v := ui.Untrack(n); v != was {
+			dir = 1
+			if v < was {
+				dir = -1
+			}
+			was = v
+			for _, el := range shown {
+				if el.Valid() {
+					el.Style(s.Exit(s.Opacity(0), s.Y(-dir*rollLine)))
+				}
+			}
+		}
+		slots.Set(chars())
+	})
 	// Clipped to its line, a character leaves out of sight.
-	ui.Row(c).ClipY().Children(func() {
-		for i, ch := range chars {
-			// Slots go by their place from the right, as the wheels of a
-			// counter do: the units are always the last.
-			k := len(chars) - 1 - i
-			roll := ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.15}, Delay: time.Duration(k) * 30 * time.Millisecond}
-			slot := ui.Box(c.Key(k)).Transition(ui.ElementTransition{
-				Animation: &roll, Size: true,
-				Enter: &ui.Motion{Y: dir * rollLine, Collapse: true},
-				Exit:  &ui.Motion{Collapse: true},
-			})
+	ui.Row().Style(s.Overflow(s.ClipY)).Children(func() {
+		ui.For(func() []int {
+			ks := make([]int, len(slots.Get()))
+			for i, r := range slots.Get() {
+				ks[i] = r.k
+			}
+			return ks
+		}, func(k int) int { return k }, func(k int) {
+			slot := ui.Box()
+			if k > 0 {
+				slot.Style(s.Enter(s.Opacity(0), s.Collapse(true)), s.Exit(s.Opacity(0), s.Collapse(true)), ui.Animate(&ui.Transition{Animation: turn(k), Opacity: true, Size: true}))
+			}
 			slot.Children(func() {
-				ui.Text(c.Key(ch), string(ch)).FontSize(size).FontWeight(600).FontFeatures("tnum").TextColor(fg).
-					Transition(ui.ElementTransition{Animation: &roll, Colors: true, Enter: &ui.Motion{Y: dir * rollLine}, Exit: st.exit})
+				ui.For(func() []rune {
+					for _, r := range slots.Get() {
+						if r.k == k {
+							return []rune{r.ch}
+						}
+					}
+					return nil
+				}, func(ch rune) rune { return ch }, func(ch rune) {
+					shown[k] = ui.Text(string(ch)).Style(s.FontSize(size), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(now(fg)),
+						s.Enter(s.Opacity(0), s.Y(dir*rollLine)), s.Exit(s.Opacity(0), s.Y(-dir*rollLine)),
+						ui.Animate(&ui.Transition{Animation: turn(k), Colors: true, Opacity: true, Pose: true}))
+				})
 			})
-		}
+		})
 	})
 }
 
@@ -224,234 +243,125 @@ type commentKey struct {
 // which load on as they scroll into view.
 // It is on the drawer, a pane that takes the theme (the user, 1.3.7-test.6),
 // in the drawer's ink.
-func (a *app) commentsPane(c *ui.Context, cs *commentState) {
+func (a *app) commentsPane(cs *commentState) {
 	ink := a.cmInk()
-	if cs.source != "" && sourceExtensions(music.Ref{Source: cs.source}).Threads == nil {
-		msg := "还没有可用音源，装一个插件才能查看评论"
-		if !installedSource(cs.source) && (cs == &a.comments || a.more.social.songOn) {
-			msg = music.MissingSongSource(cs.source)
+	type at struct{ source, thread, none string }
+	by(func() at {
+		k := at{source: cs.source, thread: cs.thread}
+		if cs.source != "" && sourceExtensions(music.Ref{Source: cs.source}).Threads == nil {
+			k.none = "还没有可用音源，装一个插件才能查看评论"
+			if !installedSource(cs.source) && (cs == &a.comments || a.more.social.songOn) {
+				k.none = music.MissingSongSource(cs.source)
+			}
 		}
-		ui.Column(c).Grow(1).Center().Gap(14).Children(func() {
-			ui.Text(c, msg).FontSize(13).TextColor(ink.Alpha(0.7))
-			a.addSourceButton(c)
-		})
-		return
-	}
-	a.commentComposer(c, cs)
-	if len(cs.hot) == 0 && len(cs.latest) == 0 {
-		if cs.loading || !cs.loaded && cs.err == "" {
-			a.mk.comments = time.Now() // what comes in place of the skeleton fades in
-			ui.Column(c).Grow(1).Padding(4, 8, 0, 0).Gap(2).Children(func() {
-				s := a.cmShimmer(c)
-				s.text(c, 13, 1.3).Width(56).Margin(18, 12, 6, 12)
-				commentSkeleton(c, s, 6)
+		return k
+	}, func(k at) {
+		if k.none != "" {
+			ui.Column().Style(s.Grow(1), centered, s.Gap(14)).Children(func() {
+				ui.Text(k.none).Style(s.FontSize(13), s.TextColor(ink.Alpha(0.7)))
+				a.addSourceButton()
 			})
 			return
 		}
-		ui.Column(c).Grow(1).Center().Gap(14).Children(func() {
-			switch {
-			case cs.err != "":
-				ui.Text(c, cs.err).FontSize(15).TextColor(ink.Alpha(0.5))
-				if pillButton(c.Key("retry"), iconComment, "重试", ink.Alpha(0.14), ink).Clicked() {
-					a.loadComments(cs)
-				}
-			default:
-				ui.Icon(c, iconComment).Size(40, 40).TextColor(ink.Alpha(0.3))
-				ui.Text(c, "还没有评论，快来抢沙发").FontSize(17).FontWeight(600).TextColor(ink.Alpha(0.45))
-			}
-		})
-		return
-	}
-	now := c.Now()
-	// The best and the latest are lists of their own, each scrolled where
-	// it was left: the one chosen fades in, what it holds rising a little,
-	// as a settings category does.
-	newest := cs.showsNewest()
-	key, at := "comments", &cs.scroll
-	if newest && cs.choosable() {
-		key, at = "comments-new", &cs.scrollNew
-	}
-	scroll := ui.Scroll(c.Key(key)).Grow(1).TrackScroll(at).Padding(4, 8, 48, 0)
-	if cs.swapped {
-		a.enterAfterPaint(scroll, ui.Pose{Fade: 1}, motionSwap)
-	}
-	if !newest {
-		scroll.Children(func() {
-			col := ui.Column(c).Gap(2)
-			if cs.swapped {
-				a.enterAfterPaint(col, ui.Pose{Y: 8}, motionSwap)
-			}
-			col.Children(func() {
-				// Over a copy: a row's delete takes its comment out of the
-				// lists as the rows are built (removeComment), which read
-				// past their new ends crashed the app.
-				hot := cs.hot
-				for i := range hot {
-					a.commentRow(c.Key(commentKey{true, hot[i].ID}), cs, &hot[i], now)
-				}
-				ui.Row(c.Key("foot")).Height(56).Center().Children(func() {
-					more := ui.ButtonBase(c.Key("to-newest")).Padding(6, 14).Radius(999).FocusRing(false).Label("查看最新评论")
-					a.pressPose(more, 0.96)
-					veil := a.inkOn(false).hover
-					if !more.Hovered() {
-						veil = veil.Alpha(0)
-					}
-					more.Background(more.AnimateColor("bg", veil, motionHover))
-					more.Children(func() {
-						ui.Text(c, "查看最新评论").FontSize(12.5).FontWeight(600).TextColor(ink.Alpha(0.6))
-					})
-					if more.Clicked() {
-						cs.showNewest(true)
-					}
-				})
-			})
-		})
-		return
-	}
-	var end ui.Rect
-	scroll.Children(func() {
-		col := ui.Column(c).Gap(2)
-		if cs.swapped {
-			a.enterAfterPaint(col, ui.Pose{Y: 8}, motionSwap)
-		}
-		col.Children(func() {
-			latest := cs.latest
-			// A comment deleted leaves where it was, those after it
-			// closing up (list_leave.go).
-			list := "comments:" + cs.thread
-			keys := make([]any, len(latest))
-			for i := range latest {
-				keys[i] = latest[i].ID
-			}
-			leaving := a.keyedRowsLeaving(c, list, cs.thread, keys, func(i int) any { return latest[i] }, 10)
-			for _, l := range leaving {
-				cm := l.item.(music.Comment)
-				l.draw = func(c *ui.Context) { a.commentRow(c.Key("row"), cs, &cm, now) }
-			}
-			for r := range len(latest) + len(leaving) {
-				i, gone := leaveRow(leaving, r)
-				if gone != nil {
-					a.leaveGhost(c, leaving, gone, 2)
-					continue
-				}
-				id := latest[i].ID
-				row := ui.Column(c.Key(commentKey{false, id}))
-				if y := a.leaveShift(leaving, i, 2, now); y > 0 {
-					row.Translate(0, y)
-				}
-				row.Children(func() { a.commentRow(c.Key("row"), cs, &latest[i], now) })
-				a.keyedRowLaid(list, id, row.LayoutBounds().H)
-			}
-			if cs.loading {
-				a.mk.comments = time.Now()
-				commentSkeleton(c.Key("more"), a.cmShimmer(c), 2)
-			}
-			ui.Row(c.Key("foot")).Height(56).Center().Children(func() {
-				switch {
-				case cs.loading:
-				case cs.err != "":
-					retry := ui.ButtonBase(c.Key("retry")).Padding(6, 14).Radius(999).Background(ink.Alpha(0.1)).Label("重试")
-					retry.Children(func() {
-						ui.Text(c, "加载失败，点按重试").FontSize(12.5).TextColor(ink.Alpha(0.7))
-					})
-					if retry.Clicked() {
-						a.loadComments(cs)
-					}
-				case !cs.more:
-					ui.Text(c, "没有更多评论了").FontSize(12).TextColor(ink.Alpha(0.35))
-				}
-			})
-			end = ui.Box(c.Key("end")).Height(0).Bounds()
-		})
+		a.commentComposer(cs)
+		a.commentsBody(cs)
 	})
-	// The next page, once the foot is within a screen of coming into view.
-	if box := scroll.Bounds(); cs.more && !cs.loading && cs.err == "" && end.W > 0 && end.Y < box.Y+box.H*2 {
-		a.loadComments(cs)
-	}
 }
 
-func commentHeading(c *ui.Context, title string) { commentHeadingIn(c, title, white) }
+func commentHeading(title string) { commentHeadingIn(title, white) }
 
 // commentHeadingIn is commentHeading in ink.
-func commentHeadingIn(c *ui.Context, title string, ink ui.Color) {
-	ui.Text(c, title).FontSize(13).FontWeight(700).TextColor(ink.Alpha(0.55)).LetterSpacing(0.2).Padding(18, 12, 6, 12)
+func commentHeadingIn(title string, ink s.Color) {
+	ui.Text(title).Style(s.FontSize(13), s.FontWeight(700), s.TextColor(ink.Alpha(0.55)), s.LetterSpacing(0.2), s.Padding(18, 12, 6, 12))
 }
 
 // commentRow is a comment: who wrote it, what, and what it replies to,
 // when, from where, and how many liked it, with a thumb to like it too.
-func (a *app) commentRow(c *ui.Context, cs *commentState, cm *music.Comment, now time.Time) {
+func (a *app) commentRow(cs *commentState, cm *music.Comment, now time.Time) {
 	ink := a.cmInk()
-	row := ui.Row(c).Padding(12).Gap(12).Radius(14).AlignItems(ui.Start)
+	row := ui.Row().Style(s.Padding(12), s.Gap(12), s.Radius(14), s.Align(s.Start))
 	a.commentIn(row)
 	row.Children(func() {
-		a.avatar(c, cm.AvatarURL, 34, ink.Alpha(0.1))
+		a.avatar(just(cm.AvatarURL), 34, ink.Alpha(0.1))
 		// Its words select by dragging, a word by a double click, and
 		// copy (#488). Selectable text takes the right click into the
 		// framework's menu, so it is there, with the whole comment.
 		content := cm.Text
-		words := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Selectable().SelectionColor(a.pal.accent.Alpha(0.32))
+		words := ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(6), s.SelectionColor(pal.accent.Alpha(0.32))).Selectable()
 		words.ContextMenu(func(m *ui.Menu) {
 			m.EditItems()
 			m.Separator()
-			if m.Item("复制评论").Chosen() {
+			m.Item("复制评论").OnClick(func() {
 				copyText(content)
-			}
+			})
 		})
 		words.Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, cm.Author).FontSize(13).FontWeight(600).TextColor(ink.Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
-				ui.Spacer(c)
-				a.commentDelete(c, cs, cm)
-				a.commentLike(c.Key("like"), cs, cm)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(cm.Author).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(ink.Alpha(0.6)), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+				ui.Spacer()
+				a.commentDelete(cs, cm)
+				a.commentLike(cs, cm)
 			})
-			ui.Text(c, cm.Text).FontSize(15).LineHeight(1.55).TextColor(ink.Alpha(0.92))
+			ui.Text(cm.Text).Style(s.FontSize(15), s.LineHeight(1.55), s.TextColor(ink.Alpha(0.92)))
 			if len(cm.Replied) > 0 {
 				r := cm.Replied[0]
 				if r.Text == "" {
 					r.Text = "该评论已删除"
 				}
-				ui.Box(c).Padding(8, 12).Radius(14).Background(ink.Alpha(0.07)).Children(func() {
-					ui.RichText(c,
-						ui.Span{Text: "@" + r.Author + "：", Color: ink.Alpha(0.75), Weight: 600},
-						ui.Span{Text: r.Text, Color: ink.Alpha(0.6)},
-					).FontSize(13).LineHeight(1.5).MaxLines(3)
+				ui.Box().Style(s.Padding(8, 12), s.Radius(14), s.Background(ink.Alpha(0.07))).Children(func() {
+					ui.RichText(func() {
+						ui.Text("@"+r.Author+"：").Style(s.TextColor(ink.Alpha(0.75)), s.FontWeight(600))
+						ui.Text(r.Text).Style(s.TextColor(ink.Alpha(0.6)))
+					}).Style(s.FontSize(13), s.LineHeight(1.5), s.MaxLines(3))
 				})
 			}
 			meta := commentTime(time.UnixMilli(cm.Time), now)
 			if loc := cm.Location; loc != "" {
 				meta += " · " + loc
 			}
-			ui.Text(c, meta).FontSize(11.5).TextColor(ink.Alpha(0.38))
+			ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(ink.Alpha(0.38)))
 		})
 	})
 }
 
 // commentLike is a comment's thumb, with how many liked it, which likes it
 // or unlikes it: in red once liked.
-func (a *app) commentLike(c *ui.Context, cs *commentState, cm *music.Comment) {
+func (a *app) commentLike(cs *commentState, cm *music.Comment) {
 	ink := a.cmInk()
-	label, fg := "赞", ink.Alpha(0.42)
-	if cm.Liked {
-		label, fg = "取消赞", a.pal.accent
-	}
-	b := ui.ButtonBase(c).Gap(4).Padding(3, 6).Margin(-3, -6).Radius(999).AlignItems(ui.Center).FocusRing(false).Label(label)
-	if b.Hovered() && !cm.Liked {
-		fg = ink.Alpha(0.75)
-	}
-	b.TextColor(b.AnimateColor("fg", fg, motionHover))
-	b.Children(func() {
-		icon := iconThumb
-		if cm.Liked {
-			icon = iconThumbFill
+	id, was := cm.ID, *cm
+	// As the lists have it now: liking changes it in place.
+	is := func() *music.Comment {
+		if cm := cs.find(id); cm != nil {
+			return cm
 		}
-		ui.Icon(c, icon).Size(13, 13)
-		if cm.Likes > 0 {
-			ui.Text(c, count(cm.Likes)).FontSize(12).FontFeatures("tnum")
-		}
-	})
-	if b.Clicked() {
-		a.toggleCommentLike(cs, cm.ID)
+		return &was
 	}
+	liked := now(func() bool { return is().Liked })
+	likes := now(func() int { return is().Likes })
+	label := func() string {
+		if liked() {
+			return "取消赞"
+		}
+		return "赞"
+	}
+	fg := func() s.Color {
+		if liked() {
+			return pal.accent
+		}
+		return ink.Alpha(0.42)
+	}
+	ui.ButtonBase().Label(label).FocusRing(false).Style(s.Gap(4), s.Padding(3, 6), s.Margin(-3, -6), s.Radius(999), s.Align(s.Center),
+		s.TextColor(fg), s.When(func() bool { return !liked() }, s.Hover(s.TextColor(ink.Alpha(0.75)))), turnColors).Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if liked() {
+				return iconThumbFill
+			}
+			return iconThumb
+		}).Style(square(13))
+		ui.Show(func() bool { return likes() > 0 }, func() {
+			ui.Text(func() string { return count(likes()) }).Style(s.FontSize(12), s.FontFeatures("tnum"))
+		})
+	}).OnClick(func() { a.toggleCommentLike(cs, id) })
 }
 
 // toggleCommentLike likes a comment, or unlikes it, at once in the app and
@@ -508,14 +418,13 @@ func (cs *commentState) setLiked(id string, like bool) {
 }
 
 // avatar shows a listener's picture, round, over empty while it loads.
-func (a *app) avatar(c *ui.Context, url string, size float32, empty ui.Color) {
-	bmp := bitmap(a.art.get(sizedImage(url, int(size*3)), false))
-	box := ui.Box(c).Size(size, size).Radius(size / 2).Shrink(0)
-	in := artIn(box, bmp)
-	if in < 1 {
-		box.Background(empty)
-	}
-	box.Children(func() { artImage(c, bmp, size/2, in) })
+func (a *app) avatar(url func() string, size float32, empty s.Color) ui.Element {
+	pic := a.picture(coverOf{url: url, px: just(int(size * 3))})
+	in := nArtIn(func() bool { return pic.Get() != nil })
+	return ui.Box().Style(square(size), s.Radius(size/2), s.Shrink(0),
+		s.When(func() bool { return in.Get() < 1 }, s.Background(empty))).Children(func() {
+		artImage(pic.Get, size/2, in)
+	})
 }
 
 // commentTime says when a comment was written, as NetEase does: in
@@ -538,4 +447,177 @@ func commentTime(t, now time.Time) string {
 	default:
 		return fmt.Sprintf("%d年%d月%d日", y1, m1, d1)
 	}
+}
+
+// commentsBody is what is under the composer: the lists, or what stands in
+// for them.
+func (a *app) commentsBody(cs *commentState) {
+	ink := a.cmInk()
+	type at struct {
+		skeleton, empty, newest, choosable bool
+		err                                string
+	}
+	by(func() at {
+		none := len(cs.hot) == 0 && len(cs.latest) == 0
+		k := at{skeleton: none && (cs.loading || !cs.loaded && cs.err == "")}
+		switch {
+		case k.skeleton:
+		case none:
+			k.empty, k.err = true, cs.err
+		default:
+			k.newest, k.choosable = cs.showsNewest(), cs.choosable()
+		}
+		return k
+	}, func(k at) {
+		if k.skeleton {
+			a.mk.comments = time.Now() // what comes in place of the skeleton fades in
+			ui.Column().Style(s.Grow(1), s.Padding(4, 8, 0, 0), s.Gap(2)).Children(func() {
+				m := a.cmShimmer()
+				m.text(13, 1.3).Style(s.Width(56), s.Margin(18, 12, 6, 12))
+				commentSkeleton(m, 6)
+			})
+			return
+		}
+		if k.empty {
+			ui.Column().Style(s.Grow(1), centered, s.Gap(14)).Children(func() {
+				if k.err != "" {
+					ui.Text(k.err).Style(s.FontSize(15), s.TextColor(ink.Alpha(0.5)))
+					pillButton(iconComment, "重试", ink.Alpha(0.14), ink).OnClick(func() { a.loadComments(cs) })
+					return
+				}
+				ui.Icon(iconComment).Style(square(40), s.TextColor(ink.Alpha(0.3)))
+				ui.Text("还没有评论，快来抢沙发").Style(s.FontSize(17), s.FontWeight(600), s.TextColor(ink.Alpha(0.45)))
+			})
+			return
+		}
+		// The best and the latest are lists of their own, each scrolled where
+		// it was left: the one chosen fades in, what it holds rising a little,
+		// as a settings category does.
+		at := &cs.scroll
+		if k.newest && k.choosable {
+			at = &cs.scrollNew
+		}
+		if *at == nil {
+			*at = ui.NewScrollState()
+		}
+		scroll := ui.ScrollView().TrackScroll(*at).Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 8, 48, 0))
+		swapped := cs.swapped
+		if swapped {
+			a.enters(scroll, came{fade: true}, motionSwap)
+		}
+		scroll.Children(func() {
+			col := ui.Column()
+			if swapped {
+				a.enters(col, came{y: 8}, motionSwap)
+			}
+			col.Children(func() {
+				if k.newest {
+					a.latestComments(cs)
+				} else {
+					a.bestComments(cs)
+				}
+			})
+		})
+	})
+}
+
+// bestComments are the popular ones, and the way to the latest.
+func (a *app) bestComments(cs *commentState) {
+	ink := a.cmInk()
+	ids := func() []string {
+		out := make([]string, len(cs.hot))
+		for i := range cs.hot {
+			out[i] = cs.hot[i].ID
+		}
+		return out
+	}
+	ui.For(now(ids), func(id string) string { return id }, func(id string) {
+		// Each gap is its row's own: a row going takes no room.
+		ui.Column().Style(s.Margin(0, 0, 2, 0)).Children(func() {
+			if cm := cs.find(id); cm != nil {
+				held := *cm
+				a.commentRow(cs, &held, time.Now())
+			}
+		})
+	})
+	ui.Row().Style(s.Height(56), centered).Children(func() {
+		more := ui.ButtonBase().Label("查看最新评论").FocusRing(false).Style(s.Padding(6, 14), s.Radius(999),
+			s.Hover(s.Background(a.inkOn(false).hover)), turnCard)
+		more.Style(a.pressTo(0.96)).Children(func() {
+			ui.Text("查看最新评论").Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(ink.Alpha(0.6)))
+		}).OnClick(func() { cs.showNewest(true) })
+	})
+}
+
+// latestComments are the latest, and the foot that asks for the next page.
+func (a *app) latestComments(cs *commentState) {
+	ink := a.cmInk()
+	// A comment deleted leaves where it was, those after it closing up
+	// (list_leave.go).
+	rows := newLeaving[string](a, 10)
+	held, built := map[string]music.Comment{}, map[string]ui.Element{}
+	ids := now(func() []string {
+		out := make([]string, len(cs.latest))
+		for i := range cs.latest {
+			out[i] = cs.latest[i].ID
+		}
+		return out
+	})
+	follow(func() listID { return sliceID(cs.latest) }, func(_, _ listID) {
+		rows.set(ids(), true, func(id string) (float32, func()) {
+			cm, el := held[id], built[id]
+			if !el.Valid() {
+				return 0, nil
+			}
+			return el.LayoutBounds().H, func() { a.commentRow(cs, &cm, time.Now()) }
+		})
+		for _, cm := range cs.latest {
+			held[cm.ID] = cm
+		}
+	})
+	ui.For(rows.rows, func(r leaveRow[string]) leaveRow[string] { return r }, func(r leaveRow[string]) {
+		if rows.ghost(r) {
+			return
+		}
+		row := ui.Column().Style(s.Margin(0, 0, 2, 0))
+		if a.motion != motionOff {
+			_, shut := rowLeaveTimes(a.motion)
+			row.Style(ui.Animate(&ui.Transition{Position: true, Animation: ui.Animation{Duration: shut, Ease: rowClose}}))
+		}
+		built[r.key] = row
+		row.Children(func() {
+			if cm := cs.find(r.key); cm != nil {
+				c := *cm
+				a.commentRow(cs, &c, time.Now())
+			}
+		})
+	})
+	when(func() bool { return cs.loading }, func() {
+		a.mk.comments = time.Now()
+		commentSkeleton(a.cmShimmer(), 2)
+	})
+	foot := ui.Row().Style(s.Height(56), centered).Children(func() {
+		type at struct {
+			loading, more bool
+			err           string
+		}
+		by(func() at { return at{cs.loading, cs.more, cs.err} }, func(k at) {
+			switch {
+			case k.loading:
+			case k.err != "":
+				ui.ButtonBase().Label("重试").Style(s.Padding(6, 14), s.Radius(999), s.Background(ink.Alpha(0.1))).Children(func() {
+					ui.Text("加载失败，点按重试").Style(s.FontSize(12.5), s.TextColor(ink.Alpha(0.7)))
+				}).OnClick(func() { a.loadComments(cs) })
+			case !k.more:
+				ui.Text("没有更多评论了").Style(s.FontSize(12), s.TextColor(ink.Alpha(0.35)))
+			}
+		})
+	})
+	// The next page, once the foot is within a screen of coming into view.
+	near := foot.InView(ui.InViewOptions{Margin: s.Pad(ui.Current().Size().Peek().Height)})
+	ui.Watch(now(func() bool { return near.Get() && cs.more && !cs.loading && cs.err == "" }), func(ask, _ bool) {
+		if ask {
+			a.loadComments(cs)
+		}
+	})
 }

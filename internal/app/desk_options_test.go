@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -23,7 +23,7 @@ func TestDeskLinesAlign(t *testing.T) {
 	for _, c := range []struct{ align, want string }{{"left", "left"}, {"", "middle"}, {"right", "right"}} {
 		a := deskTestApp("夜空中最亮的星")
 		a.settings.DeskLyrics, a.settings.DeskAlign, a.settings.DeskStill = true, c.align, true
-		tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+		tt := ui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
 		defer tt.Close()
 		tt.Frame()
 		tt.Frame()
@@ -96,7 +96,7 @@ func TestDeskSwapInPlace(t *testing.T) {
 	a := deskTestApp("夜空中最亮的星")
 	a.settings.DeskLyrics, a.settings.DeskStyle = true, "plain"
 	a.motion = motionLite // fading only
-	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+	tt := ui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
 	defer tt.Close()
 	tt.Frame()
 	a.pl.Hold(100*time.Second + time.Millisecond)
@@ -129,7 +129,7 @@ func TestDeskSwapInPlace(t *testing.T) {
 func TestDeskMoreOptions(t *testing.T) {
 	a := deskTestApp("夜空中最亮的星")
 	a.settings.DeskLyrics = true
-	tt := nui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1500)
+	tt := ui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1500)
 	defer tt.Close()
 	tt.Advance(time.Second)
 	for _, c := range []struct {
@@ -159,12 +159,12 @@ func TestDeskMoreOptions(t *testing.T) {
 	if !ok {
 		t.Fatal("no opacity slider")
 	}
-	tt.ClickAt(nui.Point{X: r.X + 2, Y: r.Y + r.H/2})
+	tt.ClickAt(ui.Point{X: r.X + 2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if o := a.deskOpacity(); o != deskOpacityMin {
 		t.Errorf("the slider at its start: opacity %v", o)
 	}
-	tt.ClickAt(nui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
+	tt.ClickAt(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	tt.Frame()
 	if a.settings.DeskOpacity != 0 || a.deskOpacity() != 1 {
 		t.Errorf("the slider at its end: opacity %v (%v)", a.deskOpacity(), a.settings.DeskOpacity)
@@ -190,7 +190,7 @@ func TestDeskMoreColorAndFont(t *testing.T) {
 	a := deskTestApp("夜空中最亮的星")
 	a.settings.DeskLyrics = true
 	a.desk.more.h, a.desk.more.sat, a.desk.more.val = 0.92, 0.45, 1
-	tt := nui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1900)
+	tt := ui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1900)
 	defer tt.Close()
 	tt.Advance(time.Second)
 	click := func(label string) {
@@ -203,7 +203,7 @@ func TestDeskMoreColorAndFont(t *testing.T) {
 	fill := func(field, text string) {
 		t.Helper()
 		// By its role: the word beside it has the same name.
-		in, ok := tt.AccessByRole(nui.RoleTextField, field)
+		in, ok := tt.AccessByRole(ui.RoleTextField, field)
 		if !ok {
 			t.Fatalf("no field %s among %q", field, tt.Texts())
 		}
@@ -246,10 +246,10 @@ func TestDeskScaleRange(t *testing.T) {
 	}
 	a := deskTestApp("夜空中最亮的星")
 	a.settings.DeskLyrics = true
-	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+	tt := ui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
 	tt.Frame()
 	// The tools show with the pointer over the lyrics.
-	tt.MoveTo(nui.Rect(a.desk.bodyAt).Center())
+	tt.MoveTo(a.desk.bodyAt.Center())
 	tt.Advance(time.Second)
 	tt.Frame()
 	for range 12 {
@@ -302,7 +302,7 @@ func TestDeskOptionsFrames(t *testing.T) {
 
 	a := deskTestApp("夜空中最亮的星")
 	a.settings.DeskLyrics = true
-	panel := nui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1300)
+	panel := ui.NewTester(a.deskMoreView, deskMoreW+2*deskMoreEdge, 1300)
 	defer panel.Close()
 	panel.Frame()
 	panel.Advance(time.Second)
@@ -315,7 +315,7 @@ func TestDeskOptionsFrames(t *testing.T) {
 	}{{"left", "left", 0}, {"middle", "", 0}, {"right", "right", 0}, {"faint-50", "", 0.5}} {
 		a := deskTestApp("夜空中最亮的星")
 		a.settings.DeskLyrics, a.settings.DeskAlign, a.settings.DeskOpacity = true, c.align, c.opacity
-		tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+		tt := ui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
 		defer tt.Close()
 		tt.Frame()
 		tt.Frame()
@@ -332,7 +332,7 @@ func TestDeskOptionsFrames(t *testing.T) {
 			a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "x", Duration: 200000})})
 			a.pl.SetLyrics([]lyrics.Line{{Text: "夜に駆ける君の声", Roman: "yoru ni kakeru kimi no koe", Translation: "奔向夜晚的你的声音"}, {At: 100 * time.Second, Text: "b"}})
 			w, h := a.deskSize()
-			tt := nui.NewTester(a.deskView, float32(w), float32(h))
+			tt := ui.NewTester(a.deskView, float32(w), float32(h))
 			defer tt.Close()
 			tt.Frame()
 			tt.Advance(time.Second)
@@ -355,7 +355,7 @@ func TestDeskOptionsFrames(t *testing.T) {
 		{Text: "夜空中最亮的星", Translation: "The brightest star in the night sky"},
 		{At: 10 * time.Second, Text: "能否听清", Translation: "Can you hear"},
 	})
-	tt := nui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+	tt := ui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
 	tt.Frame()
 	a.pl.Hold(10*time.Second + time.Millisecond)
 	a.desk.live.changed()

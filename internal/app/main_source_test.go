@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -111,6 +111,7 @@ func TestLoginWindowMain(t *testing.T) {
 	a.login = loginState{open: true, gen: a.login.gen + 1, pick: "main"}
 	a.plugins.mainSwitching = false
 	a.profile = &music.Account{ID: "u1", Name: "小红"}
+	a.redraw()
 	settle(tt)
 	if !tt.HasText("（主平台）：小红") {
 		t.Error("the list doesn't say which is the main source")
@@ -120,6 +121,7 @@ func TestLoginWindowMain(t *testing.T) {
 		t.Errorf("the sources are %+v", list)
 	}
 	a.login.pick = "demo"
+	a.redraw()
 	settle(tt)
 	if tt.HasText("设为主平台") {
 		t.Error("a plugin with no library is offered as the main source")

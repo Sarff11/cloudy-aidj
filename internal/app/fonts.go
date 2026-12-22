@@ -12,9 +12,9 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
-	nui "github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // appLanguage is the language the app is written in. Text is in it, and
@@ -231,10 +231,12 @@ func scriptFamily(name string, f ui.ScriptFonts) string {
 // lyricFace gives e, lyrics or what holds them, the lyrics' font, where
 // it is not the app's.
 func (a *app) lyricFace(e ui.Element) ui.Element {
-	if a.lyricsOwnFont() {
-		e.Font(a.lyricFamily())
-	}
-	return e
+	return e.Style(s.Dynamic(now(func() s.Attr {
+		if a.lyricsOwnFont() {
+			return s.Font(a.lyricFamily())
+		}
+		return s.Of()
+	})))
 }
 
 // familyOf returns the family list of the font of id.
@@ -292,7 +294,7 @@ func (a *app) loadFontOf(id string) {
 	for _, name := range f.files {
 		b, err := readFontFile(filepath.Join(dir, "fonts", name))
 		if err == nil {
-			err = registerFont(b, "")
+			err = ui.RegisterFont(b, "")
 		}
 		if err != nil {
 			log.Printf("font %s: %v", f.id, err)
@@ -348,16 +350,7 @@ func registerImportedFont(file string) error {
 	if err != nil {
 		return err
 	}
-	return registerFont(b, importedFamily(file))
-}
-
-// registerFont registers a font with both engines: each has fonts of its
-// own.
-func registerFont(b []byte, family string) error {
-	if err := ui.RegisterFont(b, family); err != nil {
-		return err
-	}
-	return nui.RegisterFont(b, family)
+	return ui.RegisterFont(b, importedFamily(file))
 }
 
 // systemFontNames lists the families of the system, sorted, without those

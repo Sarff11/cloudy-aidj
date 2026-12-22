@@ -140,6 +140,8 @@ func TestLatePodcastKeepsLaterChoice(t *testing.T) {
 		loaded := testPodcast(fixtureShow(music.Show{ID: "5"}), []music.Track{episode})
 		d.show, d.episodes, d.page.loaded = loaded.show, loaded.episodes, true
 		a.playLoaded(d)
+
+		a.redraw()
 	}
 	for _, c := range []struct {
 		name string

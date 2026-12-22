@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -16,29 +17,30 @@ import (
 // The rows of a list with rows leaving are its items and those, each
 // before the item that was after it.
 func TestLeaveRowOrder(t *testing.T) {
-	// Items 0..3 left; one leaving before item 1, two before item 3.
-	ls := []*rowLeave{{at: 1, key: "a"}, {at: 3, key: "b"}, {at: 3, key: "c"}}
-	want := []any{0, "a", 1, 2, "b", "c", 3}
-	for r, w := range want {
-		item, l := leaveRow(ls, r)
-		got := any(item)
-		if l != nil {
-			got = l.key
-		}
-		if got != w {
-			t.Errorf("row %d shows %v, want %v", r, got, w)
-		}
-	}
-	// Noted as taken out together, by where they were.
 	a := newTestApp()
 	a.motion = motionFull
-	a.rowsLeave("x", time.Now(), rowGone{index: 4, key: "e"}, rowGone{index: 1, key: "b"}, rowGone{index: 2, key: "c"})
-	var at []int
-	for _, l := range a.leaves["x"] {
-		at = append(at, l.at)
+	var l *leaving[string]
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		l = newLeaving[string](a, 8)
+	}, 100, 100)
+	tt.Frame()
+	ghost := func(string) (float32, func()) { return 10, func() {} }
+	// Items 0..3 stay; one leaving before item 1, two before item 3.
+	l.set([]string{"0", "a", "1", "2", "b", "c", "3"}, false, ghost)
+	l.set([]string{"0", "1", "2", "3"}, true, ghost)
+	var got []string
+	for i, r := range l.rows.Peek() {
+		if r.gone != 0 {
+			got = append(got, "-"+r.key)
+		} else if at := l.index(i); r.key != fmt.Sprint(at) {
+			t.Errorf("row %d shows %v as item %d", i, r.key, at)
+		} else {
+			got = append(got, r.key)
+		}
 	}
-	if fmt.Sprint(at) != "[1 1 2]" {
-		t.Errorf("before items %v, want [1 1 2]", at)
+	if fmt.Sprint(got) != "[0 -a 1 2 -b -c 3]" {
+		t.Errorf("rows %v, want [0 -a 1 2 -b -c 3]", got)
 	}
 }
 
@@ -50,8 +52,9 @@ func queueApp(n int) (*app, *ui.Tester) {
 		songs = append(songs, fixtureTrack(int64(100+i), music.Track{Name: fmt.Sprintf("第 %d 首", i+1), Artists: []music.Artist{{Name: "某人"}}, Album: music.Album{ImageURL: "bar-cover"}, Duration: 200000}))
 	}
 	a.pl.Cue(songs)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Size(420, 640).Background(ui.RGBA(28, 28, 32, 1)).Children(func() { a.queuePane(c) })
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		ui.Column().Style(s.Width(420), s.Height(640), s.Background(s.RGBA(28, 28, 32, 1))).Children(func() { a.queuePane() })
 	}, 420, 640)
 	tt.Frame()
 	tt.Frame()
@@ -67,17 +70,18 @@ func TestQueueRowLeaves(t *testing.T) {
 	if !ok {
 		t.Fatal("no row of 第 3 首")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	a.redraw()
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	if err := tt.Click("从待播清单移除"); err != nil {
-		t.Fatal(err)
-	}
+	// Every row builds the button, shown under the pointer: the one at the
+	// end of the row hovered.
+	tt.ClickAt(ui.Point{X: r.X + r.W - 23, Y: r.Y + r.H/2})
 	tt.Frame()
 	if n := len(a.pl.Queue()); n != 5 {
 		t.Fatalf("%d songs left, want 5", n)
 	}
-	if len(a.leaves["queue"]) != 1 {
-		t.Fatal("its row does not leave")
+	if g, ok := tt.Find("第 3 首"); !ok || g.Y < r.Y-4 || g.Y+g.H > r.Y+r.H+4 {
+		t.Fatalf("its row does not leave from where it was, %v: %v (%v)", r.Y, g.Y, ok)
 	}
 	next, _ := tt.Find("第 4 首")
 	if next.Y <= r.Y+1 {
@@ -87,7 +91,7 @@ func TestQueueRowLeaves(t *testing.T) {
 		tt.Advance(40 * time.Millisecond)
 		tt.Frame()
 	}
-	if len(a.leaves["queue"]) != 0 {
+	if tt.HasText("第 3 首") {
 		t.Error("its row never left")
 	}
 	if next, _ := tt.Find("第 4 首"); next.Y > r.Y+1 || next.Y < r.Y-1 {
@@ -95,12 +99,13 @@ func TestQueueRowLeaves(t *testing.T) {
 	}
 	// With motion off, nothing is left behind.
 	a.motion = motionOff
+	a.redraw()
 	r, _ = tt.Find("第 5 首")
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	tt.Click("从待播清单移除")
+	tt.ClickAt(ui.Point{X: r.X + r.W - 23, Y: r.Y + r.H/2})
 	tt.Frame()
-	if len(a.leaves["queue"]) != 0 {
+	if tt.HasText("第 5 首") {
 		t.Error("a row leaves with motion off")
 	}
 }
@@ -116,7 +121,8 @@ func TestQueueRowLeaveFrames(t *testing.T) {
 	a, tt := queueApp(7)
 	a.motion = motionFull
 	r, _ := tt.Find("第 3 首")
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	a.redraw()
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	tt.Click("从待播清单移除")
 	for i := range 12 {
@@ -148,9 +154,10 @@ func TestPlaylistSongLeaves(t *testing.T) {
 	}
 	next, _ := tt.Find("歌 1")
 	a.removeFrom(neteaseRef(10), &pl.Tracks[1])
+	a.redraw()
 	tt.Frame()
-	if ls := a.leaves["tracks"]; len(ls) != 1 || ls[0].item.(trackGhost).track.ID != "2" {
-		t.Fatalf("leaving %v", ls)
+	if g, ok := tt.Find("宝船"); !ok || g.Y < was.Y-4 || g.Y+g.H > was.Y+was.H+4 {
+		t.Fatalf("its row does not leave from where it was, %v: %v (%v)", was.Y, g.Y, ok)
 	}
 	if now, _ := tt.Find("歌 1"); now.Y <= was.Y+1 {
 		t.Errorf("the next song is at %v at once; it was at %v, the one gone at %v", now.Y, next.Y, was.Y)
@@ -159,15 +166,26 @@ func TestPlaylistSongLeaves(t *testing.T) {
 		tt.Advance(40 * time.Millisecond)
 		tt.Frame()
 	}
-	if now, _ := tt.Find("歌 1"); len(a.leaves["tracks"]) != 0 || now.Y < was.Y-1 || now.Y > was.Y+1 {
-		t.Errorf("after: leaving %d, the next song at %v, want %v", len(a.leaves["tracks"]), now.Y, was.Y)
+	if now, _ := tt.Find("歌 1"); tt.HasText("宝船") || now.Y < was.Y-1 || now.Y > was.Y+1 {
+		t.Errorf("after: still shown %v, the next song at %v, want %v", tt.HasText("宝船"), now.Y, was.Y)
 	}
 	// Sorted again, nothing leaves.
 	a.plView.sort = 1
+	a.redraw()
 	tt.Frame()
 	tt.Frame()
-	if len(a.leaves["tracks"]) != 0 {
-		t.Error("sorting the list sent rows away")
+	// A row names its song as its label and as its text: a row that left
+	// would name it again beside one that stayed.
+	named := func(name string) (n int) {
+		for _, s := range tt.Texts() {
+			if s == name {
+				n++
+			}
+		}
+		return n
+	}
+	if n, want := named("歌 1"), named("歌 2"); n != want {
+		t.Errorf("sorting the list sent rows away: 歌 1 shows %d times, 歌 2 %d", n, want)
 	}
 }
 
@@ -188,20 +206,22 @@ func TestPlaylistSongLeaveFrames(t *testing.T) {
 			pl.Tracks = append(pl.Tracks, fixtureTrack(int64(30+i), music.Track{Name: fmt.Sprintf("歌 %d", i+1), Artists: []music.Artist{{Name: "某人"}}, Duration: 200000}))
 		}
 		a.motion = motionFull
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			a.pal = paletteFor(c.Theme())
-			a.view(c)
+			a.view()
 		}, 1100, 760)
 		tt.SetDark(dark)
 		tt.Advance(time.Second)
 		tt.Frame()
 		r, _ := tt.Find("宝船")
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 		a.removeFrom(neteaseRef(10), &pl.Tracks[1])
 		theme := map[bool]string{false: "light", true: "dark"}[dark]
 		for i := range 12 {
+			a.redraw()
 			tt.Frame()
 			f, _ := os.Create(filepath.Join(dir, fmt.Sprintf("%s-list-%02d.png", theme, i)))
 			png.Encode(f, tt.Image())
@@ -227,26 +247,29 @@ func TestDeletedCommentLeaves(t *testing.T) {
 		latest: []music.Comment{own, other}}
 	a.comments.newest = true
 	a.npComments = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
 	was, _ := tt.Find("我的")
 	tt.Click("删除评论")
 	tt.Frame()
+	was, _ = tt.Find("我的") // as it is asked about
 	if err := tt.Click("确认删除评论"); err != nil {
 		t.Fatal(err)
 	}
 	wait(t, asked, "the delete")
 	tt.Frame()
-	if ls := a.leaves["comments:R_SO_4_2"]; len(ls) != 1 || ls[0].key != "9" {
-		t.Fatalf("leaving %v", ls)
+	if g, ok := tt.Find("我的"); !ok || abs(g.Y-was.Y) > 4 {
+		t.Fatalf("the comment does not leave from where it was, %v: %v (%v)", was.Y, g.Y, ok)
 	}
 	for range 10 {
 		tt.Advance(40 * time.Millisecond)
 		tt.Frame()
 	}
-	if now, _ := tt.Find("好听"); len(a.leaves["comments:R_SO_4_2"]) != 0 || now.Y > was.Y+30 {
-		t.Errorf("after: leaving %d, the next comment's text at %v, the one gone's was at %v", len(a.leaves["comments:R_SO_4_2"]), now.Y, was.Y)
+	_, still := tt.Find("我的") // HasText would find it inside 我的音乐云盘
+	if now, _ := tt.Find("好听"); still || now.Y > was.Y+30 {
+		t.Errorf("after: still shown %v, the next comment's text at %v, the one gone's was at %v", still, now.Y, was.Y)
 	}
 }
 
@@ -280,7 +303,7 @@ func TestQueuePaneMenuRemoves(t *testing.T) {
 			if !ok1 || !ok2 || !a.menu.open {
 				t.Fatalf("no song menu: %q", tt.Texts())
 			}
-			tt.ClickAt(together.X+together.W/2, together.Y-(next.Y-together.Y)+together.H/2)
+			tt.ClickAt(ui.Point{X: together.X + together.W/2, Y: together.Y - (next.Y - together.Y) + together.H/2})
 			tt.Frame()
 			for _, tr := range a.pl.Queue() {
 				if tr.ID == "102" {
@@ -295,26 +318,5 @@ func TestQueuePaneMenuRemoves(t *testing.T) {
 				t.Errorf("%d songs once settled, want 5", len(a.pl.Queue()))
 			}
 		})
-	}
-}
-
-// Asked for while no queue was built, a song still goes by the end of the
-// frame, and only once.
-func TestQueueTakeOutWithoutRows(t *testing.T) {
-	a := newTestApp()
-	var songs []music.Track
-	for i := range 4 {
-		songs = append(songs, fixtureTrack(int64(100+i), music.Track{Duration: 200000}))
-	}
-	a.pl.PlayQueue(songs, 0)
-	a.queueTakeOut = append(a.queueTakeOut, a.pl.Queue()[2])
-	a.settleQueueTakeOut()
-	if n := len(a.pl.Queue()); n != 3 || len(a.queueTakeOut) != 0 {
-		t.Fatalf("%d songs, %d waiting", n, len(a.queueTakeOut))
-	}
-	a.pl.AddToQueue([]music.Track{songs[2]})
-	a.settleQueueTakeOut()
-	if n := len(a.pl.Queue()); n != 4 {
-		t.Fatalf("added back, %d songs, want 4", n)
 	}
 }

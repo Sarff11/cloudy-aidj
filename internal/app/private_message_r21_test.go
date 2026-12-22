@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -99,19 +99,20 @@ func TestPrivateLocalReopenCascade(t *testing.T) {
 	chat := a.dm.chats["90002"]
 	chat.messages = []music.PrivateMessage{{ID: "1", To: music.User{System: true}, Key: "1", From: chat.user, Text: "older", EchoText: "older", Time: 1000}}
 	a.openPrivateMessages(&chat.user)
-	var oldProgress, localProgress float32
+	var oldProgress, localProgress func() float32
 	var out *privateOutgoing
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.view(c)
-		if out != nil {
-			oldProgress = a.dm.messagesIn.progress(c, privateMessageID(chat.messages[0]), a.motion)
-			localProgress = a.dm.messagesIn.progress(c, privateMessageIdentity{local: out.key}, a.motion)
-		}
+	tt := ui.NewTester(func() {
+		a.view()
+		when(func() bool { return out != nil }, func() {
+			oldProgress = a.dm.messagesIn.progress(privateMessageID(chat.messages[0]), a.motion)
+			localProgress = a.dm.messagesIn.progress(privateMessageIdentity{local: out.key}, a.motion)
+		})
 	}, 1180, 780)
 	tt.Frame()
 	privateShowContents(tt)
 	tt.Advance(time.Second)
 	chat.draft = "new"
+	a.redraw()
 	if err := tt.Click("发送"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +122,7 @@ func TestPrivateLocalReopenCascade(t *testing.T) {
 		t.Fatal("no fake send")
 	}
 	out = chat.outgoing[0]
+	a.redraw()
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	tt.Advance(privateBubbleDuration)
@@ -131,6 +133,7 @@ func TestPrivateLocalReopenCascade(t *testing.T) {
 	chat.messages = append(chat.messages, server)
 	chat.reconcileOutgoing("90001")
 	chat.historyRows = nil
+	a.redraw()
 	tt.Frame()
 	if out.confirmed == nil {
 		t.Fatal("fixture did not confirm")
@@ -138,20 +141,25 @@ func TestPrivateLocalReopenCascade(t *testing.T) {
 	a.privateSendAnswered(a.accountGen, a.dm.epoch, chat.user.ID, out.key, nil)
 	at, entrance := out.at, out.entrance.at
 	a.requestPrivateClose()
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	a.openPrivateMessages(nil)
-	tt.Frame()
-	privateShowContents(tt)
+	a.redraw()
+	// Looked at as the batch is made: once its last row is in, it is forgotten.
+	for i := 0; i < 100 && len(a.dm.messagesIn.order) == 0; i++ {
+		tt.Frame()
+	}
 	if a.dm.messagesIn.order[privateMessageIdentity{local: out.key}] != 1 || len(a.dm.messagesIn.order) != 2 {
 		t.Fatal("local row missing from ordered history batch")
 	}
-	tt.Advance(100 * time.Millisecond)
-	if oldProgress <= localProgress || localProgress >= 1 {
+	// Into the first row's rise.
+	tt.Advance(a.dm.messagesIn.at.Sub(testerNow(tt)) + 20*time.Millisecond)
+	if oldProgress() <= localProgress() || localProgress() >= 1 {
 		t.Fatal("local did not follow older row in cascade")
 	}
 	tt.Advance(time.Second)
-	if localProgress != 1 || out.at != at || out.entrance.at != entrance || len(chat.outgoing) != 1 {
+	if localProgress() != 1 || out.at != at || out.entrance.at != entrance || len(chat.outgoing) != 1 {
 		t.Fatal("reopen replayed sending or lost row")
 	}
 	select {
@@ -172,15 +180,16 @@ func TestPrivateScrolledContactReopen(t *testing.T) {
 	chat.draft = "keep draft"
 	a.openPrivateMessages(&chat.user)
 	var viewport ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c); viewport = a.dm.listScroll.Bounds(c) }, 1180, 780)
+	tt := ui.NewTester(a.view, 1180, 780)
 	tt.Frame()
 	privateShowContents(tt)
 	tt.Advance(time.Second)
+	viewport, _ = tt.Find("私信会话列表")
 	first, _ := tt.Find("会话：contact00")
-	tt.Scroll(first.X+20, first.Y+20, 0, 1100)
+	tt.Scroll(ui.Point{X: first.X + 20, Y: first.Y + 20}, 0, 1100)
 	tt.Frame()
 	tt.Advance(time.Second)
-	y := a.dm.listScroll.Y
+	y := a.dm.listScroll.Y()
 	if y < 500 {
 		t.Fatalf("fixture failed to scroll: %v", y)
 	}
@@ -188,43 +197,50 @@ func TestPrivateScrolledContactReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.requestPrivateClose()
+	a.redraw()
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	before, _ := tt.Find("私信")
 	a.openPrivateMessages(nil)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(50 * time.Millisecond)
 	if after, ok := tt.Find("私信"); !ok || after.W <= before.W || chat.draft != "keep draft" || !tt.Focused("私信内容") {
 		t.Fatal("quick reversal did not grow the pane or preserve focus and draft")
 	}
 	a.requestPrivateClose()
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	a.openPrivateMessages(nil)
+	a.redraw()
 	tt.Frame()
 	privateShowContents(tt)
-	if a.dm.listScroll.Y != y {
+	if a.dm.listScroll.Y() != y {
 		t.Fatal("reopening did not restore the scrolled contact viewport")
 	}
 	checkPrivateContactEntrance(t, tt, a, &viewport)
 	at := a.dm.contactsIn.at
-	tt.Scroll(viewport.X+20, viewport.Y+20, 0, 100)
+	tt.Scroll(ui.Point{X: viewport.X + 20, Y: viewport.Y + 20}, 0, 100)
 	tt.Frame()
 	if a.dm.contactsIn.at != at {
 		t.Fatal("active scrolling restarted entrance")
 	}
 	a.dm.query = "contact"
+	a.redraw()
 	tt.Frame()
 	if a.dm.contactsIn.at != at || len(a.dm.contactsIn.order) != 0 {
 		t.Fatal("search restarted the entrance")
 	}
 	a.requestPrivateClose()
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	a.settings.Motion = "off"
 	a.openPrivateMessages(nil)
+	a.redraw()
 	tt.Frame()
-	if a.dm.listScroll.Y == 0 || len(a.dm.contactsIn.order) != 0 || a.dm.contactsIn.pending {
+	if a.dm.listScroll.Y() == 0 || len(a.dm.contactsIn.order) != 0 || a.dm.contactsIn.pending {
 		t.Fatal("no-motion reopen changed scroll or delayed display")
 	}
 }

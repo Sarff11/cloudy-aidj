@@ -4,7 +4,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // A row taken out of a list leaves quietly: it stops taking room at once,
@@ -22,59 +23,150 @@ const (
 	rowLeaveLiteClose = 150 * time.Millisecond
 )
 
-// rowLeave is a row on its way out of a list: before which of the items
-// left it shows, how tall it was, since when, its key and how it was
-// drawn.
-type rowLeave struct {
-	at    int
-	h     float32
-	since time.Time
-	key   any
-	item  any // what it shows, for a list drawing it itself
-	draw  func(c *ui.Context)
+// rowClose is the curve the rows after one leaving close up on, and rowStill
+// has a list's rows go to their places at once, as it is sorted.
+var (
+	rowClose = ui.CubicBezier(0.22, 0.8, 0.25, 1)
+	rowStill = ui.Animation{Duration: time.Nanosecond}
+)
+
+// A leaveRow is a row of a list: the item of key, or, gone, one on its way
+// out, which of them gone counts.
+type leaveRow[K comparable] struct {
+	key  K
+	gone int
 }
 
-// rowGone is a row taken out of a list: where it was among the items,
-// how tall it was, its key (as the list keys its rows), and how to draw it
-// as it was, with the item as it was.
-type rowGone struct {
-	index int
-	h     float32
-	key   any
-	item  any
-	draw  func(c *ui.Context)
+// A leaving is what a ui.List shows whose rows leave quietly: rows are its
+// items, those gone among them for as long as they are seen going.
+type leaving[K comparable] struct {
+	a      *app
+	c      *ui.Context
+	rows   *ui.Signal[[]leaveRow[K]]
+	most   int // the most rows seen going at once: more simply go
+	n      int
+	ghosts map[int]rowGhost
+	move   func(ui.Animation)
+	moves  ui.Animation
 }
 
-// leaveKey keys a row leaving apart from the rows of the items left.
-type leaveKey struct{ key any }
+// A rowGhost is a row on its way out: how tall it was, and what draws it as
+// it was.
+type rowGhost struct {
+	h    float32
+	draw func()
+}
 
-// rowsLeave notes that the rows gone have just been taken out of list,
-// their items gone already, at now, the time of the frame being built:
-// they leave as the list is built.
-func (a *app) rowsLeave(list string, now time.Time, gone ...rowGone) {
-	if a.motion == motionOff || len(gone) == 0 {
-		return
+func newLeaving[K comparable](a *app, most int) *leaving[K] {
+	return &leaving[K]{a: a, c: ui.Current(), rows: ui.NewSignalFunc([]leaveRow[K](nil), slices.Equal[[]leaveRow[K]]), most: most, ghosts: map[int]rowGhost{}, moves: rowStill}
+}
+
+// moving gives l the list its rows show in, by what sets how they move.
+func (l *leaving[K]) moving(move func(ui.Animation)) {
+	l.move = move
+	move(l.moves)
+}
+
+func (l *leaving[K]) moveBy(anim ui.Animation) {
+	l.moves = anim
+	if l.move != nil {
+		l.move(anim)
 	}
-	if a.leaves == nil {
-		a.leaves = map[string][]*rowLeave{}
+}
+
+// set has the list show keys. The rows gone since, the rest there in their
+// order and nothing new among them, leave as ghost says of each, if it gives
+// what draws it; same says the list is the one before, sorted and searched as
+// it was.
+func (l *leaving[K]) set(keys []K, same bool, ghost func(K) (h float32, draw func())) {
+	plain := make([]leaveRow[K], len(keys))
+	for i, k := range keys {
+		plain[i] = leaveRow[K]{key: k}
 	}
-	slices.SortFunc(gone, func(x, y rowGone) int { return x.index - y.index })
-	ls := a.leaves[list]
-	for k, g := range gone {
-		// Before the item that was after it: the rows gone before it took
-		// their places with them.
-		at := g.index - k
-		// Those leaving already after it stand after it still.
-		for _, l := range ls {
-			if l.at > at {
-				l.at--
+	was := l.rows.Peek()
+	fade, shut := rowLeaveTimes(l.a.motion)
+	var rows []leaveRow[K]
+	gone, j := []int{}, 0
+	if same && l.a.motion != motionOff {
+		for _, r := range was {
+			switch {
+			case r.gone != 0:
+				rows = append(rows, r)
+			case j < len(keys) && r.key == keys[j]:
+				rows = append(rows, r)
+				j++
+			default:
+				if h, draw := ghost(r.key); draw != nil {
+					l.n++
+					l.ghosts[l.n] = rowGhost{h, draw}
+					gone = append(gone, l.n)
+					rows = append(rows, leaveRow[K]{r.key, l.n})
+				}
 			}
 		}
-		ls = append(ls, &rowLeave{at: at, h: g.h, since: now, key: g.key, item: g.item, draw: g.draw})
 	}
-	slices.SortStableFunc(ls, func(x, y *rowLeave) int { return x.at - y.at })
-	a.leaves[list] = ls
-	a.redraw()
+	if j < len(keys) || len(gone) > l.most || len(rows) == 0 {
+		// Something came, or the list is another.
+		clear(l.ghosts)
+		l.moveBy(rowStill)
+		l.rows.Set(plain)
+		return
+	}
+	if len(gone) > 0 {
+		ease := rowClose
+		if l.a.motion == motionLite {
+			ease = nOutCubic
+		}
+		l.moveBy(ui.Animation{Duration: shut, Ease: ease})
+		l.c.After(max(fade, shut), func() {
+			l.rows.Set(slices.DeleteFunc(slices.Clone(l.rows.Peek()), func(r leaveRow[K]) bool { return slices.Contains(gone, r.gone) }))
+			for _, n := range gone {
+				delete(l.ghosts, n)
+			}
+		})
+	}
+	l.rows.Set(rows)
+}
+
+// index is which item row i of the list is, those leaving not counted.
+func (l *leaving[K]) index(i int) int {
+	rows := l.rows.Get()
+	if len(l.ghosts) == 0 {
+		return i
+	}
+	n := i
+	for _, r := range rows[:min(i, len(rows))] {
+		if r.gone != 0 {
+			n--
+		}
+	}
+	return n
+}
+
+// ghost shows r, if it is a row leaving: taking no room, the rows after it
+// rising over it, it fades where it was, a little smaller and softer, and
+// takes neither the pointer nor the focus.
+func (l *leaving[K]) ghost(r leaveRow[K]) bool {
+	if r.gone == 0 {
+		return false
+	}
+	g, ok := l.ghosts[r.gone]
+	if !ok {
+		return true
+	}
+	fade, _ := rowLeaveTimes(l.a.motion)
+	k := ui.NewAnimated(0, ui.Animation{Duration: fade, Ease: nOutCubic, NonMotion: true})
+	k.Set(1)
+	ui.Box().Style(s.Height(0)).IgnoreInput(true).AccessHidden(true).Children(func() {
+		el := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(g.h), s.Align(s.Stretch),
+			ui.LiveOpacity(func() float32 { return 1 - clamp01(k.Get()) }))
+		if l.a.motion == motionFull {
+			el.Style(ui.LivePose(func() s.Transform { return s.Transform{Scale: 1 - 0.03*k.Get()} })).
+				Blur(func() float64 { return float64(3 * k.Get()) })
+		}
+		el.Children(g.draw)
+	})
+	return true
 }
 
 // rowLeaveTimes are how long a row takes to fade, and the rows after it to
@@ -84,189 +176,4 @@ func rowLeaveTimes(m int) (fade, close time.Duration) {
 		return rowLeaveLiteFade, rowLeaveLiteClose
 	}
 	return rowLeaveFade, rowLeaveClose
-}
-
-// leavingRows returns the rows on their way out of list, those whose way
-// is over gone, in the order they show, and asks for the frames they move
-// in.
-func (a *app) leavingRows(c *ui.Context, list string) []*rowLeave {
-	ls := a.leaves[list]
-	if len(ls) == 0 {
-		return nil
-	}
-	now := c.Now()
-	fade, close := rowLeaveTimes(a.motion)
-	ls = slices.DeleteFunc(ls, func(l *rowLeave) bool { return now.Sub(l.since) >= max(fade, close) || a.motion == motionOff })
-	if len(ls) == 0 {
-		delete(a.leaves, list)
-		return nil
-	}
-	a.leaves[list] = ls
-	c.AnimationFrame()
-	return ls
-}
-
-// leaveRow is what row r of a list of n items with ls leaving shows: the
-// item at index item, or l, a row leaving. Rows leaving after the end show
-// after the last item.
-func leaveRow(ls []*rowLeave, r int) (item int, l *rowLeave) {
-	item = r
-	for _, x := range ls {
-		switch {
-		case x.at+countBefore(ls, x) == r:
-			return -1, x
-		case x.at+countBefore(ls, x) < r:
-			item--
-		}
-	}
-	return item, nil
-}
-
-// countBefore is how many of ls show before l.
-func countBefore(ls []*rowLeave, l *rowLeave) int {
-	return slices.Index(ls, l)
-}
-
-// leaveKeyOf keys row r of a list keyed by key, with ls leaving.
-func leaveKeyOf(ls []*rowLeave, r int, key func(item int) any) any {
-	item, l := leaveRow(ls, r)
-	if l != nil {
-		return leaveKey{l.key}
-	}
-	return key(item)
-}
-
-// rowLeaveClosing is how far a row stands below its place as the rows
-// before it leave, k of the way closed: 0 closed.
-func (a *app) rowLeaveClosing(l *rowLeave, now time.Time) float32 {
-	_, close := rowLeaveTimes(a.motion)
-	t := clamp01(float32(now.Sub(l.since)) / float32(close))
-	if a.motion == motionLite {
-		return 1 - easeOutCubic(t)
-	}
-	return 1 - rowCloseEase(t)
-}
-
-// rowCloseEase is the curve the rows after one leaving close up on: the
-// one the songs of a list slide on into a gap (trackRowShift).
-func rowCloseEase(t float32) float32 {
-	return ui.CubicBezier(0.22, 0.8, 0.25, 1)(t)
-}
-
-// leaveShift is how far down the item at index item stands from its place,
-// the rows leaving before it, gap apart, closing up.
-func (a *app) leaveShift(ls []*rowLeave, item int, gap float32, now time.Time) float32 {
-	y := float32(0)
-	for _, l := range ls {
-		if l.at <= item {
-			y += (l.h + gap) * a.rowLeaveClosing(l, now)
-		}
-	}
-	return y
-}
-
-// leaveGhost draws l, one of ls leaving, in a list whose rows are gap
-// apart: taking no room, the rows after it rising over it, it fades where
-// it was, a little smaller and softer, and takes neither the pointer nor
-// the focus.
-func (a *app) leaveGhost(c *ui.Context, ls []*rowLeave, l *rowLeave, gap float32) {
-	now := c.Now()
-	fade, _ := rowLeaveTimes(a.motion)
-	k := easeOutCubic(clamp01(float32(now.Sub(l.since)) / float32(fade)))
-	// Where it was: moved as the rows before it are, by those leaving
-	// before it closing up.
-	shift := float32(0)
-	for _, x := range ls {
-		if x == l {
-			break
-		}
-		shift += (x.h + gap) * a.rowLeaveClosing(x, now)
-	}
-	// The list puts gap on both sides of a row: it takes none of them.
-	ui.Box(c.Key(leaveKey{l.key})).Height(0).Margin(-gap, 0, 0, 0).Children(func() {
-		ghost := ui.Column(c.Key("ghost")).Absolute().Top(shift + gap).Left(0).Right(0).Height(l.h).Inert().Opacity(1 - k)
-		if a.motion == motionFull {
-			s := 1 - 0.03*k
-			ghost.Scale(s, s)
-			if k > 0.01 {
-				ghost.Blur(3 * k)
-			}
-		}
-		ghost.Children(func() { l.draw(c) })
-	})
-}
-
-// keyedSeen is what a list keyed by its items showed last: which list, as
-// sorted and filtered (view), its items' keys in order, the items, and the
-// heights their rows were laid out at.
-type keyedSeen struct {
-	view  string
-	keys  []any
-	items map[any]any
-	h     map[any]float32
-}
-
-// keyedRowsLeaving notes the items of list gone since the frame before,
-// the list showing the same view, its items now keyed by keys, item(i)
-// the item i is, and returns the rows on their way out of it: those gone,
-// if the rest are there in their order and nothing came, no more than
-// most, each leaving as its row was laid out last.
-func (a *app) keyedRowsLeaving(c *ui.Context, list, view string, keys []any, item func(i int) any, most int) []*rowLeave {
-	if a.seen == nil {
-		a.seen = map[string]*keyedSeen{}
-	}
-	s := a.seen[list]
-	if s == nil {
-		s = &keyedSeen{}
-		a.seen[list] = s
-	}
-	switch {
-	case s.view != view:
-		delete(a.leaves, list)
-	case !slices.Equal(s.keys, keys):
-		if gone, ok := rowsGone(s.keys, keys); ok && len(gone) > 0 && len(gone) <= most {
-			var leave []rowGone
-			for _, n := range gone {
-				k := s.keys[n]
-				if h, laid := s.h[k]; laid && h > 0 {
-					leave = append(leave, rowGone{index: n, h: h, key: k, item: s.items[k]})
-				}
-			}
-			a.rowsLeave(list, c.Now(), leave...)
-		}
-	}
-	if s.view != view || !slices.Equal(s.keys, keys) {
-		items := make(map[any]any, len(keys))
-		h := make(map[any]float32, len(keys))
-		for i, k := range keys {
-			items[k] = item(i)
-			if x, ok := s.h[k]; ok {
-				h[k] = x
-			}
-		}
-		*s = keyedSeen{view: view, keys: slices.Clone(keys), items: items, h: h}
-	}
-	return a.leavingRows(c, list)
-}
-
-// keyedRowLaid notes that the row of key in list was laid out h tall.
-func (a *app) keyedRowLaid(list string, key any, h float32) {
-	if s := a.seen[list]; s != nil && s.h != nil {
-		s.h[key] = h
-	}
-}
-
-// rowsGone returns where the keys of was gone from is were, if the rest
-// are there in their order and nothing came.
-func rowsGone(was, is []any) ([]int, bool) {
-	var gone []int
-	j := 0
-	for i := range was {
-		if j < len(is) && was[i] == is[j] {
-			j++
-			continue
-		}
-		gone = append(gone, i)
-	}
-	return gone, j == len(is)
 }

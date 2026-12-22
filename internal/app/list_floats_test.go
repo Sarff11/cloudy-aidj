@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -36,8 +36,9 @@ func TestListFloats(t *testing.T) {
 	if !ok {
 		t.Fatal("the song playing is out of view and no button goes to it")
 	}
-	tt.ClickAt(locate.X+locate.W/2, locate.Y+locate.H/2)
-	for range 15 {
+	tt.ClickAt(ui.Point{X: locate.X + locate.W/2, Y: locate.Y + locate.H/2})
+	// A quarter second, by frames of which Advance and Frame make two.
+	for range 7 {
 		tt.Advance(time.Second / 60)
 		tt.Frame()
 	}
@@ -51,16 +52,26 @@ func TestListFloats(t *testing.T) {
 	if _, ok := tt.Find("定位到正在播放"); ok {
 		t.Fatal("the song in view, the locate button stays")
 	}
-	top, ok := tt.Find("回到顶部")
+	// By its role: it came down under the pointer, and its tooltip, over it,
+	// says the same.
+	button, ok := tt.AccessByRole(ui.RoleButton, "回到顶部")
 	if !ok {
 		t.Fatal("scrolled down, no button back to the top")
 	}
+	top := button.Bounds
 	before, _ := a.trackList.Visible()
-	tt.ClickAt(top.X+top.W/2, top.Y+top.H/2)
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-	if mid, _ := a.trackList.Visible(); mid == 0 || mid >= before {
-		t.Fatalf("back to the top jumped: row %d, then %d", before, mid)
+	tt.ClickAt(ui.Point{X: top.X + top.W/2, Y: top.Y + top.H/2})
+	// It glides there: rows between show on the way.
+	glides := false
+	for range 60 {
+		tt.Frame()
+		if mid, _ := a.trackList.Visible(); mid > 0 && mid < before {
+			glides = true
+		}
+	}
+	if !glides {
+		mid, _ := a.trackList.Visible()
+		t.Fatalf("back to the top did not glide: row %d, then %d, at %v", before, mid, a.pageScroll.Y())
 	}
 	settle()
 	if first, _ := a.trackList.Visible(); first != 0 {

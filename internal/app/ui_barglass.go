@@ -3,9 +3,10 @@ package app
 import (
 	"sync"
 
-	"github.com/egoist/mygo/legacy/plugins/glass"
-	"github.com/egoist/mygo/legacy/ui"
-	"github.com/egoist/mygo/legacy/ui/shader"
+	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 )
 
 // barGlass is the glass of the player bar: clearer and bending what shows
@@ -72,9 +73,9 @@ func (a *app) barMaterial(dark bool) ui.Material {
 		return a.floatGlass(dark)
 	}
 	if dark {
-		return glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.62)}
+		return glass.Glass{Tint: s.RGBA(14, 14, 18, 0.62)}
 	}
-	return glass.Glass{Tint: ui.RGBA(250, 250, 252, 0.58)}
+	return glass.Glass{Tint: s.RGBA(250, 250, 252, 0.58)}
 }
 
 // floatGlass is the glass of the bars floating over the page: the player bar
@@ -311,12 +312,12 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 		}
 		tint := white.Alpha(alpha)
 		if g.dark {
-			tint = ui.RGBA(0, 0, 0, alpha)
+			tint = s.RGBA(0, 0, 0, alpha)
 		}
 		if g.translucent && !g.surface {
 			// The native backdrop can still show through on software rendering.
 			p.Fill(box, tint, radii[0])
-			p.Stroke(box, tint.Mix(white.Alpha(0.24), 0.65), radii[0], 1)
+			p.Border(box, tint.Mix(white.Alpha(0.24), 0.65), 1, radii[0])
 		} else {
 			glass.Paint(p, box, radii[0], glass.Glass{Tint: tint})
 		}

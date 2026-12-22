@@ -15,10 +15,9 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/egoist/mygo"
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/sys/windows"
-
-	"github.com/egoist/mygo"
 )
 
 // On Windows the taskbar does not show the icon a window gives itself

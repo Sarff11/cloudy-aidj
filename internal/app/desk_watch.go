@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // deskState is what the desktop lyrics follow outside their window: the
@@ -189,7 +188,7 @@ func (a *app) showDeskUnlock(on bool) {
 		y = b.Y + int(t.Y) + 15 - deskUnlockSize/2 // by the first of them
 	}
 	if u == nil {
-		u = a.floatWindow(" 解锁桌面歌词", x, y, deskUnlockSize, deskUnlockSize, nui.View(a.deskUnlockView), func() {
+		u = a.floatWindow(" 解锁桌面歌词", x, y, deskUnlockSize, deskUnlockSize, ui.View(a.deskUnlockView), func() {
 			a.showDeskUnlock(false)
 		})
 		showAtOnce(u.NativeHandle())

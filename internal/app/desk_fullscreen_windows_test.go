@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 // Full screen in front is a window that covers its monitor, not the
 // desktop or a taskbar, which Windows may report so too (#67), nor a window

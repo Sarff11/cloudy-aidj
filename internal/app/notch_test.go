@@ -11,8 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/audio"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -40,7 +39,7 @@ func TestNotchGreetsOnce(t *testing.T) {
 		t.Fatal("did not greet as the song played")
 	}
 
-	tt := nui.NewTester(n.view, n.winW, n.winH)
+	tt := ui.NewTester(n.view, n.winW, n.winH)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("开启刘海播放器"); err != nil {
@@ -86,7 +85,7 @@ func TestNotchGreetingKeptUnderPointer(t *testing.T) {
 		t.Fatal("opened the player over the greeting")
 	}
 
-	tt := nui.NewTester(n.view, n.winW, n.winH)
+	tt := ui.NewTester(n.view, n.winW, n.winH)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("开启刘海播放器"); err != nil {
@@ -116,7 +115,7 @@ func TestFirstUseFrames(t *testing.T) {
 	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "NAINAINAI", Artists: []music.Artist{{Name: "ATARASHII GAKKO!"}}, Duration: 193877})})
 	main := ui.NewTester(a.view, 1200, 800) // for the app's colors
 	main.Frame()
-	tt := nui.NewTester(n.view, n.winW, n.winH)
+	tt := ui.NewTester(n.view, n.winW, n.winH)
 	tt.Frame()
 	n.greet()
 	for _, ms := range []int{120, 600} {
@@ -126,6 +125,7 @@ func TestFirstUseFrames(t *testing.T) {
 	}
 
 	a.picked = pickedUp{song: neteaseRef(7), heard: "3分钟前在手机上听过"}
+	a.redraw()
 	main.Advance(time.Second)
 	main.Frame()
 	save("pickup-bar", main)
@@ -154,7 +154,7 @@ func TestNotchPlayer(t *testing.T) {
 	out.SetVolume(0)
 	a.pl.Attach(out)
 	defer out.Close()
-	tt := nui.NewTester(n.view, n.winW, n.winH)
+	tt := ui.NewTester(n.view, n.winW, n.winH)
 	tt.Advance(time.Second)
 	if !tt.HasText("宝船") {
 		t.Fatalf("does not show the song: %q", tt.Texts())
@@ -175,12 +175,14 @@ func TestNotchPlayer(t *testing.T) {
 	}
 	a.pl.Clear()
 	n.live.changed()
+	a.redraw()
 	tt.Advance(time.Second)
 	if !tt.HasText("未在播放") {
 		t.Errorf("with nothing to play it shows %q", tt.Texts())
 	}
 	n.open = false
 	n.live.changed()
+	a.redraw()
 	tt.Advance(2 * time.Second)
 	if tt.HasText("未在播放") {
 		t.Error("closed, it still shows what it opened on")

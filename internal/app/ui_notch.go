@@ -5,9 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
 	s "github.com/egoist/mygo/style"
-	nui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/player"
@@ -67,7 +66,7 @@ func newNotch(a *app) *notch {
 		Y:             int(n.screenY),
 		Width:         int(n.winW),
 		Height:        int(n.winH),
-		Content:       nui.View(n.view),
+		Content:       ui.View(n.view),
 	})
 	// Escape and the like close a panel: this one stays, until the app quits.
 	n.win.OnClose(func(e *mygo.CloseEvent) {
@@ -341,31 +340,31 @@ func shape(cx, w, h, flare, foot float32) *ui.Path {
 }
 
 // spring is how the shape goes to what it opens into, and back.
-func (n *notch) spring() nui.Animation {
+func (n *notch) spring() ui.Animation {
 	bounce := 0.12
 	if n.open {
 		bounce = 0.28
 	}
-	return nui.Animation{Spring: nui.SpringOptions{Duration: 520 * time.Millisecond, Bounce: bounce}}
+	return ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Millisecond, Bounce: bounce}}
 }
 
 func (n *notch) view() {
 	a, l := n.a, newLive()
 	n.live = l
 	a.nFloatTheme(l, true)
-	to := func(v func() float32) *nui.Animated {
-		x := nui.NewAnimated(v(), n.spring())
-		nui.Watch(from(l, v), func(v, _ float32) { x.Animate(v, n.spring()) })
+	to := func(v func() float32) *ui.Animated {
+		x := ui.NewAnimated(v(), n.spring())
+		ui.Watch(from(l, v), func(v, _ float32) { x.Animate(v, n.spring()) })
 		return x
 	}
 	// A spring overshoots: never below nothing.
-	size := func(x *nui.Animated) func() float32 { return func() float32 { return max(0, x.Get()) } }
+	size := func(x *ui.Animated) func() float32 { return func() float32 { return max(0, x.Get()) } }
 	w := size(to(func() float32 { w, _ := n.target(); return w }))
 	h := size(to(func() float32 { _, h := n.target(); return h }))
 	open, hello := to(func() float32 { return b2f(n.open) }), to(func() float32 { return b2f(n.hello) })
 	foot := func() float32 { return 10 + 18*open.Get() }
 
-	stage := nui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.TextColor(nWhite(1)))
+	stage := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.TextColor(nWhite(1)))
 	stage.Draw(drawn(func(p painter, r ui.Rect) {
 		w, h, open, foot := w(), h(), open.Peek(), foot()
 		if w < 1 || h < 1 {
@@ -373,11 +372,11 @@ func (n *notch) view() {
 		}
 		cx := n.winW / 2
 		if open > 0.05 {
-			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, ui.RGBA(0, 0, 0, 0.45*open))
+			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, s.RGBA(0, 0, 0, 0.45*open))
 		}
-		p.FillPath(shape(r.X+cx, w, h, 6+8*open, foot), ui.RGB(0, 0, 0))
+		p.FillPath(shape(r.X+cx, w, h, 6+8*open, foot), s.RGB(0, 0, 0))
 	}))
-	nui.Effect(func() {
+	ui.Effect(func() {
 		w()
 		h()
 		open.Get()
@@ -385,37 +384,37 @@ func (n *notch) view() {
 	})
 	stage.Children(func() {
 		// What the shape holds, clipped to it.
-		nui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
 			return s.Of(s.Left(n.winW/2-w()/2), s.Width(w()), s.Height(h()), s.Radius(0, 0, foot(), foot()))
 		})).Children(func() {
 			// A part of it, wide across, in as shown says, from by above.
 			part := func(wide, top, by float32, shown func() float32) s.Attr {
 				return s.Of(s.Position(s.Absolute), s.Width(wide), s.Left(func() float32 { return (w() - wide) / 2 }), s.Top(from(l, func() float32 { return n.h0 + top })),
-					nui.LiveOpacity(func() float32 { return clamp01(shown()*1.4 - 0.4) }),
-					nui.LivePose(func() s.Transform { return s.Transform{Y: (1 - shown()) * by} }))
+					ui.LiveOpacity(func() float32 { return clamp01(shown()*1.4 - 0.4) }),
+					ui.LivePose(func() s.Transform { return s.Transform{Y: (1 - shown()) * by} }))
 			}
 			some := func(shown func() float32) func() bool { return func() bool { return shown() > 0.02 } }
-			nui.Show(from(l, func() bool { return a.pl.Current() == nil }), func() {
-				nui.Show(some(open.Get), func() { n.idle(part(notchIdleW, 4, 0, open.Get)) })
+			ui.Show(from(l, func() bool { return a.pl.Current() == nil }), func() {
+				ui.Show(some(open.Get), func() { n.idle(part(notchIdleW, 4, 0, open.Get)) })
 			}, func() {
 				closed := func() float32 { return 1 - open.Get() }
 				activity := from(l, func() bool { return a.settings.NotchActivity || !a.settings.Notch })
-				nui.Show(func() bool { return activity() && closed() > 0.02 }, func() { n.compact(l, closed) })
+				ui.Show(func() bool { return activity() && closed() > 0.02 }, func() { n.compact(l, closed) })
 				greets := func() float32 { return hello.Get() * closed() }
-				nui.Show(some(greets), func() { n.helloRow(part(notchHelloW, 2, -8, greets)) })
-				nui.Show(some(open.Get), func() { n.expanded(l, part(notchOpenW, 6, -10, open.Get)) })
+				ui.Show(some(greets), func() { n.helloRow(part(notchHelloW, 2, -8, greets)) })
+				ui.Show(some(open.Get), func() { n.expanded(l, part(notchOpenW, 6, -10, open.Get)) })
 			})
 		})
 	})
-	nui.Effect(func() {
+	ui.Effect(func() {
 		l.rev.Get()
-		nui.Current().Post(a.syncWindows)
+		ui.Current().Post(a.syncWindows)
 	})
 }
 
 // cover is the cover of what plays, size across.
 func (n *notch) cover(l *live, px int, size, radius float32) {
-	nui.DynamicOn(from(l, func() string {
+	ui.DynamicOn(from(l, func() string {
 		if tr := n.a.pl.Current(); tr != nil {
 			return tr.Album.ImageURL
 		}
@@ -425,10 +424,10 @@ func (n *notch) cover(l *live, px int, size, radius float32) {
 
 // compact shows the cover on the housing's left and the levels on its right.
 func (n *notch) compact(l *live, shown func() float32) {
-	nui.DynamicOn(from(l, func() float32 { return n.h0 }), func(h0 float32) {
+	ui.DynamicOn(from(l, func() float32 { return n.h0 }), func(h0 float32) {
 		size := h0 - 12
-		nui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(h0), s.PaddingX(7), s.Align(s.Center),
-			s.Justify(s.SpaceBetween), nui.LiveOpacity(func() float32 { return clamp01(shown()) })).Children(func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(h0), s.PaddingX(7), s.Align(s.Center),
+			s.Justify(s.SpaceBetween), ui.LiveOpacity(func() float32 { return clamp01(shown()) })).Children(func() {
 			n.cover(l, 96, size, size*0.28)
 			n.levels(l, 16, size*0.7, 4)
 		})
@@ -438,7 +437,7 @@ func (n *notch) compact(l *live, shown func() float32) {
 // levels draws the music's levels in the cover's color.
 func (n *notch) levels(l *live, w, h float32, count int) {
 	a := n.a
-	a.nLevels(l, &n.bars, w, h, count, 2.5, func() ui.Color {
+	a.nLevels(l, &n.bars, w, h, count, 2.5, func() s.Color {
 		if tr := a.pl.Current(); tr != nil {
 			if art := a.art.get(sizedImage(tr.Album.ImageURL, 96), false); art != nil && !art.failed {
 				return art.tint.Mix(white, 0.35)
@@ -453,35 +452,35 @@ func (n *notch) expanded(l *live, place s.Attr) {
 	pl := a.pl
 	ticks := a.nTicks(l, true)
 	quiet := nWhite(0.55)
-	nui.Column().Style(place, s.Padding(8, 22, 16, 22), s.Gap(12)).Children(func() {
-		nui.Row().Style(s.Gap(14), s.Align(s.Center)).Children(func() {
-			nui.ButtonBase().Label("打开正在播放").FocusRing(false).OnClick(func() {
+	ui.Column().Style(place, s.Padding(8, 22, 16, 22), s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Gap(14), s.Align(s.Center)).Children(func() {
+			ui.ButtonBase().Label("打开正在播放").FocusRing(false).OnClick(func() {
 				a.nowPlaying = true
 				a.showMain()
 				a.redraw()
-			}).Style(s.Width(60), s.Height(60), s.Shrink(0), nui.Animate(nCard), s.Hover(s.Scale(1.05))).
+			}).Style(s.Width(60), s.Height(60), s.Shrink(0), ui.Animate(nCard), s.Hover(s.Scale(1.05))).
 				Children(func() { n.cover(l, 200, 60, 12) })
-			nui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-				nui.Text(from(l, func() string {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(from(l, func() string {
 					if tr := pl.Current(); tr != nil {
 						return tr.Name
 					}
 					return ""
 				})).Style(s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true))
-				nui.Show(from(l, pl.Loading), func() {
-					nui.Text("正在缓冲…").Style(s.FontSize(12.5), s.TextColor(quiet), s.SingleLine(true))
+				ui.Show(from(l, pl.Loading), func() {
+					ui.Text("正在缓冲…").Style(s.FontSize(12.5), s.TextColor(quiet), s.SingleLine(true))
 				}, func() {
 					a.nArtistLinks(l, pl.Current, white.Alpha(0.55), white, s.Of(s.FontSize(12.5), s.SingleLine(true)))
 				})
 			})
-			a.nLikeButton(l, pl.Current, just(float32(17)), just(white.Alpha(0.6)), func() ui.Color { return a.pal.accent })
+			a.nLikeButton(l, pl.Current, just(float32(17)), just(white.Alpha(0.6)), func() s.Color { return a.pal.accent })
 			n.levels(l, 26, 22, 5)
 		})
-		nui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 			tm := s.Of(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(nWhite(0.5)), s.Shrink(0))
-			nui.Text(func() string { ticks(); return clock(pl.Position()) }).Style(tm, s.Width(30))
-			a.nScrubber(l, &n.scrub, ticks, just(white.Alpha(0.18)), just(white.Alpha(0.9)), just(ui.Color{}), 14).Style(s.Grow(1))
-			nui.Text(func() string { ticks(); return "-" + clock(pl.Duration()-pl.Position()) }).Style(tm, s.Width(34), s.TextAlign(s.End))
+			ui.Text(func() string { ticks(); return clock(pl.Position()) }).Style(tm, s.Width(30))
+			a.nScrubber(l, &n.scrub, ticks, just(white.Alpha(0.18)), just(white.Alpha(0.9)), just(s.Color{}), 14).Style(s.Grow(1))
+			ui.Text(func() string { ticks(); return "-" + clock(pl.Duration()-pl.Position()) }).Style(tm, s.Width(34), s.TextAlign(s.End))
 		})
 		a.nTransport(l, just(white), just(white.Alpha(0.4)), just(white), 20).Style(s.Margin(-6, 0, 0, 0))
 	})
@@ -496,28 +495,28 @@ func (n *notch) helloRow(place s.Attr) {
 	if !n.real {
 		title, hint = "屏幕顶部也能控制播放", "指针移到顶部中央，即可暂停、切歌"
 	}
-	nui.Row().Style(place, s.Padding(6, 14, 14, 20), s.Gap(12), s.Align(s.Center)).Children(func() {
-		nui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			nui.Text(title).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.SingleLine(true))
-			nui.Text(hint).Style(s.FontSize(11.5), s.TextColor(nWhite(0.55)), s.SingleLine(true))
+	ui.Row().Style(place, s.Padding(6, 14, 14, 20), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.SingleLine(true))
+			ui.Text(hint).Style(s.FontSize(11.5), s.TextColor(nWhite(0.55)), s.SingleLine(true))
 		})
-		nui.ButtonBase().Label("开启刘海播放器").FocusRing(false).OnClick(n.keep).
-			Style(notchPill, s.Background(nc(n.a.pal.accent))).Children(func() { nui.Text("开启") })
+		ui.ButtonBase().Label("开启刘海播放器").FocusRing(false).OnClick(n.keep).
+			Style(notchPill, s.Background(n.a.pal.accent)).Children(func() { ui.Text("开启") })
 	})
 }
 
 // idle is the notch with nothing to play: it opens on a way to the app.
 func (n *notch) idle(place s.Attr) {
 	a := n.a
-	nui.Row().Style(place, s.Padding(10, 20, 14, 20), s.Gap(12), s.Align(s.Center)).Children(func() {
-		nui.Row().Style(s.Width(36), s.Height(36), s.Radius(10), s.Shrink(0), s.Background(nc(a.pal.accent)), s.Align(s.Center), s.Justify(s.Center)).
-			Children(func() { nui.Icon(nIcon(iconNote)).Style(s.Width(18), s.Height(18)) })
-		nui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-			nui.Text(mygo.App.Name()).Style(s.FontSize(14), s.FontWeight(s.Bold))
-			nui.Text("未在播放").Style(s.FontSize(12), s.TextColor(nWhite(0.5)))
+	ui.Row().Style(place, s.Padding(10, 20, 14, 20), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(36), s.Height(36), s.Radius(10), s.Shrink(0), s.Background(a.pal.accent), s.Align(s.Center), s.Justify(s.Center)).
+			Children(func() { ui.Icon(iconNote).Style(s.Width(18), s.Height(18)) })
+		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+			ui.Text(mygo.App.Name()).Style(s.FontSize(14), s.FontWeight(s.Bold))
+			ui.Text("未在播放").Style(s.FontSize(12), s.TextColor(nWhite(0.5)))
 		})
-		nui.ButtonBase().Label("打开").FocusRing(false).OnClick(a.showMain).
-			Style(notchPill, s.Background(nWhite(0.14))).Children(func() { nui.Text("打开") })
+		ui.ButtonBase().Label("打开").FocusRing(false).OnClick(a.showMain).
+			Style(notchPill, s.Background(nWhite(0.14))).Children(func() { ui.Text("打开") })
 	})
 }
 

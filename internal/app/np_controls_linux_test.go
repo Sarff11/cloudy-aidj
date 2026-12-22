@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // The Linux chevron follows the right-hand window buttons and still closes Now Playing.
@@ -15,7 +15,8 @@ func TestLinuxNowPlayingCaptionControls(t *testing.T) {
 	for _, inset := range []float32{132, 52, 0} {
 		bar := ui.TitleBar{Height: buttonsHeight, Right: inset}
 		tt.SetTitleBar(bar)
-		tt.Move(400, 160)
+		tt.MoveTo(ui.Point{X: 400, Y: 160})
+		a.redraw()
 		settle(tt)
 
 		closeButton, closeOK := tt.Find("关闭")

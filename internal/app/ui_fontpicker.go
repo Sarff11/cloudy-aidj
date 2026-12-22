@@ -9,17 +9,16 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // fontPicker is the dialog of the fonts beyond those on offer: every
 // family of the system's, and the files the listener imports.
 type fontPicker struct {
-	open   bool
-	query  string
-	box    ui.Handle
-	scroll ui.ScrollState
-	names  []string // the system's families, read as the dialog opens
+	open  bool
+	query string
+	names []string // the system's families, read as the dialog opens
 	// lyric says the font chosen is the lyrics' (settings.LyricFont),
 	// not the app's.
 	lyric bool
@@ -36,7 +35,7 @@ const fontPickerLimit = 200
 
 func (a *app) openFontPicker(lyric bool, lang int) {
 	p := &a.settingsView.fontPick
-	p.open, p.query, p.scroll, p.lyric, p.lang = true, "", ui.ScrollState{}, lyric, lang
+	p.open, p.query, p.lyric, p.lang = true, "", lyric, lang
 	p.names = systemFontNames()
 	a.redraw()
 }
@@ -53,12 +52,13 @@ func (a *app) setFont(id string) {
 
 // fontPickerDialog lists the system's fonts, each in itself, to search and
 // choose from, and imports a font file.
-func (a *app) fontPickerDialog(c *ui.Context) {
+func (a *app) fontPickerDialog() {
 	p := &a.settingsView.fontPick
 	ink := a.inkOn(false)
-	w, h := c.Size()
-	a.dialog(c, "font-picker", 0.35, &p.open, func(panel ui.Element) {
-		panel.Width(min(560, w-80)).Height(min(640, h-56)).TextColor(ink.text)
+	win := ui.Current().Size()
+	a.dialog("font-picker", 0.35, &p.open, func(panel ui.Element) {
+		panel.Style(s.Width(func() float32 { return min(560, win.Get().Width-80) }),
+			s.Height(func() float32 { return min(640, win.Get().Height-56) }), s.TextColor(ink.text))
 		a.dialogPane(panel, 26, false)
 		panel.Children(func() {
 			lang := fontLangs[min(max(p.lang, 0), len(fontLangs)-1)]
@@ -69,76 +69,72 @@ func (a *app) fontPickerDialog(c *ui.Context) {
 			if p.lang != langChinese {
 				title = "选择" + lang.label + title[len("选择"):]
 			}
-			dialogHeader(c, ink, title, "本机已安装的字体；缺少的汉字会用默认字体显示", func() { p.open = false })
-			field := ui.Row(c).Height(34).PaddingX(12).Gap(7).Radius(999).AlignItems(ui.Center).Margin(0, 28, 10, 28)
-			if c.Focused(p.box) {
-				field.Background(a.pal.bg).Shadow(0, 0, 0, 3, a.pal.accent.Alpha(0.25)).Border(1, a.pal.accent.Alpha(0.6))
-			} else {
-				field.Background(ink.hover).Border(1, ink.line)
-			}
+			close := func() { p.open = false }
+			dialogHeader(ink, title, "本机已安装的字体；缺少的汉字会用默认字体显示", close)
+			query := a.typed(func() *string { return &p.query })
+			field := ui.Row().Style(s.Height(34), s.PaddingX(12), s.Gap(7), s.Radius(999), s.Align(s.Center), s.Margin(0, 28, 10, 28), s.BorderWidth(1))
+			var input *ui.TextInputElement
 			field.Children(func() {
-				ui.Icon(c, iconSearch).Size(13, 13).TextColor(ink.muted)
-				ui.TextInputBase(c.Key("font-filter"), &p.query).Bind(&p.box).Grow(1).MinWidth(0).AutoFocus().
-					Placeholder("搜索字体名称").FontSize(12.5).Label("搜索字体名称")
-				if p.query != "" && iconButton(c.Key("clear"), iconX, 11, ink.muted, "清除搜索").Size(20, 20).Clicked() {
-					p.query = ""
-				}
+				ui.Icon(iconSearch).Style(square(13), s.TextColor(ink.muted))
+				input = ui.TextInputBase(query).Placeholder("搜索字体名称")
+				input.AutoFocus()
+				input.Label("搜索字体名称").Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5))
+				when(func() bool { return p.query != "" }, func() {
+					iconButton(iconX, 11, ink.muted, "清除搜索").Style(square(20)).OnClick(func() { p.query = "" })
+				})
 			})
-			query := strings.ToLower(strings.TrimSpace(p.query))
-			var shown []string
-			more := 0
-			for _, name := range p.names {
-				if query != "" && !strings.Contains(strings.ToLower(name), query) {
-					continue
+			field.Style(
+				s.Dynamic(func() s.Attr {
+					if input.Focused() {
+						return s.Of(s.Background(pal.bg), s.Shadow(s.BoxShadow{Spread: 3, Color: pal.accent.Alpha(0.25)}), s.BorderColor(pal.accent.Alpha(0.6)))
+					}
+					return s.Of(s.Background(ink.hover), s.BorderColor(ink.line))
+				}))
+			// The families that match, and how many more there are.
+			matching := func() (shown []string, more int) {
+				q := strings.ToLower(strings.TrimSpace(p.query))
+				for _, name := range p.names {
+					if q != "" && !strings.Contains(strings.ToLower(name), q) {
+						continue
+					}
+					if len(shown) == fontPickerLimit {
+						more++
+						continue
+					}
+					shown = append(shown, name)
 				}
-				if len(shown) == fontPickerLimit {
-					more++
-					continue
-				}
-				shown = append(shown, name)
+				return shown, more
 			}
-			chosen := *a.fontSetting(p.lyric, p.lang)
-			ui.Scroll(c.Key("font-list")).Grow(1).Shrink(1).TrackScroll(&p.scroll).Padding(0, 20, 4, 20).Children(func() {
-				if len(shown) == 0 {
-					ui.Text(c, "没有找到匹配的字体").FontSize(13).TextColor(ink.faint).Margin(24, 0, 0, 10)
-				}
-				for _, name := range shown {
+			ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(0, 20, 4, 20)).Children(func() {
+				when(func() bool { shown, _ := matching(); return len(shown) == 0 }, func() {
+					ui.Text("没有找到匹配的字体").Style(s.FontSize(13), s.TextColor(ink.faint), s.Margin(24, 0, 0, 10))
+				})
+				ui.For(now(func() []string { shown, _ := matching(); return shown }), func(name string) string { return name }, func(name string) {
 					id := systemFontPrefix + name
-					row := ui.ButtonBase(c.Key(name)).Height(52).PaddingX(12).Gap(10).Radius(14).AlignItems(ui.Center).
-						Justify(ui.Start).FocusRing(false).Label(name)
-					if id == chosen {
-						row.Background(a.pal.accent.Alpha(0.12))
-					} else if row.Hovered() {
-						row.Background(ink.hover)
-					}
-					row.Children(func() {
-						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-							ui.Text(c, name).FontSize(12).TextColor(ink.muted).SingleLine()
-							ui.Text(c, lang.sample).Font(name).FontSize(16).SingleLine()
+					chosen := now(func() bool { return *a.fontSetting(p.lyric, p.lang) == id })
+					ui.ButtonBase().Label(name).FocusRing(false).Style(s.Height(52), s.Shrink(0), s.PaddingX(12), s.Gap(10), s.Radius(14), s.Align(s.Center), s.Justify(s.Start),
+						s.When(now(func() bool { return !chosen() }), s.Hover(s.Background(ink.hover))), s.When(chosen, s.Background(pal.accent.Alpha(0.12)))).Children(func() {
+						ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Text(name).Style(s.FontSize(12), s.TextColor(ink.muted), s.SingleLine(true))
+							ui.Text(lang.sample).Style(s.Font(name), s.FontSize(16), s.SingleLine(true))
 						})
-						if id == chosen {
-							ui.Icon(c, iconCheck).Size(14, 14).Shrink(0).TextColor(a.pal.accent)
-						}
-					})
-					if row.Clicked() {
-						a.setFont(id)
-					}
-				}
-				if more > 0 {
-					ui.Text(c, fmt.Sprintf("还有 %d 个字体，输入名称缩小范围", more)).FontSize(12).TextColor(ink.faint).Margin(10, 0, 6, 12)
-				}
+						ui.Show(chosen, func() {
+							ui.Icon(iconCheck).Style(square(14), s.Shrink(0), s.TextColor(pal.accent))
+						})
+					}).OnClick(func() { a.setFont(id) })
+				})
+				when(func() bool { _, more := matching(); return more > 0 }, func() {
+					ui.Text(now(func() string {
+						_, more := matching()
+						return fmt.Sprintf("还有 %d 个字体，输入名称缩小范围", more)
+					})).Style(s.FontSize(12), s.TextColor(ink.faint), s.Margin(10, 0, 6, 12))
+				})
 			})
-			dialogFooter(c, func() {
-				if settingButton(c.Key("font-import"), ink, "导入字体文件…", iconPlus, false, false).Clicked() {
-					a.importFont()
-				}
-				if settingButton(c.Key("font-default"), ink, "恢复默认", iconReload, false, false).Clicked() {
-					a.setFont("")
-				}
-				ui.Spacer(c)
-				if primaryButton(c.Key("font-done"), "完成", iconCheck, a.pal, false).Clicked() {
-					p.open = false
-				}
+			dialogFooter(func() {
+				settingButton(ink, "导入字体文件…", iconPlus, false, false).OnClick(a.importFont)
+				settingButton(ink, "恢复默认", iconReload, false, false).OnClick(func() { a.setFont("") })
+				ui.Spacer()
+				primaryButton("完成", iconCheck).OnClick(close)
 			})
 		})
 	})

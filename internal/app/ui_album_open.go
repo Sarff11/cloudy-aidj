@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/egoist/mygo/legacy/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -29,128 +30,98 @@ func (a *app) albumOpen() (albumGroup, bool) {
 }
 
 // openAlbum opens the album of key from the albums of the list, its cover
-// flying from from, where its card shows it, if it is. It does so as the
-// next frame builds the list (albumMoved): a click on a card comes while
-// the list builds its rows, from the state it would swap.
+// flying from from, where its card shows it, if it is.
+//
+// The list stays the same, its rows keyed by the album (trackRowKey.of), so
+// that the new come in over the old as a transition does, as the list and the
+// grid switch; the albums come back scrolled to the row they showed at the
+// top.
 func (a *app) openAlbum(key, cover string, from ui.Rect) {
-	a.plView.move = &albumMove{key: key, cover: cover, from: from}
+	v := &a.plView
+	v.indexOpen = false
+	if key == v.album {
+		return
+	}
+	if v.album == "" {
+		// The albums as they show, to come back to: the first row the
+		// list counts is under the bar over it, the next at its top.
+		v.backRow = 0
+		if first, _ := a.trackList.Visible(); first > 0 {
+			v.backRow = first + 1
+		}
+	}
+	v.album = key
+	a.trackList.ScrollTo(0, s.Start)
+	a.albumSlide(48)
+	if cover != "" && from.W > 0 && a.motion == motionFull {
+		a.flights0++
+		a.flight = coverFlight{n: a.flights0, url: cover, from: from, rFrom: 14}
+	}
 	a.redraw()
 }
 
 // closeAlbum goes back from the album open to the albums, as they were.
 func (a *app) closeAlbum() {
-	if a.plView.album != "" {
-		// Where the head's cover is now, for it to fly back from: the frame
-		// that closes it builds no head.
-		a.plView.move = &albumMove{from: a.headAt}
-		a.redraw()
-	}
-}
-
-// An albumMove is an album to open, or with no key, the albums to go back
-// to, as the list builds next.
-type albumMove struct {
-	key, cover string
-	from       ui.Rect
-}
-
-// albumMoved opens or closes the album asked for, before the list builds.
-// The list stays the same, its rows' contents keyed by the album
-// (listView), so that the new come in over the old as a transition does,
-// as the list and the grid switch; the albums come back scrolled to the
-// row they showed at the top.
-func (a *app) albumMoved(now time.Time) {
 	v := &a.plView
-	m := v.move
-	if m == nil {
+	if v.album == "" {
 		return
 	}
-	v.move, v.indexOpen = nil, false
-	switch {
-	case m.key == v.album:
-	case m.key != "":
-		if v.album == "" {
-			// The albums as they show, to come back to: the first row the
-			// list counts is under the bar over it, the next at its top.
-			if first, _ := a.trackList.Visible(); first > 0 {
-				v.backRow = first + 1
-			} else {
-				v.backRow = 0
-			}
-		}
-		v.album = m.key
-		a.trackList.ScrollTo(0, ui.Start)
-		a.albumSlide(48, now)
-		if m.cover != "" && m.from.W > 0 && a.motion == motionFull {
-			a.flight = coverFlight{url: m.cover, from: m.from, rFrom: 14}
-		}
-	default:
-		g, open := a.albumOpen()
-		v.album = ""
-		a.trackList.ScrollTo(max(0, v.backRow), ui.Start)
-		v.backRow = 0
-		a.albumSlide(-48, now)
-		if open && g.cover != "" && a.motion == motionFull && m.from.W > 0 {
-			a.flight = coverFlight{url: g.cover, from: m.from, rTo: 14, back: true}
-		}
+	v.indexOpen = false
+	g, open := a.albumOpen()
+	from := a.headAt.Bounds()
+	v.album = ""
+	a.trackList.ScrollTo(max(0, v.backRow), s.Start)
+	v.backRow = 0
+	a.albumSlide(-48)
+	if open && g.cover != "" && a.motion == motionFull && from.W > 0 {
+		a.flights0++
+		a.flight = coverFlight{n: a.flights0, url: g.cover, from: from, rTo: 14, back: true}
 	}
+	a.redraw()
 }
 
 // albumSlide has the rows coming in slide from dx, as an album opens or
 // closes.
-func (a *app) albumSlide(dx float32, now time.Time) {
-	a.more.switchedAt, a.more.slideX = now, dx
+func (a *app) albumSlide(dx float32) {
+	a.more.switchedAt, a.more.slideX = time.Now(), dx
 }
 
 // albumHeadIn has e, the head of the list, come in as the rows do while an
 // album opens or closes.
-func (a *app) albumHeadIn(c *ui.Context, e ui.Element) {
-	if a.motion == motionOff || a.more.slideX == 0 || c.Now().Sub(a.more.switchedAt) > 600*time.Millisecond {
-		return
+func (a *app) albumHeadIn(e ui.Element) {
+	if a.motion != motionOff && a.more.slideX != 0 && time.Since(a.more.switchedAt) < 600*time.Millisecond {
+		a.enters(e, came{x: a.more.slideX, fade: true}, viewSlide)
 	}
-	e.Transition(ui.ElementTransition{Animation: &viewSlide, Enter: &ui.Motion{X: a.more.slideX}})
 }
 
 // albumHead heads the album open: back to the albums, its cover, name and
 // what it holds, and what plays it.
-func (a *app) albumHead(c *ui.Context, g albumGroup, tracks []music.Track) {
-	p := a.pal
+func (a *app) albumHead(g albumGroup, tracks func() []music.Track) {
 	// It slides in with the rows under it (the list's head, albumSlideIn).
-	head := ui.Column(c.Key("album-open-"+g.key)).Gap(14).Padding(0, 0, 26, 0)
-	head.Children(func() {
-		back := ui.ButtonBase(c.Key("album-back")).Height(30).PaddingX(10).Gap(4).Radius(999).AlignItems(ui.Center).
-			AlignSelf(ui.Start).FocusRing(false).Label("返回全部专辑").Margin(0, 0, 0, -10)
-		if back.Hovered() {
-			back.Background(p.hover)
-		}
-		back.Children(func() {
-			ui.Icon(c, iconDown).Size(14, 14).Rotate(90).TextColor(p.muted)
-			ui.Text(c, "全部专辑").FontSize(12.5).TextColor(p.muted)
-		})
-		if back.Clicked() {
-			a.closeAlbum()
-		}
-		ui.Row(c).Gap(28).AlignItems(ui.End).Children(func() {
+	ui.Column().Style(s.Gap(14), s.Padding(0, 0, 26, 0)).Children(func() {
+		ui.ButtonBase().FocusRing(false).Label("返回全部专辑").OnClick(a.closeAlbum).
+			Style(s.Height(30), s.PaddingX(10), s.Gap(4), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Start), s.Margin(0, 0, 0, -10), s.Hover(s.Background(pal.hover))).
+			Children(func() {
+				ui.Icon(iconDown).Style(square(14), s.Rotate(90), s.TextColor(pal.muted))
+				ui.Text("全部专辑").Style(s.FontSize(12.5), s.TextColor(pal.muted))
+			})
+		ui.Row().Style(s.Gap(28), s.Align(s.End)).Children(func() {
 			if g.cover != "" {
-				a.headCover(c, g.cover)
+				a.headCover(just(g.cover))
 			} else {
-				ui.Box(c).Size(212, 212).Radius(14).Background(p.hover).Center().AlignSelf(ui.Start).Children(func() {
-					ui.Icon(c, iconAlbum).Size(64, 64).TextColor(p.muted)
+				ui.Box().Style(square(212), s.Shrink(0), s.Radius(14), s.Background(pal.hover), centered, s.AlignSelf(s.Start)).Children(func() {
+					ui.Icon(iconAlbum).Style(square(64), s.TextColor(pal.muted))
 				})
 			}
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-				ui.Text(c, "专辑").FontSize(12).FontWeight(600).TextColor(p.accent)
-				ui.Text(c, g.name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
-				ui.Text(c, fmt.Sprintf("%s · %d 首 · %s", g.artist, g.n, albumLength(g.length))).FontSize(13).TextColor(p.muted).SingleLine()
-				ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
-					if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-						a.playList(tracks, false)
-					}
-					if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-						a.playList(tracks, true)
-					}
-					if !g.album.IsZero() && pillButton(c.Key("netease"), iconAlbum, albumPageLabel(g.album), p.hover.Over(p.bg), p.text).Clicked() {
-						a.open(route{page: pageAlbum, ref: g.album})
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+				ui.Text("专辑").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(pal.accent))
+				ui.Text(g.name).Style(s.FontSize(30), s.FontWeight(800), s.LetterSpacing(-0.6), s.MaxLines(2), s.LineHeight(1.2))
+				ui.Text(fmt.Sprintf("%s · %d 首 · %s", g.artist, g.n, albumLength(g.length))).Style(s.FontSize(13), s.TextColor(pal.muted), s.SingleLine(true))
+				ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0)).Children(func() {
+					pillButton(iconPlay, "播放", pal.accent, pal.onAccent).OnClick(func() { a.playList(tracks(), false) })
+					pillButton(iconShuffle, "随机播放", pal.solid, pal.text).OnClick(func() { a.playList(tracks(), true) })
+					if !g.album.IsZero() {
+						pillButton(iconAlbum, albumPageLabel(g.album), pal.solid, pal.text).OnClick(func() { a.open(route{page: pageAlbum, ref: g.album}) })
 					}
 				})
 			})
