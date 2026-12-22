@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // What the sidebar lists is the listener's to choose: which of its entries

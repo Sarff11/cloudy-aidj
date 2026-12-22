@@ -1,7 +1,7 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The dialogs share one head, one foot and one pair of buttons, the

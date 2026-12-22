@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // A recorded key is written the way the system's shortcut registry reads it.

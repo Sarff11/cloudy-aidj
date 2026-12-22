@@ -1,6 +1,6 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import "github.com/egoist/mygo/legacy/ui"
 
 // Keep text and controls live. Only the plain pane's stable decoration is a
 // bitmap; row entrance, hover and typing cannot invalidate its cached scene.

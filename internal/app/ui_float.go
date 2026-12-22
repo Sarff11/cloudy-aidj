@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 )

@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 	xdraw "golang.org/x/image/draw"
 )
 

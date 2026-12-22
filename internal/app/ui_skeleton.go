@@ -3,7 +3,7 @@ package app
 import (
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // Skeletons stand in for what is loading: gray blocks in its shape, which

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // Feedback goes through FormSubmit, which mails what is posted to it: an app

@@ -2,8 +2,9 @@
 # app runs: the code is gofmt'd, go vet finds nothing, and the tests pass.
 # internal/app, most of the suite's time, runs in shards side by side. The
 # code is also built and vetted, tests included, for macOS and Linux, which
-# would show in a release otherwise. The "test" job is the result of all the
-# others.
+# would show in a release otherwise. The drawing engine in legacy/, which
+# seldom changes, is tested only when it does. The "test" job is the result of
+# all the others.
 name: Test
 
 on:
@@ -94,8 +95,53 @@ jobs:
       - name: go vet
         run: GOARCH=amd64 go vet ./internal/... ./scripts/...
 
+  # A module of its own, so ./... of the others leaves it out.
+  engine:
+    name: engine ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Intel for macOS: jobs wait for GitHub's arm64 runners until they
+        # are canceled (see preview.yml).
+        os: [windows-latest, macos-15-intel, ubuntu-latest]
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+      # With the commit before it: a pull request is checked out merged, so
+      # that is the branch it goes to.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: See whether the engine changed
+        id: engine
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- legacy go.mod .github/workflows/test.yml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v7
+        if: steps.engine.outputs.changed == 'true'
+        with:
+          go-version-file: legacy/go.mod
+          cache-dependency-path: legacy/go.sum
+      - name: go vet
+        if: steps.engine.outputs.changed == 'true'
+        working-directory: legacy
+        run: go vet ./...
+      - name: go test
+        if: steps.engine.outputs.changed == 'true'
+        working-directory: legacy
+        run: go test ./...
+      - name: go test, without the inspector as releases are
+        if: steps.engine.outputs.changed == 'true'
+        working-directory: legacy
+        run: go test -tags mygo_noinspector ./ui
+
   test:
-    needs: [check, app, platforms]
+    needs: [check, app, platforms, engine]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

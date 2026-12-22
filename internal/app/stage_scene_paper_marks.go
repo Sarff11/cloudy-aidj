@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The paper sets' odds and ends: red pen over the main word, coffee

@@ -5,7 +5,7 @@ import (
 	"log"
 	"sync"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The thanks wall: a hall of seats (ui_support_hall.go), one for each

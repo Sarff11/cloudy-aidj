@@ -4,8 +4,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
+	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/legacy/ui/shader"
 )
 
 // glassBackdrop is a picture the glass preview can lie over: a sky, and

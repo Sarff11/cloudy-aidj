@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // downloadsPage lists the songs saved to disk, and what is on its way.

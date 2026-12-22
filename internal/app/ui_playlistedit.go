@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )

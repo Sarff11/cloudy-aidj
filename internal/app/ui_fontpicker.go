@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // fontPicker is the dialog of the fonts beyond those on offer: every

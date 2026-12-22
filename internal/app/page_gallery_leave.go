@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // Deleting a picture of the gallery: the card burns from the 删除 pressed

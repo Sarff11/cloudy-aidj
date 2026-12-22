@@ -1,6 +1,6 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import "github.com/egoist/mygo/legacy/ui"
 
 // The sidebar is as wide as the listener drags its edge, to read the long
 // names of playlists in full, and its rows as large as they choose in the

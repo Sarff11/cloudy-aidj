@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // 外观's picture is Cloudy's window in small, as the settings under it have

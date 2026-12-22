@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // updateDialog shows the update in the app's own glass: the check under way,

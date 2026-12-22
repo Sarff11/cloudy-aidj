@@ -1,6 +1,6 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import "github.com/egoist/mygo/legacy/ui"
 
 // explicitBadge is the small E by a song or an album NetEase marks
 // explicit, as its own app marks them: the explicit version of an album

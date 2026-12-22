@@ -5,7 +5,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // coverPalette returns the colors a cover is made of, as a painter would

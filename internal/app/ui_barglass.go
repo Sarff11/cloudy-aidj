@@ -3,9 +3,9 @@ package app
 import (
 	"sync"
 
-	"github.com/egoist/mygo/plugins/glass"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
+	"github.com/egoist/mygo/legacy/plugins/glass"
+	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/legacy/ui/shader"
 )
 
 // barGlass is the glass of the player bar: clearer and bending what shows

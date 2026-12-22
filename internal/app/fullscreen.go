@@ -3,7 +3,7 @@ package app
 import (
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The window can take the whole screen, the taskbar too: F11, from any

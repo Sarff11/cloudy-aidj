@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // What the support page holds that is not code: the thanks wall and the

@@ -7,8 +7,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
+	"github.com/egoist/mygo/legacy/ui"
+	"github.com/egoist/mygo/legacy/ui/shader"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
 )

@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/legacy/ui"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
-	"github.com/egoist/mygo/ui"
 )
 
 // appLanguage is the language the app is written in. Text is in it, and

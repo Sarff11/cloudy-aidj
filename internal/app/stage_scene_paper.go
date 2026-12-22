@@ -6,7 +6,7 @@ import (
 	"image/draw"
 	"math"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 func init() {

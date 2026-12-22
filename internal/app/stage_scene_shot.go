@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // sceneG draws a frame of 换景: the stage W by H, at t seconds into the

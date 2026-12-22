@@ -1,6 +1,6 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import "github.com/egoist/mygo/legacy/ui"
 
 // followUIFont is the lyrics' font choice that takes the app's.
 const followUIFont = "跟随界面字体"

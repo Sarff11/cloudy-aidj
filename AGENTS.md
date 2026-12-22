@@ -2,11 +2,12 @@
 
 ## Code map
 
-- `main.go` starts `internal/app`. The UI is MyGo, an immediate-mode GPU framework: every frame is built again from the app's state.
+- `main.go` starts `internal/app`. The UI is `legacy/ui`, MyGo's immediate-mode GPU engine from before 1.0: every frame is built again from the app's state.
 - `internal/music`: what Cloudy knows of music whichever source it came from (Track, Ref{Source, ID}, Stream, Lyrics…), what a source does (`source.go`) and Cloudy's extensions (`ext.go`); `docs/plugins.md` is the contract plugins follow. Cloudy has no source of its own: `internal/plugin` runs source plugins, NetEase's being the official one (nya-owo/cloudy-netease).
 - `internal/lyrics`: parsing LRC and word-by-word lyrics, merging translations. `internal/local`: reading audio files' tags. `internal/download`: downloading a song with its tags, cover and lyrics.
 - `internal/player`: playback, the queue, streaming and the cache, fades, loudness, the system's media controls.
 - `internal/audio`: the mixer and the system's audio outputs, exclusive ones too, that `internal/player` plays through. It was MyGo's `audio` package (its own MIT license is beside it) and is changed here, not in the framework.
+- `legacy`: the drawing engine (`ui`, `plugins/glass` and the renderer), a module of its own; read its README before changing it.
 - `internal/speech`: podcast captions, through sherpa-onnx loaded with purego. The C structs in `sherpa.go` mirror sherpa-onnx's layout: keep fields even when they look unused.
 - `internal/app`: everything else, in one package around the `app` struct (`app.go`). Files are named for what they do; `ui_*.go` build views:
   - Pages: `ui_pages.go` routes; `ui_discovery.go`, `ui_daily.go`, `ui_style_daily.go`, `ui_playlist.go`, `ui_album.go`, `ui_artist.go`, `ui_user.go`, `ui_mine.go`, `ui_search.go`, `ui_podcast.go`, `ui_radio.go`, `ui_recent.go`, `ui_cloud.go`, `ui_downloads.go`.
@@ -23,7 +24,7 @@ The app's state is read and changed on the main thread only, so it has no locks.
 
 ### The framework
 
-MyGo is our fork, github.com/nya-owo/mygo, pinned by the `replace` in `go.mod`; the Windows taskbar thumbnail, tray, Windows 10 frame and update mirrors live there. Upstream egoist/mygo has moved far ahead: take single fixes from it by cherry-pick, don't merge it.
+MyGo is our fork, github.com/nya-owo/mygo, pinned by the `replace` in `go.mod`; the Windows taskbar thumbnail, tray, Windows 10 frame and update mirrors live there. The drawing engine doesn't: it is in `legacy/`, and `legacy/go.mod` pins the same commit of the framework. A branch from before the move gets its imports right with `scripts/legacy-imports.sh`. Upstream egoist/mygo has moved far ahead: take single fixes from it by cherry-pick, don't merge it.
 
 ## How changes land
 

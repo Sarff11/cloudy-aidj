@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 	"rsc.io/qr"
 
 	"github.com/nya-owo/cloudy/internal/music"

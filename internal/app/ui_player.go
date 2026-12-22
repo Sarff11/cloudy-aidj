@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/plugins/glass"
+	"github.com/egoist/mygo/legacy/ui"
 
 	"github.com/nya-owo/cloudy/internal/player"
 )

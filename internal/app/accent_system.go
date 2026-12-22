@@ -2,7 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // accentSystem is settings.Accent following the desktop's accent: the

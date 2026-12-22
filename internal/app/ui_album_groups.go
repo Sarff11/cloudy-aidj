@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // albumTitle heads an album's songs in a list sorted by album: its cover,

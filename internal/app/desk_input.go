@@ -4,7 +4,7 @@ import (
 	"math"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // deskInput follows layout, not playback frames or screen coordinates.

@@ -3,7 +3,7 @@ package app
 import (
 	"strconv"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // countBadge is how many wait in what a capsule opens, as a small capsule

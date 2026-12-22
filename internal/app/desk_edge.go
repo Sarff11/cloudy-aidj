@@ -5,7 +5,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The lyrics on the desktop go right up to any edge of the screen (#109):

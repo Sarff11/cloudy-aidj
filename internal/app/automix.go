@@ -8,7 +8,7 @@ import (
 	"sort"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 
 	"github.com/nya-owo/cloudy/internal/automix"
 	"github.com/nya-owo/cloudy/internal/player"

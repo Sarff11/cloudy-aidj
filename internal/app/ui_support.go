@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // supportEpoch is when what repeats on the page, and in the settings' pictures,

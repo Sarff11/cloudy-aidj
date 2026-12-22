@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The support page: a head that says it in a word beside a cup of coffee

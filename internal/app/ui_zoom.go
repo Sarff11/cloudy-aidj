@@ -3,7 +3,7 @@ package app
 import (
 	"math"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The zooms of the window the listener can choose, as a browser's: for

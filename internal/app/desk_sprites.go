@@ -7,7 +7,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // The characters of the desktop lyrics flying one by one, each drawn on its

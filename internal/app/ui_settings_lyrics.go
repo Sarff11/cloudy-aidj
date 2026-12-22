@@ -4,7 +4,7 @@ import (
 	"math"
 	"runtime"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 )
 
 // 歌词's picture is a screen with the three places lyrics show: Now

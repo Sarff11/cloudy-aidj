@@ -13,7 +13,7 @@ import (
 	"weak"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/legacy/ui"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 

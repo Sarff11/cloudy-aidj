@@ -9,6 +9,7 @@ require (
 	github.com/XiaoMengXinX/NeteaseCloudMusic-Audio-Recognize-Reverse v0.0.0-20261102202333-5d7f00f8e902
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.7.1-0.20261027023711-da3657e7f86a
+	github.com/egoist/mygo/legacy v0.0.0-00010101000000-000000000000
 	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/jfreymuth/oggvorbis v1.0.5
 	github.com/jfreymuth/vorbis v1.0.2
@@ -33,3 +34,6 @@ require (
 )
 
 replace github.com/egoist/mygo => github.com/nya-owo/mygo v0.7.1-0.20261217214510-0a07874af585
+
+// The module is named so for Go to let it import MyGo's internal packages.
+replace github.com/egoist/mygo/legacy => ./legacy
