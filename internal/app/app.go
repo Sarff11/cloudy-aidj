@@ -88,9 +88,11 @@ type app struct {
 	trayPopupDone   chan struct{}
 	trayPopupClosed time.Time
 
-	// thumbsAt is what the taskbar thumbnail shows (thumbbar.go),
+	// thumb is the cover on the taskbar thumbnail (thumbcover_windows.go),
+	// thumbsAt what the thumbnail and its buttons show (thumbbar.go),
 	// thumbDark whether the taskbar is dark, and altTab whether Alt+Tab is
 	// open (thumbswitch_windows.go).
+	thumb     coverThumb
 	thumbsAt  *thumbState
 	thumbDark bool
 	altTab    bool
