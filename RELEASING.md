@@ -74,7 +74,12 @@ gh workflow run preview.yml --repo nya-owo/cloudy -f commit=4fea990c   # leave o
 gh workflow run preview.yml --repo nya-owo/cloudy --ref claude/mygo-1.0 -f hold=true   # build only, into a draft
 ```
 
-Until main takes the move to MyGo 1.0, its previews are of `claude/mygo-1.0`, started with `--ref`. Both share the previews' versions and manifests, so don't publish one of main after it: listeners would go back to the engine before, and cannot do that in the app (releases up to 1.5.4 lack the signature its updater asks for). With `hold`, the builds stay in the draft for a look and nothing is published; the next run deletes that draft and builds again.
+Until main takes the move to MyGo 1.0, its previews are of `claude/mygo-1.0`, started with `--ref`. Both share the previews' versions and manifests, so don't publish one of main after it: listeners would go back to the engine before, and cannot do that in the app (releases up to 1.5.4 lack the signature its updater asks for). With `hold`, the builds stay in the draft for a look and nothing is published; the next run deletes that draft and builds again, unless it is given the draft's version, to build macOS alone for it on another kind of machine when GitHub has none of the usual to give (start several, stop the rest once one has a machine), or to publish it as it is; `draft` also builds macOS for a preview published without it:
+
+```bash
+gh workflow run preview.yml --repo nya-owo/cloudy --ref claude/mygo-1.0 -f draft=1.5.5-preview.5 -f mac=macos-26 -f hold=true
+gh workflow run preview.yml --repo nya-owo/cloudy --ref claude/mygo-1.0 -f draft=1.5.5-preview.5 -f mac=none   # publish it
+```
 
 A preview is the prerelease `preview-1.4.5-preview.N`, its notes the titles of the commits, without those that only add supporters to the thanks wall: they reach listeners with the next change of the app. Installed previews find it by the manifests in the prerelease tagged `preview`: never delete that one, nor the last few previews, which its manifests name and the next deltas are made from. The three systems build at once into a draft, published once Windows is in: a macOS or Linux build that fails leaves its listeners on the preview before, with a warning in the run, and a failed Windows build publishes nothing and leaves the draft, which the next run deletes. A bad preview is replaced by the next, not withdrawn: revert on main, then start the workflow. Check what it offers:
 
