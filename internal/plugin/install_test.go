@@ -49,12 +49,20 @@ func save(t *testing.T, path string, b []byte) {
 
 // Trust follows the signed bytes through discovery and is lost on modification.
 func TestSignature(t *testing.T) {
-	var config struct{ Updates struct{ PublicKey string } }
+	var config struct {
+		Updates struct {
+			PublicKey string
+			Github    string
+		}
+	}
 	b, err := os.ReadFile("../../mygo.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = json.Unmarshal(b, &config); err != nil || config.Updates.PublicKey != publicKey {
+	if err = json.Unmarshal(b, &config); err != nil {
+		t.Fatal("release key changed", err)
+	}
+	if config.Updates.Github == "nya-owo/cloudy" && config.Updates.PublicKey != publicKey {
 		t.Fatal("release key changed", err)
 	}
 	key, priv, err := ed25519.GenerateKey(nil)

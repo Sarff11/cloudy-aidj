@@ -1,0 +1,241 @@
+# Checks nya-owo/cloudy for new stable releases, merges them into this fork
+# while preserving the fork's updater config, runs verification tests, and
+# builds/publishes a signed Windows release (when MYGO_UPDATER_PRIVATE_KEY is set).
+name: Sync Upstream & Release
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Optional upstream tag or branch to merge (default: latest v* release tag)"
+        required: false
+        default: ""
+      force_release:
+        description: "Build and publish a release even if already up to date with upstream"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Fetch upstream nya-owo/cloudy
+        id: fetch
+        env:
+          TARGET_REF: ${{ github.event.inputs.target_ref }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/nya-owo/cloudy.git || git remote set-url upstream https://github.com/nya-owo/cloudy.git
+          # Keep upstream tags in a separate namespace so they never collide with this fork's own release tags.
+          git fetch upstream --no-tags --prune '+refs/tags/v*:refs/upstream-tags/v*' '+refs/tags/preview-*:refs/upstream-tags/preview-*' '+refs/heads/main:refs/remotes/upstream/main'
+
+          target="${TARGET_REF:-}"
+          if [ -z "$target" ]; then
+            target="$(git for-each-ref --sort=-v:refname --format='%(refname:short)' refs/upstream-tags | sed 's|^upstream-tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)"
+          fi
+          if [ -z "$target" ]; then
+            echo "No upstream release tag found"
+            exit 1
+          fi
+
+          if git rev-parse --verify "refs/upstream-tags/$target" >/dev/null 2>&1; then
+            merge_ref="refs/upstream-tags/$target"
+          elif git rev-parse --verify "refs/remotes/upstream/$target" >/dev/null 2>&1; then
+            merge_ref="refs/remotes/upstream/$target"
+          else
+            merge_ref="$target"
+          fi
+
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "merge_ref=$merge_ref" >> "$GITHUB_OUTPUT"
+
+          if git merge-base --is-ancestor "$merge_ref" HEAD; then
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date with $target"
+          else
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            echo "New upstream target found: $target ($merge_ref)"
+          fi
+
+      - name: Merge upstream while preserving fork config, README, and CHANGELOG
+        if: steps.fetch.outputs.merged == 'true'
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.fetch.outputs.target }}
+          MERGE_REF: ${{ steps.fetch.outputs.merge_ref }}
+        run: |
+          set -euo pipefail
+          target="${TARGET}"
+          merge_ref="${MERGE_REF}"
+          # Save our fork's updates block, README, and CHANGELOG before merging so upstream never overwrites them.
+          jq '.updates // empty' mygo.json > "$RUNNER_TEMP/fork-updates.json"
+          cp README.md "$RUNNER_TEMP/fork-readme.md"
+          cp CHANGELOG.md "$RUNNER_TEMP/fork-changelog.md"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git merge --no-edit "$merge_ref"; then
+            conflicts="$(git diff --name-only --diff-filter=U)"
+            unresolved=""
+            for f in $conflicts; do
+              case "$f" in
+                mygo.json)
+                  git checkout --theirs mygo.json
+                  if [ -s "$RUNNER_TEMP/fork-updates.json" ]; then
+                    jq --slurpfile up "$RUNNER_TEMP/fork-updates.json" '.updates = $up[0]' mygo.json > "$RUNNER_TEMP/mygo.json"
+                    mv "$RUNNER_TEMP/mygo.json" mygo.json
+                  else
+                    jq 'del(.updates)' mygo.json > "$RUNNER_TEMP/mygo.json"
+                    mv "$RUNNER_TEMP/mygo.json" mygo.json
+                  fi
+                  git add mygo.json
+                  ;;
+                README.md)
+                  cp "$RUNNER_TEMP/fork-readme.md" README.md
+                  git add README.md
+                  ;;
+                CHANGELOG.md)
+                  cp "$RUNNER_TEMP/fork-changelog.md" CHANGELOG.md
+                  git add CHANGELOG.md
+                  ;;
+                *)
+                  unresolved="${unresolved}${f}\n"
+                  ;;
+              esac
+            done
+            if [ -n "$unresolved" ]; then
+              git merge --abort || true
+              body="Automatic merge of upstream \`$target\` hit conflicts in:\n\n\`\`\`\n${unresolved}\`\`\`\n\nPlease resolve locally with \`git fetch upstream --no-tags +refs/tags/v*:refs/upstream-tags/v* && git merge refs/upstream-tags/$target\`."
+              gh issue create --repo "$GITHUB_REPOSITORY" \
+                --title "Upstream sync conflict: $target" \
+                --body "$(printf '%b' "$body")" || true
+              exit 1
+            fi
+            git commit --no-edit
+          fi
+
+          # Always re-assert fork's updates config, README, and fork-only CHANGELOG after any clean merge too.
+          if [ -s "$RUNNER_TEMP/fork-updates.json" ]; then
+            jq --slurpfile up "$RUNNER_TEMP/fork-updates.json" '.updates = $up[0]' mygo.json > "$RUNNER_TEMP/mygo.json"
+            mv "$RUNNER_TEMP/mygo.json" mygo.json
+          else
+            jq 'del(.updates)' mygo.json > "$RUNNER_TEMP/mygo.json"
+            mv "$RUNNER_TEMP/mygo.json" mygo.json
+          fi
+          cp "$RUNNER_TEMP/fork-readme.md" README.md
+          cp "$RUNNER_TEMP/fork-changelog.md" CHANGELOG.md
+
+          ver="$(jq -r .version mygo.json)"
+          if ! grep -qx "## ${ver}" CHANGELOG.md; then
+            {
+              printf '# 更新日志\n\n## %s\n\n- 同步上游 Cloudy %s 基础版本，保持私人DJ 伴听扩展与 36 个官方场景漫游兼容\n\n' "$ver" "$ver"
+              tail -n +2 CHANGELOG.md | sed '/./,$!d'
+            } > "$RUNNER_TEMP/new-changelog.md"
+            mv "$RUNNER_TEMP/new-changelog.md" CHANGELOG.md
+          fi
+
+          if ! git diff --quiet mygo.json README.md CHANGELOG.md; then
+            git add mygo.json README.md CHANGELOG.md
+            git commit --amend --no-edit
+          fi
+
+      - name: Verify vet and AI DJ tests
+        if: steps.fetch.outputs.merged == 'true' || github.event.inputs.force_release == 'true'
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./internal/... ./scripts/...
+          go test -race -count=1 ./internal/music ./internal/plugin
+          go test -race -count=1 ./internal/player -run 'TestDJ|TestMultiClip|TestSkipFades'
+          go test -count=1 ./internal/player
+          go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar|TestMainSource'
+
+      - name: Push merged main
+        if: steps.fetch.outputs.merged == 'true'
+        run: git push origin HEAD:main
+
+      - name: Install NSIS
+        if: steps.fetch.outputs.merged == 'true' || github.event.inputs.force_release == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y nsis && exit 0
+          list=/etc/apt/sources.list.d/fallback-mirror.list
+          for mirror in http://mirrors.edge.kernel.org/ubuntu http://mirror.us.leaseweb.net/ubuntu; do
+            echo "deb $mirror $(lsb_release -cs) main universe" | sudo tee "$list"
+            opts="-o Dir::Etc::sourcelist=$list -o Dir::Etc::sourceparts=-"
+            sudo apt-get update $opts && sudo apt-get install -y $opts nsis && exit 0
+          done
+          exit 1
+
+      - name: Build and publish Windows release
+        if: steps.fetch.outputs.merged == 'true' || github.event.inputs.force_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_RELEASE: ${{ github.event.inputs.force_release }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          MYGO_UPDATER_DELTA_FEEDS: >-
+            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}.json
+        run: |
+          set -euo pipefail
+          ver="$(jq -r .version mygo.json)"
+          tag="v${ver}"
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            git tag -f "$tag" HEAD
+            git push origin "refs/tags/$tag"
+          elif [ "${FORCE_RELEASE:-}" = "true" ]; then
+            git tag -f "$tag" HEAD
+            git push -f origin "refs/tags/$tag"
+          fi
+
+          awk -v heading="## ${ver}" '
+            /^## / { inside = ($0 == heading); next }
+            inside
+          ' CHANGELOG.md | sed '/./,$!d' > "$RUNNER_TEMP/notes.md" || true
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            printf 'Cloudy · 私人DJ %s（适配 Cloudy 1.5.5 插件化架构，配合 Sarff11/cloudy-netease-aidj 使用）\n' "$ver" > "$RUNNER_TEMP/notes.md"
+          fi
+
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
+          if [ -n "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+            go tool mygo build -platform "windows/amd64" -upload
+            for name in install.ps1 SHA256SUMS; do
+              gh release delete-asset "$tag" "$name" --repo "$GITHUB_REPOSITORY" --yes || true
+            done
+            from="cloudy-setup-${ver}-amd64.exe"
+            to="Cloudy-${ver}-amd64-windows-setup.exe"
+            url="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+              -q ".assets[] | select(.name == \"$from\") | .apiUrl")"
+            if [ -n "$url" ]; then
+              gh release delete-asset "$tag" "$to" --repo "$GITHUB_REPOSITORY" --yes || true
+              gh api -X PATCH "$url" -f name="$to" > /dev/null
+            fi
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" --draft=false --latest
+          else
+            go tool mygo build -platform "windows/amd64"
+            gh release upload "$tag" build/cloudy-setup-*.exe build/cloudy-*.tar.gz --repo "$GITHUB_REPOSITORY" --clobber || true
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" --draft=false --latest
+          fi

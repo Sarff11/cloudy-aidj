@@ -1,238 +1,161 @@
 <div align="center">
 
-<img src="resources/icon.png" width="128" alt="Cloudy 图标">
+<img src="docs/aidj/promo-hero.jpg" alt="Cloudy · 私人DJ" width="100%" />
 
-# Cloudy
+<br />
 
-**原生、轻量的第三方网易云音乐桌面客户端**
+<p>
+  <img src="docs/aidj/icon-on.svg" alt="私人DJ开启图标" width="52" height="52" />
+</p>
 
-[![最新版本](https://img.shields.io/github/v/release/nya-owo/cloudy?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=e0606a)](https://github.com/nya-owo/cloudy/releases/latest)
-[![下载量](https://img.shields.io/github/downloads/nya-owo/cloudy/total?label=%E4%B8%8B%E8%BD%BD&color=e0606a)](https://github.com/nya-owo/cloudy/releases)
-[![Stars](https://img.shields.io/github/stars/nya-owo/cloudy?label=Stars&color=e0606a)](https://github.com/nya-owo/cloudy/stargazers)
-![平台](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555)
-[![许可证](https://img.shields.io/badge/license-AGPL--3.0-555)](LICENSE)
-[![QQ 交流群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-573579446-12b7f5)](#交流与反馈)
+<h1>Cloudy · 私人DJ</h1>
 
-[下载](#下载) · [界面一览](#界面一览) · [功能](#功能) · [交流与反馈](#交流与反馈) · [构建](#构建) · [更新日志](CHANGELOG.md)
+<p>
+  基于 <a href="https://github.com/nya-owo/cloudy">nya-owo/cloudy</a>（<b>1.5.5 插件化架构</b>）的个人自用分支，配合增强版网易云音源插件 <a href="https://github.com/Sarff11/cloudy-netease-aidj">Sarff11/cloudy-netease-aidj</a>，将网易云音乐移动端独占的官方 <b>私人DJ（豆花 / <code>F793-C2</code> 原声）</b> 与 <b>36 个官方场景漫游 API</b> 完整带到桌面端全听歌场景。
+</p>
 
-<img src="docs/media/demo-nowplaying.webp" width="860" alt="正在播放页：丝绸背景随封面变色，歌词逐字点亮">
+<p>
+  <a href="https://github.com/Sarff11/cloudy-aidj/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Sarff11/cloudy-aidj?style=flat-square&color=54D236&label=Cloudy%20Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/Sarff11/cloudy-netease-aidj/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Sarff11/cloudy-netease-aidj?style=flat-square&color=3B82F6&label=Plugin%20netease-aidj" alt="Plugin Release" />
+  </a>
+  <a href="https://github.com/Sarff11/cloudy-aidj/actions/workflows/sync-upstream.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/Sarff11/cloudy-aidj/sync-upstream.yml?style=flat-square&label=Upstream%20Sync" alt="Upstream Sync" />
+  </a>
+  <img src="https://img.shields.io/badge/%E9%9F%B3%E8%89%B2%E9%94%81%E5%AE%9A-%E8%B1%86%E8%8A%B1%20F793--C2-54D236?style=flat-square" alt="Douhua F793-C2" />
+  <img src="https://img.shields.io/badge/%E5%AE%98%E6%96%B9%E5%9C%BA%E6%99%AF%E6%BC%AB%E6%B8%B8-36%20%E7%A7%8D%E6%A8%A1%E5%BC%8F-F04E63?style=flat-square" alt="36 Official Scene Modes" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square" alt="AGPL-3.0" />
+  </a>
+</p>
 
-<sub><a href="https://github.com/nya-owo/cloudy/raw/main/docs/media/demo.mp4">下载 24 秒演示视频</a>（无声，7.5 MB）</sub>
+<p>
+  <a href="#architecture">1.5.5 插件架构</a> ·
+  <a href="#icons">私人DJ 图标</a> ·
+  <a href="#modes">全模式与场景漫游</a> ·
+  <a href="#mixing">前奏混音原理</a> ·
+  <a href="#download">安装与构建</a>
+</p>
 
 </div>
 
-Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库已归档，作者现在的项目是 [egoist/mygo-music](https://github.com/egoist/mygo-music)），用 Go 和 [MyGo](https://github.com/egoist/mygo) 编写。界面全部由应用自己绘制，不用 WebView，Windows 安装包约 28 MB。
+> 本项目为个人自用魔改分支，与网易云音乐官方无关，音乐与语音版权归各权利人所有。原版 Cloudy 的完整基础功能与界面设计请查阅上游仓库 [nya-owo/cloudy](https://github.com/nya-owo/cloudy)。关于将通用伴听能力纳入上游官方的提案可见 [nya-owo/cloudy#689](https://github.com/nya-owo/cloudy/issues/689)。
 
-本项目与网易云音乐官方无关，音乐版权归各权利人所有。
+---
 
-## 界面一览
+<a id="architecture"></a>
 
-### 封面的颜色，铺满整个播放页
+## 1.5.5 本体 + 插件解耦架构
 
-播放页背景会从当前封面取色，换一首歌就换一种气氛。
+Cloudy `1.5.5` 起全面转向开源多源播放器架构，本项目也已完成完全解耦：
 
-<img src="docs/media/cover-colors.jpg" alt="六首歌的播放页，背景各自取自封面">
+- **Cloudy 本体（本仓库）**：在 `internal/music` 与 `internal/plugin` 新增通用可选扩展 `cloudy.extensions.companion: 1`（`verify` + `intros`）与 `SCENE_RCMD:<subMode>` 透传；播放器负责前奏人声叠混与智能混音避让；UI 层提供响应式「私人DJ」开关、徽章与 36 个官方场景漫游入口。
+- **网易云增强插件（[Sarff11/cloudy-netease-aidj](https://github.com/Sarff11/cloudy-netease-aidj)）**：使用独立插件 ID `netease-aidj`（不与上游官方插件冲突），完整封装网易云 Android EAPI 私人DJ 豆花音色核验、批量前奏解读拉取及 36 场景漫游接口。后续网易云协议调整只需更新插件包，无需重新编译 Cloudy 本体。
 
-背景共有十种，静态、烟雾、丝绸和隐现跟着封面变色，其余默认用自己的配色，也可以打开「颜色跟随封面」。丝绸会被鼠标搅动，低音来时颜色微微起伏；波纹是夏日泳池，鼓点一响荡开一圈水纹；隐现是封面色的流光上浮着一层方格像素，鼓点来时流得更快。
+---
 
-<img src="docs/media/backdrops.jpg" alt="九种播放页背景">
+<a id="icons"></a>
 
-### 首页是一本可以翻页的台历
+## 私人DJ 图标与开关交互
 
-每日推荐、风格推荐、私人雷达、私人 FM、听歌周报各占一页。把卡片往上拉，或点右侧的书签，纸页会朝你翻起。
+采用与网易云移动端私人DJ 一致的**五道弧形声波**矢量设计，覆盖播放底栏、正在播放页、私人 FM 页与首页台历；开启后**不替换当前歌单**，下一首起立即生效：
 
-<img src="docs/media/demo-calendar.webp" alt="首页台历翻页">
+<div align="center">
 
-### 液态玻璃
+| 开启状态（私人DJ 激活） | 关闭状态（待机） |
+| :---: | :---: |
+| <img src="docs/aidj/icon-on.svg" alt="私人DJ开启" width="84" height="84" /> | <img src="docs/aidj/icon-off.svg" alt="私人DJ关闭" width="84" height="84" /> |
+| 亮绿状态点（`#54D236`）常亮<br />前奏播放时显示可点击的 **「私人DJ 前奏解读中」** 徽章 | 右下角显示 **`DJ`** 字样<br />点击一键核验豆花音色并启用，再次点击平滑退出 |
 
-播放栏、菜单、弹窗和设置都可以用玻璃材质，透明度和折射强度可调，也能按位置分别选液态玻璃或毛玻璃。
+</div>
 
-<img src="docs/media/demo-glass.webp" alt="列表从玻璃播放栏下滚过">
+<br />
 
-### 「律动」视图
+<div align="center">
+  <img src="docs/aidj/promo-demo.gif" alt="Cloudy · 私人DJ 开关切换与前奏实时叠加混音演示" width="100%" />
+</div>
 
-有流光、云阶、倾诉三种歌词效果：云阶把一句错落地分行弹出，倾诉拆成几行大字，唱到的字逐渐放大。还能让每个字唱到时迸出火花。
+<br />
 
-<img src="docs/media/demo-flow.webp" alt="律动歌词">
+- **严格锁定「豆花 / `F793-C2`」原声**：开启前自动调用 `cloudy.companion.verify` 核验音色，仅播放官方豆花原声，绝不用其他音色或第三方 TTS 替代。
+- **单首跳过不关总开关**：正在播放前奏解读时，点击绿色 **「私人DJ 前奏解读中」** 徽章（或拖动进度条），即可在 `0.25s` 内平滑淡出本首解读并恢复原曲全音量，同时保持私人DJ 开启。
 
-### 听得见，也看得见
+---
 
-「分析」页实时显示立体声频谱、频谱瀑布、响度（LUFS）、峰值、速度（BPM）和调性。
+<a id="modes"></a>
 
-<img src="docs/media/demo-analysis.webp" alt="歌曲分析页">
+## 全模式覆盖与 36 官方场景漫游
 
-### 设置
+<div align="center">
+  <img src="docs/aidj/promo-modes.jpg" alt="全模式私人DJ · 覆盖每一种听歌场景" width="100%" />
+</div>
 
-每一行只有名称和一个控件，说明在鼠标停在名称上时才出现，左上角可以搜索。
+<br />
 
-<img src="docs/media/settings.jpg" alt="播放页设置：选择背景">
-
-## 功能
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-**听歌**
-
-- 逐字歌词，原文、意译、音译随时切换
-- 桌面歌词：横排或竖排，五种样式，配色、字体可选，可锁定，全屏时也能显示
-- 迷你窗口：置顶小窗，能切歌、拖进度、调音量
-- 音效：原声、流行、摇滚、爵士、古典、电子等 9 种预设，10 段均衡器，8D / 360° 环绕，低音、声场、人声、混响可调
-- 智能音效按曲风调音，情绪调音按歌曲情绪和歌词调音
-- 音量均衡、无缝播放和淡入淡出
-- 听歌识曲（Windows）：听电脑正在播放的声音认歌，从听到的位置接着放
-- 支持标准到 Hi-Res、超清母带音质，边下边播
-
-</td>
-<td width="50%" valign="top">
-
-**发现与管理**
-
-- 风格漫游：语种、心情、场景、曲风可以叠加
-- 私人 FM、心动模式、历史日推、听歌周报
-- 云盘：上传、删除、读取你上传的歌词
-- 下载：按歌手、专辑分文件夹，自定义文件名，写入标签、封面和歌词
-- 本地音乐：MP3、FLAC、OGG、M4A、WAV、AIFF、WMA、DSD
-- 私信、评论、歌曲百科
-- 歌单、专辑、搜索结果里批量操作
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**界面与动效**
-
-- 面板从按钮里长出来，关闭时收回去
-- 封面在卡片和详情页之间飞入飞出
-- 深浅色切换时，新主题从按钮处以圆形扩散开
-- 主题色自选，也可跟随系统或封面
-- 侧栏可以排序、隐藏
-- 省电模式，一键关掉玻璃、微光和动态背景
-
-</td>
-<td valign="top">
-
-**好用的小事**
-
-- 任务栏缩略图：封面和播放按钮（Windows）
-- 全局快捷键，每一项都能自己录制
-- 单实例，开机启动，托盘常驻
-- 后台静默时回收内存
-- 触屏（实验性，仅 Windows）
-- 应用内更新，可选镜像源
-- AI 控制：Claude Code、Codex 可通过 [cloudy-dev MCP](mcp/README.md) 操作 Cloudy
-
-</td>
-</tr>
-</table>
+- **全模式私人DJ**：不再局限于独立电台，全面覆盖 **私人 FM（推荐 / 熟悉 / 探索）**、**全部场景与风格漫游**、**心动模式** 以及 **普通歌单 / 我喜欢的音乐 / 每日推荐 / 专辑**。
+- **智能批量预热，切歌零等待**：支持超过 8 首自动分片批量拉取，并对下一首、心动模式首播、切换随机播放、插播与队列重排自动预热音频到内存；冷起播同步等待上限控制在 `3s`，弱网不卡歌。
+- **直连网易云官方场景漫游（`SCENE_RCMD`）**：登录账号后，「私人 FM」页内 36 个语种 / 心情 / 场景 / 曲风直连网易云官方个性化接口，并全部支持叠加豆花解读；未登录或组合筛选自动平滑回退歌单漫游。
 
 <details>
-<summary><b>继承自原项目的功能</b></summary>
+<summary><b>展开查看全部 36 个已验证的网易云官方 <code>SCENE_RCMD</code> 场景漫游模式</b></summary>
 
-- 扫码登录，登录态保存在系统凭据存储中
-- 每日推荐、推荐歌单、排行榜、我的歌单
-- 搜索单曲、歌手、专辑、歌单、用户与播客，输入时显示搜索建议
-- 歌手页、专辑页与用户页
-- 播客：浏览、收听、订阅；可在本机把节目转写成字幕（Qwen3-ASR）
-- 退出后再打开，从上次的播放队列与进度继续
-- 听过的歌曲缓存在本机，再次播放无需等待
-- 浅色 / 深色 / 跟随系统
+<br />
+
+| 分组 | 支持的官方场景 / 心情 / 曲风 / 语种 |
+| :--- | :--- |
+| **语种（6）** | 华语（`CHINESE`）、欧美（`ENGLISH`）、粤语（`YUEYU`）、日语（`JAPANESE`）、K-Pop（`K_POP`）、全球（`GLOBAL`） |
+| **心情（8）** | 伤感（`NIGHT_EMO`）、放松（`RELAX`）、欢快（`CHEERFUL`）、抒情（`LYRICAL`）、治愈（`CURE`）、情歌（`ROMANTIC`）、励志（`INSPIRATIONAL`）、经典（`JINGDIAN`） |
+| **场景（9）** | 运动（`EXERCISE`）、助眠（`SLEEP_HELP`）、专注（`FOCUS`）、下雨天（`RAINY`）、打游戏（`GAMES`）、出行（`COMMUTE`）、咖啡馆（`COFFEE_SHOP`）、舞蹈（`DANCE`）、影视（`YINGSHI`） |
+| **曲风（13）** | R&B（`RHYTHM_BLUES`）、说唱（`RAP`）、电音（`ELECTRONIC`）、摇滚（`ROCK`）、民谣（`FOLK`）、国风（`GUOFENG`）、轻音乐（`LIGHT`）、爵士（`JAZZ`）、蓝调（`BLUE`）、二次元（`ACG`）、拉丁（`LATIN`）、乡村乐（`COUNTRY`）、音乐剧（`MUSICAL`） |
 
 </details>
 
-## 下载
+---
 
-到 [Releases](https://github.com/nya-owo/cloudy/releases/latest) 下载，安装包排在文件列表最前面。amd64 是 x64 / Intel，arm64 是 ARM64 / Apple 芯片。
+<a id="mixing"></a>
 
-| 系统 | 文件 | 状态 |
-|---|---|---|
-| Windows | `Cloudy-<版本>-<架构>-windows-setup.exe` | |
-| macOS 13.0+ | `Cloudy-<版本>-<架构>-macos.dmg` | 实验性 |
-| Linux | `Cloudy-<版本>-<架构>-linux.deb` | 实验性 |
+## 前奏实时叠加混音与纯净隔离
 
-<details>
-<summary><b>Windows</b>：安装时提示「已保护你的电脑」怎么办</summary>
+<div align="center">
+  <img src="docs/aidj/promo-intro-mix.svg" alt="音乐前奏实时叠加混音 · 声学包络架构" width="100%" />
+</div>
 
-安装包没有代码签名，Windows 可能拦截。点「更多信息」，再选「仍要运行」。
+<br />
 
-</details>
+- **多段原声连播 + 丝滑侧链感**：支持多段豆花语音（如历史听歌记忆 + 乐评点评）以 `120ms` 自然换气无缝拼接；原曲前 `0.12s` 自然起声后经 `0.23s` 余弦平滑压低至伴奏层，解读结束后 `1.20s` 平滑回升，并自动匹配「音量均衡」增益与软限幅防削波。
+- **智能混音 / 淡入淡出全路径避让**：自然播完切歌与手动点击切歌均自动避让私人DJ 解读；歌曲临近结尾才开启私人DJ 时也会自动撤防已挂起的过渡效果，彻底消除串音与开口吃音。
+- **严格隐私与数据隔离**：签名语音链接与解码缓存仅驻留内存（`Track.DJIntro` 带 `json:"-"`），绝不写入 `session.json`、听歌历史或本地缓存，不触发红心、评论与打卡；退出登录、切换账号时立即清空缓存，进入「一起听」期间自动暂挂并在退出后恢复。
 
-<details>
-<summary><b>macOS</b>：首次打开提示「已损坏」怎么办</summary>
+---
 
-下载对应架构的 `.dmg` 并拖入「应用程序」。安装包没有经过 Apple 签名和公证，首次打开若提示“已损坏，无法打开”，在终端执行一次：
+<a id="download"></a>
 
-```bash
-xattr -cr /Applications/Cloudy.app
+## 安装与本地构建
+
+### 1. 安装本体与增强版网易云插件
+1. 前往 [Releases](https://github.com/Sarff11/cloudy-aidj/releases/latest) 下载并安装最新 Windows 版 Cloudy（软件内更新源已独立指向本仓库）。
+2. 启动后在「添加音源」页点击 **添加其他插件…**（或在 **设置 → 插件** 中安装），输入仓库名 **`Sarff11/cloudy-netease-aidj`** 在线安装（也可前往 [cloudy-netease-aidj Releases](https://github.com/Sarff11/cloudy-netease-aidj/releases/latest) 下载 ZIP 本地导入）。
+3. 授权启用 **网易云音乐 · 私人DJ**，点击 **设为主平台** 并登录网易云账号，随后点击播放栏 / 正在播放页 / 私人 FM 页的 **私人DJ** 图标即可开启。
+
+### 2. 本地构建与测试（环境要求：Go，版本见 `go.mod`）
+
+```powershell
+# 一键验证、构建并安装到本地（支持 CLOUDY_GO / CLOUDY_GOMODCACHE / CLOUDY_INSTALL_DIR 覆盖）
+powershell -ExecutionPolicy Bypass -File scripts/sync-and-install.ps1
+
+# 需要先同步上游稳定版时可加 -SyncUpstream
+powershell -ExecutionPolicy Bypass -File scripts/sync-and-install.ps1 -SyncUpstream
 ```
 
-也可以用一行命令安装最新版，这样装的不会被拦：
+手动运行测试：
 
-```bash
-curl -fsSL https://github.com/nya-owo/cloudy/releases/latest/download/install.sh | sh
+```sh
+go vet ./internal/... ./scripts/...
+go test -count=1 ./internal/music ./internal/plugin ./internal/player
+go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar|TestMainSource'
 ```
 
-未签名的 macOS 构建会把登录态保存在用户数据目录的私有文件（`0600`）中，避免自动更新后反复弹出钥匙串密码或丢失登录。
-
-</details>
-
-<details>
-<summary><b>Linux</b>：安装方式与已知限制</summary>
-
-推荐用上面同一行命令安装，装在 `~/.local` 里，不需要 root，之后能在软件里自动更新。需要 GTK 4.14 或更新的版本（Ubuntu 24.04、Debian 13、Fedora 40 起）；更旧的系统用同一行命令会装上最后一个 1.5 版，它需要 GTK 3，以后不再更新。Debian / Ubuntu 也可以用 `sudo apt install ./Cloudy-*-linux.deb` 安装 `.deb`，但这样装的版本不能自动更新。声音走 PulseAudio / PipeWire，没有时用 ALSA。登录态存在系统钥匙串，没有钥匙串服务时改存私有文件。
-
-还没有在真机上充分测试，以下功能暂不可用或受限：
-
-- 桌面歌词锁定后鼠标不能穿透
-- Wayland 下窗口位置记不住，全局快捷键要经系统授权
-- 没有任务栏缩略图和缩略图按钮
-- 不能选择音频输出设备
-- 本地音乐文件夹不会自动刷新
-
-反馈时请写上发行版和桌面环境（GNOME / KDE…，X11 还是 Wayland）。
-
-</details>
-
-## 交流与反馈
-
-- **QQ 交流群：573579446**，聊使用、问题和新功能
-- 遇到 bug 或有功能建议，欢迎到 [Issues](https://github.com/nya-owo/cloudy/issues) 反馈
-
-## 构建
-
-需要 Go 1.27+。
-
-```bash
-go tool mygo dev     # 开发模式运行
-go tool mygo build   # 打包到 build/
-go test -timeout 45m ./...  # 运行测试（internal/app 超过默认的 10 分钟）
-go run ./scripts/testshard       # 只跑 internal/app，分 8 个进程同时跑
-```
-
-## 支持 Cloudy
-
-- [爱发电](https://ifdian.net/a/nya12138)
-- [微信、支付宝](docs/sponsor.md)
-
-## 贡献者
-
-<a href="https://github.com/nya-owo/cloudy/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=nya-owo/cloudy" alt="贡献者">
-</a>
-
-Cloudy 由 **nya-owo** 开发并维护，同时借助 AI 编程助手 **Claude**（Anthropic）和 **OpenAI Codex** 协助完成开发工作。感谢每一位提 PR、提 Issue 的朋友。
-
-## 致谢
-
-- [egoist/mygo-music](https://github.com/egoist/mygo-music)：原作者 egoist 现在的项目，本项目修改自它的前身 mygo-cloudmusic（已归档）
-- [MyGo](https://github.com/egoist/mygo)：原生 UI 与应用框架
-- [Lucide](https://lucide.dev)：部分图标（ISC 许可）
-- [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)：eapi 加密与登录流程的参考
-- [folia-major](https://github.com/chthollyphile/folia-major)：歌词动画效果的参考
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) 与 [Silero VAD](https://github.com/snakers4/silero-vad)：本机语音识别
-
-## 许可证
-
-[AGPL-3.0](LICENSE)
+- **云端自动同步**：[.github/workflows/sync-upstream.yml](.github/workflows/sync-upstream.yml) 每日检测上游新版本、保留本仓库更新源与文档、执行 `go vet` 与 `-race` 并发测试，并自动发布 Windows 安装包。
+- **旧版备份**：迁移前的 1.5.2 单体版本已完整保留在 Git 标签 `v1.5.2`。

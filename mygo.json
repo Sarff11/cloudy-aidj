@@ -10,8 +10,8 @@
     { "ext": ["flac"], "name": "FLAC 音频", "mimeType": "audio/flac", "role": "Viewer" }
   ],
   "updates": {
-    "publicKey": "F3Su/2E+0t0xrBajRl0Ial0MP4+CxMihdafm/ujNAZg=",
-    "github": "nya-owo/cloudy",
+    "publicKey": "8ZIrxxXyH4F1hWhqHhUkQTgOdpiawjECnE66rqFhPMM=",
+    "github": "Sarff11/cloudy-aidj",
     "deltas": 3
   },
   "macos": {
