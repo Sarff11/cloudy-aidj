@@ -143,9 +143,9 @@ func (a *app) openLogin() {
 		return
 	}
 	a.closePrivateMessages()
-	a.login = loginState{open: true, gen: a.login.gen + 1, pick: accountSource()}
-	gen := a.login.gen
 	ctx, cancel := context.WithCancel(context.Background())
+	a.login, a.stopLoginQR = loginState{open: true, gen: a.login.gen + 1, pick: accountSource()}, cancel
+	gen := a.login.gen
 	go a.watchLogin(ctx, cancel, gen)
 	go func() {
 		defer cancel()
@@ -313,9 +313,29 @@ func (a *app) neteaseLogin(panel ui.Element) {
 	if l.finished {
 		return
 	}
-	textLink("没有手机 App？使用 Cookie 登录", p.muted).Key("to-cookie").OnClick(func() {
-		l.cookie, l.cookieErr = true, ""
-	})
+	textLink("没有手机 App？使用 Cookie 登录", p.muted).Key("to-cookie").OnClick(a.showCookieLogin)
+}
+
+// showCookieLogin turns the login dialog to the cookie field. Nobody scans
+// the code meanwhile, and waiting for that would hold up the cookie: a plugin
+// takes one sign-in at a time.
+func (a *app) showCookieLogin() {
+	l := &a.login
+	l.cookie, l.cookieErr = true, ""
+	if a.stopLoginQR != nil {
+		a.stopLoginQR()
+	}
+}
+
+// showQRLogin turns the login dialog back to the QR code, a new one, as the
+// last stopped being waited for.
+func (a *app) showQRLogin() {
+	text := a.login.cookieText
+	a.login.cookie, a.login.cookieErr = false, ""
+	if a.stopLoginQR != nil {
+		a.openLogin()
+		a.login.cookieText = text
+	}
 }
 
 // cookieLogin is the other face of the login dialog: a field for the
@@ -333,7 +353,9 @@ func (a *app) cookieLogin(panel ui.Element) {
 	ui.Text("Cookie 等同于账号密码，不要发给任何人。Cloudy 只把它存在本机的系统凭据里").Style(s.FontSize(11.5), s.TextColor(p.faint), s.LineHeight(1.45), s.Margin(8, 0, 0, 0))
 	ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Margin(16, 0, 0, 0)).Children(func() {
 		textLink("返回扫码登录", p.muted).Key("to-qr").OnClick(func() {
-			l.cookie, l.cookieErr = false, ""
+			if !l.cookieBusy {
+				a.showQRLogin()
+			}
 		})
 		ui.Box().Style(s.Grow(1))
 		primaryButton(now(func() string {
@@ -366,6 +388,9 @@ func (a *app) importCookie() {
 				l.cookieErr = cmp.Or(refusal(err), "Cookie 无效或已过期，请重新复制 MUSIC_U")
 			case prof == nil:
 				l.cookieErr = "无法验证 Cookie，请检查网络"
+				if why := cmp.Or(refusal(err), netTrouble(err)); why != "" {
+					l.cookieErr += "（" + why + "）"
+				}
 			default:
 				// Signed in, even if the keychain would not keep the session:
 				// then it lasts until the app quits.

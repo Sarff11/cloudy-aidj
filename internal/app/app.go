@@ -134,6 +134,7 @@ type app struct {
 	myAlbumsErr    string
 	myAlbumsBusy   bool
 	login          loginState
+	stopLoginQR    func()      // stops waiting for its QR code to be scanned
 	lm             loginMotion // the login window's motion (ui_login_motion.go)
 	accountOpen    bool        // the dropdown of the account row shows
 	accountMenuH   float32     // the account menu's full height, as last laid out
