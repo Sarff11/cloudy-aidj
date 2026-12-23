@@ -359,7 +359,7 @@ func (a *app) pageGalleryPane(from ui.Rect) {
 				w := width()
 				return ui.Rect{X: (c.Size().Get().Width - w) / 2, Y: top.Get(), W: w}
 			}
-			shape := a.growPane(gr, growSpec{full: full, guess: 420, radius: 26, easeH: true}, func(panel ui.Element) {
+			shape := a.growPane(gr, growSpec{full: full, guess: 420, radius: 26, easeH: true, solid: true}, func(panel ui.Element) {
 				panel.Style(style.Padding(14, 16, 18, 16), style.Gap(12), style.TextColor(ink.text)).Label("自定义背景")
 				size := panel.Size()
 				ui.Watch(func() float32 { return size.Get().Height }, func(h, _ float32) {
@@ -428,10 +428,6 @@ func (a *app) pageGalleryPane(from ui.Rect) {
 					})
 				})
 			})
-			// Solid, not glass: it opens over the settings, a pane of their
-			// own, and a light glass over another let their rows read
-			// through it.
-			shape.MaterialFunc(func() ui.Material { return nil }).Style(style.Background(now(func() style.Color { return a.pal.bg })))
 			shut := func() {
 				if gr.open() {
 					g.open, g.shutAt = false, c.Now()

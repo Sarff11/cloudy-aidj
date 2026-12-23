@@ -547,6 +547,9 @@ func (a *app) segmentedOf(at func() int, pick func(int), segs []segment, active 
 		if i != at() && i >= 0 && i < len(segs) {
 			a.mk.segAt = els[i].Bounds()
 			pick(i)
+			// A signal's watcher is no input handler, after which what pick
+			// changed would show by itself.
+			a.redraw()
 			chosen.Set(at()) // back, where it was not taken
 		}
 	})
@@ -588,10 +591,13 @@ func (a *app) segmentedOf(at func() int, pick func(int), segs []segment, active 
 				held.Set(down && at() == i)
 			})
 			if active != nil {
+				// In place of the segment's own, which chooses it.
 				seg.OnClick(func() {
 					if again {
 						pick(i)
+						return
 					}
+					chosen.Set(i)
 				})
 			}
 			seg.Children(func() {

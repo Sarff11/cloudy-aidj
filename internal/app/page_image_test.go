@@ -126,6 +126,18 @@ func TestPageImageSettings(t *testing.T) {
 	if !a.pageGallery.open || !tt.HasText("添加图片") || !tt.HasText("不使用") {
 		t.Fatal("the gallery did not open")
 	}
+	// Solid over the settings, and still so once something changed.
+	a.redraw()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	add, ok := tt.Find("添加图片")
+	if !ok {
+		t.Fatal("no 添加图片 in the gallery")
+	}
+	want, got := a.pal.bg, tt.Image().RGBAAt(int(add.X+add.W+150), int(add.Y+add.H/2))
+	if got.R != want.R || got.G != want.G || got.B != want.B {
+		t.Errorf("the gallery is %v, not the window's %v", got, want)
+	}
 	a.setPageImage("")
 	if a.settings.PageImage != "" || a.settings.PageImageLabel != "" || a.pageImg.bmp != nil {
 		t.Errorf("removed, still %+v", a.settings.PageImage)

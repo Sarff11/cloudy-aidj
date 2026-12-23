@@ -901,8 +901,9 @@ func (a *app) fmModeRow() {
 	})
 	follow(func() string { return chosen() }, func(chosen, _ string) {
 		for i, m := range fmModes {
-			if chosen == fmRadio(m.mode) {
+			if chosen == fmRadio(m.mode) && a.fmMode != i {
 				a.fmMode = i
+				a.redraw()
 			}
 		}
 	})

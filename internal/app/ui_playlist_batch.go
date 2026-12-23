@@ -583,7 +583,7 @@ func (a *app) floatBar() ui.Element {
 	}
 	// The player bar's own glass, shadow and insets: its edges, its first
 	// and its last control line up with the bar's under it.
-	return bar.Style(s.Padding(0, 20, 0, glassBarInset+6), s.Radius(h/2), s.Shadow(s.BoxShadow{Y: 6, Blur: 24, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)})).
+	return covers(bar).Style(s.Padding(0, 20, 0, glassBarInset+6), s.Radius(h/2), s.Shadow(s.BoxShadow{Y: 6, Blur: 24, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)})).
 		MaterialFunc(now(func() ui.Material { return a.barMaterial(a.pal.dark) }))
 }
 

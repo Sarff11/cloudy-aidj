@@ -71,6 +71,11 @@ func (a *app) paneSurface(e ui.Element, radius float32, onDark bool) ui.Element 
 	return a.paneSurfaceAt(e.Style(s.Radius(radius)), onDark, nil, sceneMenu)
 }
 
+// covers has e, which stands over other controls, take the pointer all over
+// its box: between its own controls the engine would let a press through to
+// what is under it, unseen. It takes e's OnHover, unless given one after.
+func covers(e ui.Element) ui.Element { return e.OnHover(func(bool) {}) }
+
 // paneSurfaceAt is paneSurface in the material of a pane whose shorter
 // side is basis, if given, whatever its size now, glazed as the listener
 // chose for its scene: liquid glass, by default, or frosted, or solid, with
@@ -87,7 +92,7 @@ func (a *app) paneSurfaceAt(e ui.Element, onDark bool, basis func() float32, sce
 	dark := func() bool { return onDark || a.pal.dark }
 	plain := from(l, func() bool { return !a.settings.glassIn(scene) })
 	lined := from(l, func() bool { return !a.settings.glassIn(scene) || a.settings.frosted(scene) })
-	e.MaterialFunc(func() ui.Material {
+	covers(e).MaterialFunc(func() ui.Material {
 		l.rev.Get()
 		switch {
 		case !a.settings.glassIn(scene):

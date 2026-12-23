@@ -54,6 +54,27 @@ func TestGlobalGlassRequiresConfirmation(t *testing.T) {
 	}
 }
 
+// The material's segment asks for the global glass as its switch does, though
+// what it picks changes nothing else.
+func TestGlassSegmentAsks(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	a.settingsView.open, a.settingsView.tab = true, settingsAppearance
+	tt := ui.NewTester(a.view, 1000, 1200)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	for _, label := range []string{"液态玻璃", "确认开启"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if !a.settings.GlobalGlass {
+		t.Fatal("the glass confirmed is not on")
+	}
+}
+
 // Switching categories keeps edited settings and each category's scroll position.
 func TestSettingsCategoryNavigation(t *testing.T) {
 	asked := make(chan struct{}, 1)

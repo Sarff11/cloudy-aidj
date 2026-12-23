@@ -536,6 +536,7 @@ func (a *app) deletePlaylistDialog() {
 	follow(func() bool { return len(d.songs) > 0 && d.gen != a.accountGen }, func(stale, _ bool) {
 		if stale {
 			d.open, d.busy = false, false
+			a.redraw()
 		}
 	})
 	// The dialog closes a copy: while the source is removing, dismissing

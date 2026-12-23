@@ -630,7 +630,7 @@ func (a *app) playerBarIn(liquid, floats bool) {
 	bar := ui.Row().Style(along, style.Gap(func() float32 { return room().gap }), style.Align(style.Center))
 	a.barBox = bar
 	if floats {
-		bar.Style(style.Left(glassBarSide), style.Right(glassBarSide), style.Bottom(glassBarFoot), style.Height(glassH),
+		covers(bar).Style(style.Left(glassBarSide), style.Right(glassBarSide), style.Bottom(glassBarFoot), style.Height(glassH),
 			style.Padding(0, 20, 0, glassBarInset), style.Radius(glassH/2), style.Shadow(style.BoxShadow{Y: 6, Blur: 24, Spread: -6, Color: style.RGBA(0, 0, 0, 0.3)}))
 		if liquid {
 			bar.MaterialFunc(now(func() ui.Material { return a.barMaterial(a.pal.dark) }))

@@ -86,6 +86,39 @@ func TestGrowPane(t *testing.T) {
 	}
 }
 
+// A press on a pane, between its controls, stays on it: what is under it
+// must not take it, unseen.
+func TestPanesTakeThePresses(t *testing.T) {
+	full := ui.Rect{X: 100, Y: 100, W: 300, H: 200}
+	for name, build := range map[string]func(a *app){
+		"a pane": func(a *app) {
+			a.pane(ui.Box(), 20, false).Style(at(just(full)))
+		},
+		"a grown pane": func(a *app) {
+			ui.Overlay(func() {
+				a.growPane(&grown{growKeep: &growKeep{}, k: ui.NewAnimated(1, ui.Animation{}), open: just(true)}, growSpec{full: just(full), solid: true}, func(ui.Element) {})
+			})
+		},
+	} {
+		a := newTestApp()
+		under := 0
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			ui.ButtonBase().Style(at(just(ui.Rect{W: 500, H: 400}))).OnClick(func() { under++ })
+			build(a)
+		}, 500, 400)
+		tt.Frame()
+		tt.ClickAt(ui.Point{X: 250, Y: 200})
+		if under != 0 {
+			t.Errorf("a press on %s reached what is under it", name)
+		}
+		tt.ClickAt(ui.Point{X: 20, Y: 20})
+		if under != 1 {
+			t.Errorf("a press beside %s did not reach what is under it", name)
+		}
+	}
+}
+
 // A dialog flies out of what opened it only when that was noted as it
 // opened: not out of a control used long before.
 func TestGrowSourceIsFresh(t *testing.T) {

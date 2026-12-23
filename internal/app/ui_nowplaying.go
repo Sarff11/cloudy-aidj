@@ -186,15 +186,17 @@ func (a *app) nowPlayingView() {
 	follow(tint, func(tint, _ s.Color) { a.glowColor = tint.Mix(white, 0.75) })
 	follow(func() bool { return a.settings.NpLight }, func(on, _ bool) { a.npScrub.lamp = on })
 	follow(func() bool { return commentable(v.tr()) }, func(can, _ bool) {
-		if !can {
+		if !can && a.npComments {
 			a.npComments = false
+			a.redraw()
 		}
 	})
 	follow(func() music.TrackKey { return v.tr().Key() }, func(music.TrackKey, music.TrackKey) { a.commentsFor(v.tr()) })
 	follow(func() int { return a.npPane }, func(raw, _ int) {
 		// The comments are a drawer now, not a pane.
-		if raw == paneComments {
+		if raw == paneComments && !a.npComments {
 			a.npComments = true
+			a.redraw()
 		}
 	})
 	follow(v.pane, func(pane, _ int) { a.npPane = pane })
