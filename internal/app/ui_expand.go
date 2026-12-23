@@ -370,14 +370,14 @@ func (d *dialogCome) at() float32 { return clamp01(d.k.Get()) }
 // Escape clears it. A dialog opened from a control (growFrom with its key)
 // flies out of it, its glass growing as it goes, and back into it as it
 // closes; any other comes in a little smaller, fading. fn runs each time the
-// dialog opens.
+// dialog opens. One opened as the app starts waits until the start is over.
 func (a *app) dialog(key string, dim float32, open *bool, fn func(panel ui.Element)) {
 	a.dialogOf(key, dim, open, func(panel ui.Element, _ *dialogCome) { fn(panel) })
 }
 
 // dialogOf is dialog, for a panel that follows how it comes and goes.
 func (a *app) dialogOf(key string, dim float32, open *bool, fn func(panel ui.Element, d *dialogCome)) {
-	a.growing(key, func() bool { return *open }, growOpen, func(g *grown) {
+	a.growing(key, func() bool { return *open && a.splashed }, growOpen, func(g *grown) {
 		d := &dialogCome{grown: g, flies: g.use && a.motion == motionFull}
 		a.dialogsUp++
 		ui.OnCleanup(func() { a.dialogsUp-- })
