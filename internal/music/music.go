@@ -113,6 +113,10 @@ type Track struct {
 	// listener's own file. Cloudy's alone: a source's answer can't set it.
 	LocalPath string `json:"-"`
 
+	// DJIntro holds an ephemeral in-memory intro commentary overlay to mix over
+	// this song's opening. Never serialized to disk or listening history.
+	DJIntro *DJIntro `json:"-"`
+
 	// Extra is the source's own, kept and given back to it as it was in the
 	// calls about the track (WithTracks).
 	Extra json.RawMessage `json:"extra,omitempty"`
@@ -154,6 +158,23 @@ func (t Track) Key() TrackKey { return TrackKey{t.Ref(), t.EpisodeID} }
 
 // IsEpisode reports whether the track is an episode of a podcast.
 func (t Track) IsEpisode() bool { return t.EpisodeID != "" }
+
+// HasDJIntro reports whether t carries a verified in-memory intro commentary overlay.
+func (t Track) HasDJIntro() bool {
+	if t.DJIntro == nil || t.DJIntro.Voice != DouhuaTimbreKey {
+		return false
+	}
+	clips := t.DJIntro.IntroClips()
+	if len(clips) == 0 {
+		return false
+	}
+	for _, c := range clips {
+		if !ValidDJAudioURL(c.AudioURL) {
+			return false
+		}
+	}
+	return true
+}
 
 // ArtistNames joins the track's artists as the credits read.
 func (t Track) ArtistNames() string {

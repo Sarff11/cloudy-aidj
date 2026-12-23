@@ -543,8 +543,8 @@ func (a *app) barRoomIn(ww float32, floats bool) (r barRoom) {
 	// icons now, and a compact bar keeps them in the tooltips.
 	// The song side keeps its cover, a readable title (96), the heart and
 	// the comments. The queue always sits with the tools on the other side.
-	r.gap = 20
-	r.tools = 6*barToolButton + 5*barToolGap
+	r.gap = 16
+	r.tools = 7*barToolButton + 6*barToolGap
 	if r.compact {
 		r.gap = 12
 		r.tools = 4*barToolButton + 3*barToolGap // translation, the queue, the speaker, the details
@@ -711,6 +711,7 @@ func (a *app) barTools(tr func() *music.Track, playing, compact func() bool, mut
 		a.togetherAvatars(barToolIcon+2, pal.text, pal.bg)
 	})
 	ui.Show(func() bool { return !compact() }, func() {
+		a.djToggleButton(just(muted), now(func() style.Color { return a.pal.text }), barToolGlyph, barToolButton)
 		a.deskBtn = iconButton(crisp(iconSubtitles), barToolGlyph, lit(&a.settings.DeskLyrics), "桌面歌词").Style(square(barToolButton)).OnClick(a.toggleDeskLyrics)
 		ui.OnCleanup(func() { a.deskBtn = ui.Element{} })
 	})

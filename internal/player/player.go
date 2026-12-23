@@ -157,6 +157,15 @@ type Player struct {
 	// build up to the drums' swap (performance mode, #396).
 	BuildUp func() bool
 
+	// DJCompanion, if set, reports whether 私人DJ 前奏伴听解读 is toggled on.
+	DJCompanion func() bool
+	// DJIntroFor, if set, resolves a verified Douhua intro commentary for
+	// track on demand when DJCompanion is on and track carries none yet.
+	DJIntroFor func(ctx context.Context, track music.Track) *music.DJIntro
+	// DJPrefetch, if set, warms Douhua intro commentary metadata for upcoming
+	// tracks in a single batched lookup.
+	DJPrefetch func(tracks []music.Track)
+
 	ending  *ending       // how the track playing ends, measured or on its way
 	endWait int           // the load whose end is looked at again in a moment (due)
 	startAt time.Duration // where in the next track loaded to start
@@ -171,6 +180,8 @@ type Player struct {
 	crossNext  *crossing     // the next track comes in under the one before
 	crossing   *crossing     // the track loading comes in under the one before
 	deck       *deck         // the last of the sound of the track playing
+	djOverlay  *djOverlay    // Douhua intro voiceover mixed over the song's opening
+	djCache    djIntroCache  // in-memory prefetch cache for upcoming Douhua intros
 	armed      *armed        // the end of the track playing, set to fade out
 	tail       *tail         // the track before, fading out under this one
 
@@ -554,6 +565,7 @@ func (p *Player) appendTracks(tracks []music.Track) {
 			p.queue = append(p.queue, t)
 		}
 	}
+	p.prefetchDJIntros()
 }
 
 // shuffleOrder shuffles the order, with first first.
@@ -581,6 +593,7 @@ func (p *Player) ToggleShuffle() {
 		}
 		p.at = cur
 	}
+	p.prefetchDJIntros()
 }
 
 func (p *Player) CycleRepeat() { p.repeat = (p.repeat + 1) % 3 }
@@ -1098,7 +1111,7 @@ func (p *Player) stop() {
 			out.Close()
 		})
 	}
-	p.out, p.stream, p.info, p.stretcher, p.layer, p.curSpeed = nil, nil, nil, nil, nil, 1
+	p.out, p.stream, p.info, p.stretcher, p.layer, p.djOverlay, p.curSpeed = nil, nil, nil, nil, nil, nil, 1
 	p.loading = false
 	p.seeking = false
 	p.fade.attach(nil, 1)
@@ -1172,6 +1185,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 	p.pending = from
 	p.announce(&t, nil)
 	p.refill()
+	p.prefetchDJIntros()
 
 	// What the preload has in already shows at once.
 	if pre != nil {
@@ -1207,17 +1221,19 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 	// A preload with its audio in plays now, with no wait for a post:
 	// the end of one track runs into the start of the next.
 	if pre != nil && pre.ready() {
-		p.opened(gen, t, pre.info, pre.s, pre.err, skipped, direction, crossIn)
+		p.opened(gen, t, pre.info, pre.s, pre.djIntro, pre.err, skipped, direction, crossIn)
 		return
 	}
+	wantIntro := from == 0 && retries == 0 && (t.HasDJIntro() || p.wantDJCompanion(t))
 	go func() {
 		var info *Stream
 		var s stream
+		var introPCM *djVoicePCM
 		var err error
 		if pre != nil {
 			select {
 			case <-pre.audio:
-				info, s, err = pre.info, pre.s, pre.err
+				info, s, introPCM, err = pre.info, pre.s, pre.djIntro, pre.err
 			case <-ctx.Done():
 				pre.discard()
 				err = ctx.Err()
@@ -1227,7 +1243,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 			if p.ForPlayback != nil {
 				current = p.ForPlayback(ctx)
 			}
-			info, s, err = p.openContext(current, t, level)
+			info, s, introPCM, err = p.openWithDJIntro(current, t, level, wantIntro)
 		}
 		p.post(func() {
 			if gen != p.gen {
@@ -1236,14 +1252,14 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 				}
 				return
 			}
-			p.opened(gen, t, info, s, err, skipped, direction, crossIn)
+			p.opened(gen, t, info, s, introPCM, err, skipped, direction, crossIn)
 		})
 	}()
 }
 
 // opened plays track t, its audio opened, or tells why it cannot: the
 // load of gen, which is the current one.
-func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, err error, skipped, direction int, crossIn time.Duration) {
+func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, introPCM *djVoicePCM, err error, skipped, direction int, crossIn time.Duration) {
 	if p.cancelLoad != nil {
 		p.cancelLoad()
 		p.cancelLoad = nil
@@ -1313,8 +1329,20 @@ func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, err erro
 	// track of a higher rate below it. A shared output ignores it.
 	audio.SetRate(shaped.SampleRate())
 	dk.st = p.stretcher
-	p.deck, p.armed = dk, nil
-	p.out = audio.NewPlayer(dk)
+	p.deck, p.armed, p.djOverlay = dk, nil, nil
+	var src audio.Decoder = dk
+	if introPCM != nil && p.pending == 0 {
+		ov := newDJOverlay(dk, introPCM, p.gain, p.Normalize != nil && p.Normalize(), func() {
+			p.post(func() {
+				if gen == p.gen && p.Changed != nil {
+					p.Changed()
+				}
+			})
+		})
+		p.djOverlay = ov
+		src = ov
+	}
+	p.out = audio.NewPlayer(src)
 	// Coming in under the one before, its deck brings it in on the frame
 	// planned; from its middle, as a session picked up again, it fades
 	// in, as it does with no song to come in under.

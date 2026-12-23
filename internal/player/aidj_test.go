@@ -1,0 +1,294 @@
+package player
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nya-owo/cloudy/internal/audio"
+	"github.com/nya-owo/cloudy/internal/music"
+)
+
+type djRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f djRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type stubConstDecoder struct {
+	rate      int
+	total     int64
+	pos       int64
+	sample    float32
+	setPosErr error
+	eofErr    error
+}
+
+func (d *stubConstDecoder) SampleRate() int { return d.rate }
+func (d *stubConstDecoder) Channels() int   { return 2 }
+func (d *stubConstDecoder) Len() int64      { return d.total }
+func (d *stubConstDecoder) Read(dst []float32) (int, error) {
+	eof := d.eofErr
+	if eof == nil {
+		eof = io.EOF
+	}
+	rem := d.total - d.pos
+	if rem <= 0 {
+		return 0, eof
+	}
+	want := min(int64(len(dst)/2), rem)
+	for i := int64(0); i < want; i++ {
+		dst[2*i] = d.sample
+		dst[2*i+1] = d.sample
+	}
+	d.pos += want
+	if d.pos >= d.total {
+		return int(want * 2), eof
+	}
+	return int(want * 2), nil
+}
+func (d *stubConstDecoder) SetPosition(frame int64) error {
+	if d.setPosErr != nil {
+		return d.setPosErr
+	}
+	d.pos = frame
+	return nil
+}
+
+func absInt(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+func TestFetchDJIntroAndResample(t *testing.T) {
+	orig := djHTTPTransport
+	defer func() { djHTTPTransport = orig }()
+
+	sampleMP3, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	djHTTPTransport = djRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(sampleMP3)), Request: r}, nil
+	})
+	pcm, err := fetchDJIntro(context.Background(), &music.DJIntro{
+		AudioURL: "https://aidj.music.126.net/intro.mp3",
+		Voice:    music.DouhuaTimbreKey,
+		GainDB:   -3.6,
+	})
+	if err != nil {
+		t.Fatalf("fetchDJIntro failed: %v", err)
+	}
+	if pcm.rate != 44100 || len(pcm.samples) == 0 || len(pcm.samples)%2 != 0 {
+		t.Fatalf("unexpected decoded PCM: rate=%d len=%d", pcm.rate, len(pcm.samples))
+	}
+	up := resampleStereo(pcm.samples, 44100, 96000)
+	wantFrames := int(math.Round(float64(len(pcm.samples)/2) * 96000.0 / 44100.0))
+	if got := len(up) / 2; absInt(got-wantFrames) > 2 {
+		t.Fatalf("resampled frames = %d, want ~%d", got, wantFrames)
+	}
+}
+
+func TestDJOverlayDuckingMixAndSeekCancel(t *testing.T) {
+	const rate = 1000
+	dec := &stubConstDecoder{rate: rate, total: 5 * rate, sample: 0.5}
+	voiceSamples := make([]float32, rate*2)
+	for i := range voiceSamples {
+		voiceSamples[i] = 0.4
+	}
+	doneCount := 0
+	ov := newDJOverlay(dec, &djVoicePCM{samples: voiceSamples, rate: rate, gainDB: -4.0}, 1.0, false, func() {
+		doneCount++
+	})
+	if !ov.active() {
+		t.Fatal("overlay should be active initially")
+	}
+
+	buf := make([]float32, 200)
+	var all []float32
+	for len(all) < 4*rate*2 {
+		n, err := ov.Read(buf)
+		all = append(all, buf[:n]...)
+		if err != nil {
+			break
+		}
+	}
+	if math.Abs(float64(all[50*2]-0.5)) > 0.005 {
+		t.Fatalf("opening breath sample = %.4f, want 0.5000", all[50*2])
+	}
+	wantLead := float32(0.5 * djDuckGain)
+	if all[235*2] <= wantLead+0.05 || all[235*2] >= 0.5-0.05 {
+		t.Fatalf("ducking ramp midpoint sample = %.4f", all[235*2])
+	}
+	if all[800*2] <= wantLead+0.20 {
+		t.Fatalf("mixed voiceover sample = %.4f, want > %.4f", all[800*2], wantLead+0.20)
+	}
+	if math.Abs(float64(all[3000*2]-0.5)) > 0.005 {
+		t.Fatalf("restored sample = %.4f, want 0.5000", all[3000*2])
+	}
+	if ov.active() || doneCount != 1 {
+		t.Fatalf("after completion: active=%v doneCount=%d", ov.active(), doneCount)
+	}
+
+	// Failed Decoder.SetPosition leaves overlay state untouched.
+	seekErr := errors.New("seek failed")
+	decErr := &stubConstDecoder{rate: rate, total: 5 * rate, sample: 0.5, setPosErr: seekErr}
+	errDone := 0
+	ovErr := newDJOverlay(decErr, &djVoicePCM{samples: voiceSamples, rate: rate, gainDB: -4.0}, 1.0, false, func() {
+		errDone++
+	})
+	if err := ovErr.SetPosition(2 * rate); !errors.Is(err, seekErr) {
+		t.Fatalf("SetPosition error = %v, want %v", err, seekErr)
+	}
+	if !ovErr.active() || errDone != 0 || ovErr.pos != 0 || ovErr.voice == nil {
+		t.Fatalf("failed SetPosition mutated overlay")
+	}
+
+	// Wrapped io.EOF still closes the overlay and notifies once.
+	decEOF := &stubConstDecoder{rate: rate, total: 100, sample: 0.5, eofErr: fmt.Errorf("stream ended: %w", io.EOF)}
+	eofDone := 0
+	ovEOF := newDJOverlay(decEOF, &djVoicePCM{samples: voiceSamples, rate: rate, gainDB: -4.0}, 1.0, false, func() {
+		eofDone++
+	})
+	if _, err := ovEOF.Read(make([]float32, 400)); !errors.Is(err, io.EOF) {
+		t.Fatalf("Read error = %v, want wrapped io.EOF", err)
+	}
+	if ovEOF.active() || eofDone != 1 || !ovEOF.done || ovEOF.voice != nil {
+		t.Fatalf("wrapped EOF did not finish overlay")
+	}
+}
+
+func TestDJIntroCacheDeduplicatesEvictsAndCompacts(t *testing.T) {
+	orig := djHTTPTransport
+	defer func() { djHTTPTransport = orig }()
+
+	sampleMP3, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	hits := map[string]int{}
+	djHTTPTransport = djRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		hits[r.URL.String()]++
+		mu.Unlock()
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(sampleMP3)), Request: r}, nil
+	})
+	var cache djIntroCache
+	u := "https://aidj.music.126.net/cached.mp3"
+	intro := &music.DJIntro{AudioURL: u, Voice: music.DouhuaTimbreKey}
+	if _, err := fetchDJIntroCached(context.Background(), &cache, intro); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fetchDJIntroCached(context.Background(), &cache, intro); err != nil {
+		t.Fatal(err)
+	}
+	if hits[u] != 1 {
+		t.Fatalf("hits = %d, want 1", hits[u])
+	}
+
+	// Oversized order backing slice compacts after eviction.
+	cache.clear()
+	cache.mu.Lock()
+	cache.order = make([]djIntroCacheItem, 0, djIntroCacheMax*4)
+	cache.mu.Unlock()
+	for i := 0; i <= djIntroCacheMax; i++ {
+		url := fmt.Sprintf("https://aidj.music.126.net/compact-%d.mp3", i)
+		if _, err := cache.getOrFetch(context.Background(), url, music.DouhuaTimbreKey); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache.mu.Lock()
+	gotLen, gotCap := len(cache.order), cap(cache.order)
+	cache.mu.Unlock()
+	if gotLen != djIntroCacheMax || gotCap > djIntroCacheMax*2 {
+		t.Fatalf("compacted order len=%d cap=%d", gotLen, gotCap)
+	}
+}
+
+func TestMultiClipDJIntroAndCancelOverlay(t *testing.T) {
+	orig := djHTTPTransport
+	defer func() { djHTTPTransport = orig }()
+
+	sampleMP3, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	djHTTPTransport = djRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(sampleMP3)), Request: r}, nil
+	})
+	single, err := fetchDJIntro(context.Background(), &music.DJIntro{
+		AudioURL: "https://aidj.music.126.net/s1.mp3",
+		Voice:    music.DouhuaTimbreKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	multi, err := fetchDJIntro(context.Background(), &music.DJIntro{
+		Voice: music.DouhuaTimbreKey,
+		Clips: []music.DJIntroClip{
+			{AudioURL: "https://aidj.music.126.net/s1.mp3", GainDB: -4.0},
+			{AudioURL: "https://aidj.music.126.net/s2.mp3", GainDB: -4.0},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFrames := len(single.samples)*2 + int(math.Round(0.12*float64(single.rate)))*2
+	if absInt(len(multi.samples)-wantFrames) > 8 {
+		t.Fatalf("multi len=%d want ~%d", len(multi.samples), wantFrames)
+	}
+
+	p := New(func(fn func()) { fn() })
+	changes := 0
+	p.Changed = func() { changes++ }
+	ov := newDJOverlay(&stubConstDecoder{rate: 1000, total: 5000, sample: 0.5}, &djVoicePCM{samples: make([]float32, 2000), rate: 1000}, 1.0, false, nil)
+	p.djOverlay = ov
+	if !p.DJOverlayActive() {
+		t.Fatal("expected active overlay")
+	}
+	p.CancelDJOverlay()
+	if p.DJOverlayActive() || changes != 1 {
+		t.Fatalf("after cancel: active=%v changes=%d", p.DJOverlayActive(), changes)
+	}
+}
+
+func TestSkipFadesYieldsToDouhuaAndDropPreloadDisarms(t *testing.T) {
+	p := New(func(fn func()) { fn() })
+	p.Smart = func() bool { return true }
+	p.Crossfade = func() time.Duration { return 4 * time.Second }
+	tr0 := music.Track{Source: music.NetEase, ID: "100", Name: "A", Duration: 180_000}
+	tr1 := music.Track{Source: music.NetEase, ID: "200", Name: "B", Duration: 180_000}
+	p.queue = []music.Track{tr0, tr1}
+	p.order = []int{0, 1}
+	p.at = 0
+	p.track = &p.queue[0]
+	p.playing = true
+	p.out = audio.NewPlayer(&stubConstDecoder{rate: 44100, total: 44100 * 60, sample: 0.2})
+	defer p.out.Close()
+	p.out.Play()
+
+	if !p.skipFades(1) {
+		t.Fatal("expected skipFades true before companion is enabled")
+	}
+	p.DJCompanion = func() bool { return true }
+	if p.skipFades(1) {
+		t.Fatal("expected skipFades false when DJCompanion is enabled")
+	}
+
+	p.gen = 7
+	p.endFade = 7
+	p.fadeInNext = 3 * time.Second
+	p.DropPreload()
+	if p.endFade != 0 || p.fadeInNext != 0 {
+		t.Fatalf("DropPreload did not clear pending fade: endFade=%d fadeInNext=%v", p.endFade, p.fadeInNext)
+	}
+}

@@ -340,6 +340,9 @@ type settings struct {
 	// SmartTransition goes from song to song by how each ends and begins,
 	// in place of Crossfade.
 	SmartTransition bool `json:"smartTransition,omitempty"`
+	// AIDJ enables official Douhua AI companion commentary over song intros
+	// across personal FM, official scene roaming, heart mode, and playlists.
+	AIDJ bool `json:"aidj,omitempty"`
 	// BuildUp builds a smart transition up to its drum swap, where the
 	// stems are there (performance mode).
 	BuildUp bool `json:"buildUp,omitempty"`

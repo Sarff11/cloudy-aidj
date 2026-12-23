@@ -534,6 +534,7 @@ func (a *app) togetherLeft(end togetherEnd) {
 	t := &a.together
 	a.togetherStop()
 	t.in, t.room, t.open, t.unstable = false, together.Room{}, false, false
+	a.syncAIDJEnabled()
 	t.told, t.them = togetherTold{}, togetherTold{}
 	t.toldTrack, t.opening, t.localOnly = nil, false, false
 	t.invited = nil
@@ -554,6 +555,7 @@ func (a *app) togetherEnter(room together.Room, quiet bool) {
 	t := &a.together
 	a.togetherStop()
 	t.in, t.room, t.fresh, t.natural = true, room, true, false
+	a.pauseAIDJForTogether()
 	if t.invited == nil {
 		t.invited = map[string]bool{}
 	}

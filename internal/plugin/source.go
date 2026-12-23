@@ -542,6 +542,16 @@ func (s download) Stream(ctx context.Context, id, quality string) (*music.Stream
 
 type recognize struct{ *Plugin }
 
+type companion struct{ *Plugin }
+
+func (s companion) Verify(ctx context.Context) error {
+	return s.callContext(ctx, "cloudy.companion.verify", args{}, nil)
+}
+
+func (s companion) Intros(ctx context.Context, ids []string) (map[string]*music.DJIntro, error) {
+	return result[map[string]*music.DJIntro](ctx, s.Plugin, "cloudy.companion.intros", args{"ids": ids}.withExtras(ctx, ids))
+}
+
 func (s recognize) Match(ctx context.Context, pcm []float32, rate int) ([]music.Recognized, error) {
 	if slices.Contains(s.manifest.Cloudy.Services, "fingerprintNCM1") {
 		params, err := s.fingerprint(ctx, pcm, rate)
@@ -621,6 +631,7 @@ func (p *Plugin) initGroups() {
 		{music.ExtMessages, func() { p.ext.Messages = messages{p} }},
 		{music.ExtTogether, func() { p.ext.Together = together{p} }},
 		{music.ExtRecognize, func() { p.ext.Recognize = recognize{p} }},
+		{music.ExtCompanion, func() { p.ext.Companion = companion{p} }},
 	} {
 		if p.manifest.Cloudy.Extensions[g.name] == 1 {
 			p.groups[g.name] = 1

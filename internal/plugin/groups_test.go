@@ -513,3 +513,69 @@ func TestUploadUndeclared(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Companion extension routes verify and batched intros through cloudy.companion.
+func TestCompanionGroup(t *testing.T) {
+	const script = `export const cloudy = {
+		companion: {
+			verify() { return null; },
+			intros({ids}) {
+				return Object.fromEntries(ids.map((id) => [id, {
+					audioUrl: "https://aidj.music.126.net/" + id + ".mp3",
+					voice: "F793-C2",
+					durationMs: 4200,
+					gainDb: -4.0,
+					clips: [{audioUrl: "https://aidj.music.126.net/" + id + ".mp3", durationMs: 4200, gainDb: -4.0}]
+				}]));
+			},
+		},
+	};`
+	p := loadTest(t, `{"id":"comp","cloudy":{"api":1,"extensions":{"companion":1}}}`, script)
+	comp := p.Ext().Companion
+	if comp == nil {
+		t.Fatalf("expected Companion extension, got %v", p.Info().Extensions)
+	}
+	if err := comp.Verify(t.Context()); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	intros, err := comp.Intros(t.Context(), []string{"101", "202"})
+	if err != nil {
+		t.Fatalf("Intros: %v", err)
+	}
+	if len(intros) != 2 || intros["101"] == nil || intros["101"].Voice != music.DouhuaTimbreKey || len(intros["101"].IntroClips()) != 1 {
+		t.Fatalf("unexpected intros: %+v", intros)
+	}
+	tr := music.Track{ID: "101", DJIntro: intros["101"]}
+	if !tr.HasDJIntro() {
+		t.Fatalf("expected HasDJIntro true for %+v", intros["101"])
+	}
+}
+
+// Optional end-to-end smoke check that a built cloudy-netease-aidj plugin
+// bundle loads cleanly in moejs and exposes Companion + Radio + MainSource APIs.
+func TestCompanionLoadBuiltBundle(t *testing.T) {
+	dir := os.Getenv("CLOUDY_NETEASE_PLUGIN_DIR")
+	if dir == "" {
+		t.Skip("CLOUDY_NETEASE_PLUGIN_DIR not set")
+	}
+	p, err := Load(dir, t.TempDir(), Host{Sources: &music.Sources{}})
+	if err != nil {
+		t.Fatalf("Load(%q): %v", dir, err)
+	}
+	defer p.Close()
+	info := p.Info()
+	if info.ID != "netease-aidj" {
+		t.Fatalf("ID = %q, want netease-aidj", info.ID)
+	}
+	ext := p.Ext()
+	if ext == nil || ext.Companion == nil || ext.Radio == nil || ext.Library == nil {
+		t.Fatalf("missing expected extensions: %+v", info.Extensions)
+	}
+	if !p.Can("signIn") || !p.Can("account") {
+		t.Fatalf("plugin cannot serve as MainSource: signIn=%v account=%v", p.Can("signIn"), p.Can("account"))
+	}
+	// Signed-out Verify must fail cleanly with ErrSignIn, not a JS runtime crash.
+	if err := ext.Companion.Verify(t.Context()); !errors.Is(err, music.ErrSignIn) {
+		t.Fatalf("signed-out Verify err = %v, want ErrSignIn", err)
+	}
+}

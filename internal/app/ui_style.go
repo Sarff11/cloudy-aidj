@@ -20,12 +20,14 @@ import (
 // best played first, which works for anyone, though not to their taste.
 
 // A roamStyle is a style to roam: what it is called, what shows on its tile,
-// and what finds its playlists.
+// its verified NetEase SCENE_RCMD subMode (when available for signed-in
+// personalized roaming), and what finds its fallback playlists.
 type roamStyle struct {
-	label string
-	icon  *ui.SVG
-	glyph string // in place of an icon, for a language
-	words string
+	label   string
+	icon    *ui.SVG
+	glyph   string // in place of an icon, for a language
+	words   string
+	subMode string // official NetEase /api/v1/radio/get SCENE_RCMD subMode
 }
 
 var roamGroups = []struct {
@@ -35,53 +37,53 @@ var roamGroups = []struct {
 	// Languages lead: they are the one group that pairs with every other,
 	// so the style chosen below can be read against them at once.
 	{"语种", []roamStyle{
-		{label: "华语", glyph: "中", words: "华语"},
-		{label: "欧美", glyph: "En", words: "欧美"},
-		{label: "粤语", glyph: "粤", words: "粤语"},
-		{label: "日语", glyph: "あ", words: "日语"},
-		{label: "K-Pop", glyph: "한", words: "K-Pop"},
+		{label: "华语", glyph: "中", words: "华语", subMode: "CHINESE"},
+		{label: "欧美", glyph: "En", words: "欧美", subMode: "ENGLISH"},
+		{label: "粤语", glyph: "粤", words: "粤语", subMode: "YUEYU"},
+		{label: "日语", glyph: "あ", words: "日语", subMode: "JAPANESE"},
+		{label: "K-Pop", glyph: "한", words: "K-Pop", subMode: "K_POP"},
 		{label: "法语", glyph: "Fr", words: "法语"},
-		{label: "全球", icon: iconGlobe, words: "世界音乐"},
+		{label: "全球", icon: iconGlobe, words: "世界音乐", subMode: "GLOBAL"},
 	}},
 	{"心情", []roamStyle{
-		{label: "伤感", icon: iconHeartCrack, words: "伤感"},
-		{label: "放松", icon: iconFlower, words: "放松"},
-		{label: "欢快", icon: iconParty, words: "欢快"},
-		{label: "抒情", icon: iconFeather2, words: "抒情"},
-		{label: "治愈", icon: iconSprout, words: "治愈"},
-		{label: "情歌", icon: iconHeart2, words: "情歌"},
-		{label: "励志", icon: iconFlame, words: "励志"},
-		{label: "经典", icon: iconTape, words: "经典 老歌"},
+		{label: "伤感", icon: iconHeartCrack, words: "伤感", subMode: "NIGHT_EMO"},
+		{label: "放松", icon: iconFlower, words: "放松", subMode: "RELAX"},
+		{label: "欢快", icon: iconParty, words: "欢快", subMode: "CHEERFUL"},
+		{label: "抒情", icon: iconFeather2, words: "抒情", subMode: "LYRICAL"},
+		{label: "治愈", icon: iconSprout, words: "治愈", subMode: "CURE"},
+		{label: "情歌", icon: iconHeart2, words: "情歌", subMode: "ROMANTIC"},
+		{label: "励志", icon: iconFlame, words: "励志", subMode: "INSPIRATIONAL"},
+		{label: "经典", icon: iconTape, words: "经典 老歌", subMode: "JINGDIAN"},
 	}},
 	{"场景", []roamStyle{
-		{label: "运动", icon: iconDumbbell, words: "运动 跑步"},
-		{label: "助眠", icon: iconMoonStar, words: "助眠"},
-		{label: "专注", icon: iconBook, words: "专注 学习"},
-		{label: "下雨天", icon: iconUmbrella, words: "下雨天"},
-		{label: "打游戏", icon: iconGamepad, words: "打游戏"},
-		{label: "出行", icon: iconCar, words: "出行 自驾"},
+		{label: "运动", icon: iconDumbbell, words: "运动 跑步", subMode: "EXERCISE"},
+		{label: "助眠", icon: iconMoonStar, words: "助眠", subMode: "SLEEP_HELP"},
+		{label: "专注", icon: iconBook, words: "专注 学习", subMode: "FOCUS"},
+		{label: "下雨天", icon: iconUmbrella, words: "下雨天", subMode: "RAINY"},
+		{label: "打游戏", icon: iconGamepad, words: "打游戏", subMode: "GAMES"},
+		{label: "出行", icon: iconCar, words: "出行 自驾", subMode: "COMMUTE"},
 		{label: "洗澡", icon: iconBath, words: "洗澡"},
-		{label: "咖啡馆", icon: iconCoffee, words: "咖啡馆"},
-		{label: "舞蹈", icon: iconSteps, words: "舞蹈"},
-		{label: "影视", icon: iconClapper, words: "影视金曲"},
+		{label: "咖啡馆", icon: iconCoffee, words: "咖啡馆", subMode: "COFFEE_SHOP"},
+		{label: "舞蹈", icon: iconSteps, words: "舞蹈", subMode: "DANCE"},
+		{label: "影视", icon: iconClapper, words: "影视金曲", subMode: "YINGSHI"},
 	}},
 	{"曲风", []roamStyle{
-		{label: "R&B", icon: iconMicVocal, words: "R&B"},
-		{label: "说唱", icon: iconMic, words: "说唱"},
-		{label: "电音", icon: iconWave, words: "电音"},
-		{label: "摇滚", icon: iconZap, words: "摇滚"},
-		{label: "民谣", icon: iconGuitar, words: "民谣"},
-		{label: "国风", icon: iconFan, words: "国风"},
-		{label: "轻音乐", icon: iconLeaf, words: "轻音乐"},
+		{label: "R&B", icon: iconMicVocal, words: "R&B", subMode: "RHYTHM_BLUES"},
+		{label: "说唱", icon: iconMic, words: "说唱", subMode: "RAP"},
+		{label: "电音", icon: iconWave, words: "电音", subMode: "ELECTRONIC"},
+		{label: "摇滚", icon: iconZap, words: "摇滚", subMode: "ROCK"},
+		{label: "民谣", icon: iconGuitar, words: "民谣", subMode: "FOLK"},
+		{label: "国风", icon: iconFan, words: "国风", subMode: "GUOFENG"},
+		{label: "轻音乐", icon: iconLeaf, words: "轻音乐", subMode: "LIGHT"},
 		{label: "古典", icon: iconPiano, words: "古典"},
-		{label: "爵士", icon: iconWine, words: "爵士"},
-		{label: "蓝调", icon: iconCloudMoon, words: "蓝调"},
+		{label: "爵士", icon: iconWine, words: "爵士", subMode: "JAZZ"},
+		{label: "蓝调", icon: iconCloudMoon, words: "蓝调", subMode: "BLUE"},
 		{label: "慢摇 DJ", icon: iconDisc, words: "慢摇 DJ"},
-		{label: "二次元", icon: iconWand, words: "二次元"},
-		{label: "拉丁", icon: iconSun, words: "拉丁"},
+		{label: "二次元", icon: iconWand, words: "二次元", subMode: "ACG"},
+		{label: "拉丁", icon: iconSun, words: "拉丁", subMode: "LATIN"},
 		{label: "放克", icon: iconRadioOld, words: "放克 Funk"},
-		{label: "乡村乐", icon: iconWheat, words: "乡村"},
-		{label: "音乐剧", icon: iconDrama, words: "音乐剧"},
+		{label: "乡村乐", icon: iconWheat, words: "乡村", subMode: "COUNTRY"},
+		{label: "音乐剧", icon: iconDrama, words: "音乐剧", subMode: "MUSICAL"},
 		{label: "宝藏原创", icon: iconGem, words: "宝藏 原创"},
 	}},
 }
@@ -92,6 +94,23 @@ func styleRadio(label string) string { return stylePrefix + label }
 
 // isRoam reports whether a radio plays a style, not the FM.
 func isRoam(name string) bool { return strings.HasPrefix(name, stylePrefix) }
+
+// styleSceneSubMode returns NetEase's official SCENE_RCMD subMode code when
+// label selects a single supported scene/mood/genre/language tile, or "" for
+// combined or playlist-only styles.
+func styleSceneSubMode(label string) string {
+	if strings.Contains(label, "|") {
+		return ""
+	}
+	for _, g := range roamGroups {
+		for _, s := range g.styles {
+			if s.label == label {
+				return s.subMode
+			}
+		}
+	}
+	return ""
+}
 
 // styleWords returns what finds the playlists of the style of a radio.
 func styleWords(label string) string {
@@ -273,6 +292,9 @@ func (a *app) roamSection() {
 			style, language := a.roamChoice()
 			if picked := strings.Trim(strings.Join([]string{language, style}, " · "), " · "); picked != "" {
 				return "当前：" + picked
+			}
+			if a.profile != nil && accountExtensions().Radio != nil {
+				return "网易云官方场景漫游 · 开启私人DJ即可实时解读"
 			}
 			return "选一个风格开始，无需登录"
 		})).Style(s.FontSize(13), s.TextColor(pal.muted), s.SingleLine(true), s.Margin(0, 0, 20, 0))

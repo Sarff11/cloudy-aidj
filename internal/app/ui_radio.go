@@ -107,7 +107,18 @@ func (a *app) radioFeed(name string) func(got func([]music.Track)) {
 				a.roam = &roamer{}
 			}
 			roam := a.roam
-			fetch = func() ([]music.Track, error) { return roam.next(label) }
+			subMode := styleSceneSubMode(label)
+			useScene := a.profile != nil && subMode != ""
+			fetch = func() ([]music.Track, error) {
+				if useScene {
+					if tracks, err := personalFM(music.FMScene + ":" + subMode); err == nil {
+						if ok := playable(tracks); len(ok) > 0 {
+							return ok, nil
+						}
+					}
+				}
+				return roam.next(label)
+			}
 		case name == heartRadio:
 			// More like the last song queued, from the song it began with.
 			q, pid := a.pl.Queue(), a.likedPlaylist()
@@ -131,6 +142,11 @@ func (a *app) radioFeed(name string) func(got func([]music.Track)) {
 					break
 				}
 				tracks = playable(more)
+			}
+			if len(tracks) > 0 && a.aidjEnabledAtomic() {
+				ctx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
+				tracks = a.enrichAIDJTracks(ctx, tracks)
+				cancel()
 			}
 			a.post(func() { got(tracks) })
 		}()
@@ -284,10 +300,25 @@ func (a *app) startHeartMode() {
 			}
 		}
 		var more []music.Track
+		var songs []music.Track
 		var err error
 		if seed != nil {
 			id := seed.ID
 			more, err = heartMode(id, id, pid.ID)
+			if err == nil {
+				songs = playable(more)
+				if a.aidjEnabledAtomic() {
+					ctx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
+					if !fromPlaying {
+						enriched := a.enrichAIDJTracks(ctx, append([]music.Track{*seed}, songs...))
+						*seed = enriched[0]
+						songs = enriched[1:]
+					} else {
+						songs = a.enrichAIDJTracks(ctx, songs)
+					}
+					cancel()
+				}
+			}
 		}
 		a.post(func() {
 			if !a.acceptRadio(req) {
@@ -297,7 +328,6 @@ func (a *app) startHeartMode() {
 				a.toast = "心动模式暂时无法开启，请稍后再试"
 				return
 			}
-			songs := playable(more)
 			if fromPlaying && a.pl.Current() != nil && a.pl.Current().Key() == seed.Key() {
 				a.pl.RadioFrom(heartRadio, songs, a.radioFeed(heartRadio))
 				return
@@ -312,7 +342,7 @@ func (a *app) startHeartMode() {
 // the liked songs, which heart mode is made of (#235).
 func (a *app) heartPick(tr *music.Track) bool {
 	return a.pl.Radio() == heartRadio && a.route.page == pagePlaylist &&
-		a.isLikedPlaylist(a.route.ref) && tr.Source == music.NetEase && !tr.IsEpisode() && tr.LocalPath == ""
+		a.isLikedPlaylist(a.route.ref) && tr.Source == accountSource() && !tr.IsEpisode() && tr.LocalPath == ""
 }
 
 // heartFrom plays tr in heart mode, which goes on with songs like it.
@@ -342,7 +372,8 @@ func (a *app) fmPage() {
 	a.pageScroller(pagePad, 48, func() {
 		ui.Row().Style(s.Align(s.End)).Children(func() {
 			ui.Box().Style(s.Grow(1)).Children(func() { a.heading(just("私人 FM"), just("无尽推荐")) })
-			ui.Box().Style(s.Margin(0, 0, 22, 0)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Margin(0, 0, 22, 0)).Children(func() {
+				a.fmAIDJPill()
 				labels := make([]string, len(fmModes))
 				for i, m := range fmModes {
 					labels[i] = m.label
@@ -400,6 +431,7 @@ func (a *app) fmCard() {
 						}
 						return "私人 FM · " + fmModes[a.fmMode].label
 					})).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(white.Alpha(0.75)))
+					when(a.aidjOverlayActive, a.djVoiceBadge)
 				})
 				when(func() bool { return tr() == nil }, a.fmIdle, func() { a.fmSong(tr) })
 			})
@@ -459,6 +491,7 @@ func (a *app) fmSong(tr func() *music.Track) {
 			ui.Animate(&ui.Transition{Pose: true, Animation: ui.Snappy})).
 			Children(func() { nPlayPause(now(pl.Playing), just(float32(22))) })
 		iconButton(iconNext, 20, white.Alpha(0.8), "下一首").OnClick(pl.Next)
+		a.djToggleButton(just(white.Alpha(0.8)), just(white), 20, 36)
 	})
 }
 

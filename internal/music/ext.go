@@ -2,7 +2,9 @@ package music
 
 import (
 	"context"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -33,6 +35,7 @@ type Ext struct {
 	Recognize  Recognize
 	Messages   Messages
 	Together   Together
+	Companion  Companion
 
 	// ScrobbleEndOnly skips Start and reports only plays that ended or reached 30 seconds.
 	ScrobbleEndOnly bool
@@ -54,6 +57,7 @@ const (
 	ExtDownload   = "download"
 	ExtMessages   = "messages"
 	ExtTogether   = "together"
+	ExtCompanion  = "companion"
 )
 
 // Membership is the listener's account beyond signing in.
@@ -141,10 +145,83 @@ type Suggestions struct {
 
 // FM modes: what the personal FM picks songs by.
 const (
-	FMDefault  = "DEFAULT"  // the listener's taste
-	FMFamiliar = "FAMILIAR" // songs like those they know
-	FMExplore  = "EXPLORE"  // songs new to them
+	FMDefault  = "DEFAULT"    // the listener's taste
+	FMFamiliar = "FAMILIAR"   // songs like those they know
+	FMExplore  = "EXPLORE"    // songs new to them
+	FMScene    = "SCENE_RCMD" // official mood / scene / genre / language roaming
 )
+
+// DouhuaTimbreKey is the verified NetEase private DJ voice identifier for 豆花.
+const DouhuaTimbreKey = "F793-C2"
+
+// DJIntroClip is one ordered commentary clip in an intro voiceover.
+type DJIntroClip struct {
+	AudioURL   string  `json:"audioUrl"`
+	DurationMS int64   `json:"durationMs,omitempty"`
+	GainDB     float64 `json:"gainDb,omitempty"`
+}
+
+// DJIntro carries an ephemeral verified intro commentary overlay played over a
+// song's opening with smooth music ducking. Kept strictly in memory (never
+// persisted to disk, session files, or listening history).
+type DJIntro struct {
+	AudioURL   string        `json:"audioUrl,omitempty"`
+	Voice      string        `json:"voice,omitempty"`
+	DurationMS int64         `json:"durationMs,omitempty"`
+	GainDB     float64       `json:"gainDb,omitempty"`
+	Clips      []DJIntroClip `json:"clips,omitempty"`
+}
+
+// IntroClips returns the ordered commentary clips for d, falling back to its
+// single AudioURL when Clips is empty.
+func (d *DJIntro) IntroClips() []DJIntroClip {
+	if d == nil {
+		return nil
+	}
+	if len(d.Clips) > 0 {
+		return d.Clips
+	}
+	if d.AudioURL == "" {
+		return nil
+	}
+	return []DJIntroClip{{
+		AudioURL:   d.AudioURL,
+		DurationMS: d.DurationMS,
+		GainDB:     d.GainDB,
+	}}
+}
+
+var allowedDJAudioHosts = []string{"music.126.net", "music.163.com"}
+
+// ValidDJAudioURL reports whether raw is an HTTPS URL on a trusted NetEase
+// audio CDN host.
+func ValidDJAudioURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !strings.EqualFold(u.Scheme, "https") {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "" {
+		return false
+	}
+	for _, allowed := range allowedDJAudioHosts {
+		if host == allowed || strings.HasSuffix(host, "."+allowed) {
+			return true
+		}
+	}
+	return false
+}
+
+// Companion supplies optional intro commentary overlays (such as NetEase
+// Private DJ / Douhua) for tracks played from this source.
+type Companion interface {
+	// Verify checks that the listener's account can currently use companion
+	// commentary (e.g. verified 豆花 F793-C2 voice).
+	Verify(ctx context.Context) error
+	// Intros resolves verified intro commentary overlays for track IDs in one
+	// batched lookup. Missing tracks are omitted from the returned map.
+	Intros(ctx context.Context, ids []string) (map[string]*DJIntro, error)
+}
 
 // Radio is the source's own endless radio, apart from its stations.
 type Radio interface {
