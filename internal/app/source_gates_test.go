@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -148,16 +149,18 @@ func TestAlbumButtonsOfAnotherMainSource(t *testing.T) {
 		tt.Frame()
 		return tt
 	}
+	// The words of these buttons are drawn a character at a time.
+	has := func(tt *ui.Tester, label string) bool { return strings.Contains(strings.Join(tt.Texts(), ""), label) }
 	tt := texts(music.Ref{Source: "other", ID: "x"}, music.Album{ID: "x", Name: "专辑", Thread: "t", URL: "https://example.com/x"})
 	for _, label := range []string{"收藏", "评论", "分享"} {
-		if !tt.HasText(label) {
+		if !has(tt, label) {
 			t.Errorf("no %s among %q", label, tt.Texts())
 		}
 	}
-	if tt = texts(music.Ref{Source: "other", ID: "y"}, music.Album{ID: "y", Name: "专辑"}); tt.HasText("评论") || tt.HasText("分享") {
+	if tt = texts(music.Ref{Source: "other", ID: "y"}, music.Album{ID: "y", Name: "专辑"}); has(tt, "评论") || has(tt, "分享") {
 		t.Errorf("an album with no thread or link offers them: %q", tt.Texts())
 	}
-	if tt = texts(neteaseRef(42), music.Album{ID: "42", Name: "专辑"}); tt.HasText("收藏") {
+	if tt = texts(neteaseRef(42), music.Album{ID: "42", Name: "专辑"}); has(tt, "收藏") {
 		t.Error("NetEase's album may be saved to another source")
 	}
 }
