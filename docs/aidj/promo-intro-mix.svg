@@ -1,49 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540" viewBox="0 0 1200 540" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" fill="none">
   <defs>
-    <linearGradient id="canvas" x1="0" y1="0" x2="1200" y2="540" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#140C10"/>
-      <stop offset="52%" stop-color="#191015"/>
-      <stop offset="100%" stop-color="#0E1113"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#13151A"/>
+      <stop offset="100%" stop-color="#0B0C10"/>
     </linearGradient>
-    <radialGradient id="glow-green" cx="50%" cy="42%" r="48%">
-      <stop offset="0%" stop-color="#54D236" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#54D236" stop-opacity="0"/>
+    <radialGradient id="ambient-sapphire" cx="46%" cy="24%" r="48%">
+      <stop offset="0%" stop-color="#409CFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#409CFF" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="glow-rose" cx="22%" cy="74%" r="42%">
-      <stop offset="0%" stop-color="#F04E63" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#F04E63" stop-opacity="0"/>
+    <radialGradient id="ambient-silver" cx="84%" cy="82%" r="38%">
+      <stop offset="0%" stop-color="#B8D4FF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#B8D4FF" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="voice-grad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#45C829"/>
-      <stop offset="50%" stop-color="#7AF25B"/>
-      <stop offset="100%" stop-color="#54D236"/>
+    <linearGradient id="voice-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#64D2FF"/>
+      <stop offset="50%" stop-color="#C8EAFF"/>
+      <stop offset="100%" stop-color="#64D2FF"/>
     </linearGradient>
-    <linearGradient id="music-curve" x1="90" y1="0" x2="1110" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FF6B7B"/>
-      <stop offset="25%" stop-color="#F08A96"/>
-      <stop offset="76%" stop-color="#F08A96"/>
-      <stop offset="100%" stop-color="#FF6B7B"/>
+    <linearGradient id="music-stroke" x1="150" y1="0" x2="1126" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E4EAF5"/>
+      <stop offset="26%" stop-color="#9BA8C2"/>
+      <stop offset="76%" stop-color="#9BA8C2"/>
+      <stop offset="100%" stop-color="#E4EAF5"/>
     </linearGradient>
-    <linearGradient id="music-fill" x1="0" y1="275" x2="0" y2="410" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FF5F72" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#FF5F72" stop-opacity="0.02"/>
+    <linearGradient id="music-area" x1="0" y1="296" x2="0" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B8C8E6" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#B8C8E6" stop-opacity="0.01"/>
     </linearGradient>
-    <linearGradient id="card-stroke" x1="0" y1="0" x2="1200" y2="540" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
-      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.05"/>
-      <stop offset="100%" stop-color="#54D236" stop-opacity="0.22"/>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06"/>
     </linearGradient>
   </defs>
 
-  <!-- Main Surface -->
-  <rect x="2" y="2" width="1196" height="536" rx="28" fill="url(#canvas)" stroke="url(#card-stroke)" stroke-width="1.5"/>
-  <rect x="2" y="2" width="1196" height="536" rx="28" fill="url(#glow-green)"/>
-  <rect x="2" y="2" width="1196" height="536" rx="28" fill="url(#glow-rose)"/>
+  <style>
+    .t-title { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Noto Sans SC', 'PingFang SC', sans-serif; font-weight: 700; letter-spacing: -0.02em; }
+    .t-body  { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Noto Sans SC', 'PingFang SC', sans-serif; }
+    .t-num   { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Noto Sans SC', 'PingFang SC', sans-serif; font-variant-numeric: tabular-nums; }
+  </style>
+
+  <!-- Outer Concentric Container -->
+  <rect x="1.5" y="1.5" width="1197" height="557" rx="32" fill="url(#bg)" stroke="url(#rim)" stroke-width="1.2"/>
+  <rect x="1.5" y="1.5" width="1197" height="557" rx="32" fill="url(#ambient-sapphire)"/>
+  <rect x="1.5" y="1.5" width="1197" height="557" rx="32" fill="url(#ambient-silver)"/>
 
   <!-- Header -->
-  <g transform="translate(46 38)">
-    <rect x="0" y="0" width="46" height="46" rx="13" fill="#241318" stroke="#FFFFFF" stroke-opacity="0.14"/>
-    <g transform="translate(8 8) scale(1.25)" stroke="#F6ECEE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+  <g transform="translate(38 32)">
+    <rect x="0" y="0" width="48" height="48" rx="14" fill="#1C1F26" stroke="#FFFFFF" stroke-opacity="0.15"/>
+    <g transform="translate(9 9) scale(1.25)" stroke="#F5F5F7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
       <path d="M2.8 9.0Q2.2 11.8 2.8 14.6"/>
       <path d="M7.2 6.0Q6.1 11.6 7.2 17.2"/>
       <path d="M11.8 3.5Q10.1 11.8 11.8 20.1"/>
@@ -51,149 +56,146 @@
       <path d="M20.4 8.8Q20.1 10.7 20.3 12.6"/>
       <circle cx="18.3" cy="17.7" r="2.95" fill="#54D236" stroke="none"/>
     </g>
-    <text x="62" y="21" fill="#F8F1F2" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="22" font-weight="700" letter-spacing="0.4">音乐前奏实时叠加混音 · 声学包络架构</text>
-    <text x="62" y="42" fill="#A9999E" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="13.5">遵循网易云私人DJ fadeInOut 体验：歌曲立即响起、伴奏平滑压低、豆花多段原声实时叠播并平滑复原</text>
+    <text x="64" y="21" fill="#F5F5F7" class="t-title" font-size="22">音乐前奏实时叠加混音 · 声学包络架构</text>
+    <text x="64" y="43" fill="#98A0AE" class="t-body" font-size="13.5">遵循官方 fadeInOut 听感：原曲立即起声，伴奏余弦平滑压低，豆花多段原声叠播后自然回升</text>
   </g>
 
-  <!-- Right Header Badges -->
-  <g transform="translate(838 46)">
-    <rect x="0" y="0" width="150" height="30" rx="15" fill="#54D236" fill-opacity="0.14" stroke="#54D236" stroke-opacity="0.5"/>
-    <circle cx="17" cy="15" r="4.5" fill="#54D236"/>
-    <text x="29" y="19.5" fill="#A4F58F" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="12.5" font-weight="600">锁定豆花 F793-C2</text>
+  <!-- Right Status Pills (Cool Apple Titanium Chrome) -->
+  <g transform="translate(836 41)">
+    <rect x="0" y="0" width="154" height="30" rx="15" fill="#64D2FF" fill-opacity="0.13" stroke="#64D2FF" stroke-opacity="0.36"/>
+    <circle cx="16" cy="15" r="4" fill="#7EC8FF"/>
+    <text x="27" y="19.5" fill="#D8EFFF" class="t-num" font-size="12.5" font-weight="600">锁定豆花 F793-C2</text>
 
-    <rect x="162" y="0" width="152" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16"/>
-    <text x="238" y="19.5" text-anchor="middle" fill="#E3D7DA" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="12.5" font-weight="600">自动避让智能混音</text>
+    <rect x="166" y="0" width="160" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.13"/>
+    <text x="246" y="19.5" text-anchor="middle" fill="#D8DCE6" class="t-body" font-size="12.5" font-weight="600">自动避让智能混音</text>
   </g>
 
-  <!-- Timeline Panel -->
-  <rect x="46" y="114" width="1108" height="314" rx="20" fill="#0B090B" fill-opacity="0.62" stroke="#FFFFFF" stroke-opacity="0.09"/>
+  <!-- Main Timeline Well (Crisp Opaque Elevated Surface) -->
+  <rect x="38" y="106" width="1124" height="328" rx="20" fill="#181A20" stroke="#FFFFFF" stroke-opacity="0.085"/>
 
-  <!-- Subtle Vertical Phase Dividers -->
-  <g stroke="#FFFFFF" stroke-opacity="0.10" stroke-dasharray="4 5" stroke-width="1">
-    <line x1="172" y1="130" x2="172" y2="412"/>
-    <line x1="274" y1="130" x2="274" y2="412"/>
-    <line x1="564" y1="130" x2="564" y2="412"/>
-    <line x1="600" y1="130" x2="600" y2="412"/>
-    <line x1="874" y1="130" x2="874" y2="412"/>
-    <line x1="1014" y1="130" x2="1014" y2="412"/>
+  <!-- Active Voiceover Region Tint -->
+  <rect x="272" y="122" width="602" height="296" rx="12" fill="#64D2FF" fill-opacity="0.035"/>
+
+  <!-- Subtle Phase Guide Hairlines -->
+  <g stroke="#FFFFFF" stroke-opacity="0.09" stroke-dasharray="3 5" stroke-width="1">
+    <line x1="208" y1="124" x2="208" y2="416"/>
+    <line x1="272" y1="124" x2="272" y2="416"/>
+    <line x1="564" y1="124" x2="564" y2="416"/>
+    <line x1="600" y1="124" x2="600" y2="416"/>
+    <line x1="874" y1="124" x2="874" y2="416"/>
+    <line x1="1016" y1="124" x2="1016" y2="416"/>
   </g>
 
-  <!-- Phase Highlight Bands -->
-  <rect x="274" y="128" width="600" height="284" fill="#54D236" fill-opacity="0.035"/>
+  <!-- Layer 1 Label: Douhua Voice -->
+  <text x="64" y="156" fill="#9DD4FF" class="t-body" font-size="13.5" font-weight="600">豆花原声层</text>
+  <text x="64" y="175" fill="#8A92A0" class="t-num" font-size="11" letter-spacing="0.03em">VOICE · F793-C2</text>
 
-  <!-- Track 1 Label: Douhua Voice -->
-  <text x="72" y="158" fill="#7AF25B" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="13" font-weight="700">豆花原声层</text>
-  <text x="72" y="176" fill="#7D8F7A" font-family="'Consolas','Segoe UI',monospace" font-size="11">VOICE · F793-C2</text>
-
-  <!-- Voice Segment 1 Capsule -->
-  <rect x="278" y="142" width="282" height="84" rx="14" fill="#54D236" fill-opacity="0.11" stroke="#54D236" stroke-opacity="0.45"/>
-  <text x="294" y="162" fill="#B8F7A8" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="12" font-weight="600">片段 1 · 个性化听歌记忆</text>
-  <!-- Voice 1 Waveform Bars -->
-  <g fill="url(#voice-grad)" opacity="0.92">
-    <rect x="294" y="185" width="5" height="16" rx="2.5"/>
-    <rect x="305" y="179" width="5" height="28" rx="2.5"/>
-    <rect x="316" y="172" width="5" height="42" rx="2.5"/>
-    <rect x="327" y="181" width="5" height="24" rx="2.5"/>
-    <rect x="338" y="174" width="5" height="38" rx="2.5"/>
-    <rect x="349" y="169" width="5" height="48" rx="2.5"/>
-    <rect x="360" y="176" width="5" height="34" rx="2.5"/>
-    <rect x="371" y="182" width="5" height="22" rx="2.5"/>
-    <rect x="382" y="173" width="5" height="40" rx="2.5"/>
-    <rect x="393" y="170" width="5" height="46" rx="2.5"/>
-    <rect x="404" y="178" width="5" height="30" rx="2.5"/>
-    <rect x="415" y="184" width="5" height="18" rx="2.5"/>
-    <rect x="426" y="175" width="5" height="36" rx="2.5"/>
-    <rect x="437" y="171" width="5" height="44" rx="2.5"/>
-    <rect x="448" y="177" width="5" height="32" rx="2.5"/>
-    <rect x="459" y="181" width="5" height="24" rx="2.5"/>
-    <rect x="470" y="173" width="5" height="40" rx="2.5"/>
-    <rect x="481" y="176" width="5" height="34" rx="2.5"/>
-    <rect x="492" y="182" width="5" height="22" rx="2.5"/>
-    <rect x="503" y="175" width="5" height="36" rx="2.5"/>
-    <rect x="514" y="179" width="5" height="28" rx="2.5"/>
-    <rect x="525" y="183" width="5" height="20" rx="2.5"/>
-    <rect x="536" y="186" width="5" height="14" rx="2.5"/>
-    <rect x="547" y="189" width="5" height="8" rx="2.5"/>
+  <!-- Voice Segment 1 -->
+  <rect x="276" y="136" width="284" height="90" rx="14" fill="#1C242E" stroke="#64D2FF" stroke-opacity="0.32"/>
+  <text x="292" y="158" fill="#D8EFFF" class="t-body" font-size="12.5" font-weight="600">片段 1 · 个性化听歌记忆</text>
+  <g fill="url(#voice-bar)" opacity="0.94">
+    <rect x="292" y="185" width="4.5" height="16" rx="2.25"/>
+    <rect x="303" y="179" width="4.5" height="28" rx="2.25"/>
+    <rect x="314" y="172" width="4.5" height="42" rx="2.25"/>
+    <rect x="325" y="181" width="4.5" height="24" rx="2.25"/>
+    <rect x="336" y="174" width="4.5" height="38" rx="2.25"/>
+    <rect x="347" y="170" width="4.5" height="46" rx="2.25"/>
+    <rect x="358" y="176" width="4.5" height="34" rx="2.25"/>
+    <rect x="369" y="182" width="4.5" height="22" rx="2.25"/>
+    <rect x="380" y="173" width="4.5" height="40" rx="2.25"/>
+    <rect x="391" y="171" width="4.5" height="44" rx="2.25"/>
+    <rect x="402" y="178" width="4.5" height="30" rx="2.25"/>
+    <rect x="413" y="184" width="4.5" height="18" rx="2.25"/>
+    <rect x="424" y="175" width="4.5" height="36" rx="2.25"/>
+    <rect x="435" y="171" width="4.5" height="44" rx="2.25"/>
+    <rect x="446" y="177" width="4.5" height="32" rx="2.25"/>
+    <rect x="457" y="181" width="4.5" height="24" rx="2.25"/>
+    <rect x="468" y="173" width="4.5" height="40" rx="2.25"/>
+    <rect x="479" y="176" width="4.5" height="34" rx="2.25"/>
+    <rect x="490" y="182" width="4.5" height="22" rx="2.25"/>
+    <rect x="501" y="175" width="4.5" height="36" rx="2.25"/>
+    <rect x="512" y="179" width="4.5" height="28" rx="2.25"/>
+    <rect x="523" y="183" width="4.5" height="20" rx="2.25"/>
+    <rect x="534" y="186" width="4.5" height="14" rx="2.25"/>
+    <rect x="545" y="189" width="4.5" height="8" rx="2.25"/>
   </g>
 
-  <!-- 120ms Breath Gap Label -->
-  <text x="582" y="180" text-anchor="middle" fill="#8C9C8A" font-family="'Consolas','Segoe UI',monospace" font-size="10.5">120ms</text>
-  <text x="582" y="196" text-anchor="middle" fill="#7D8C7B" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="10.5">换气</text>
+  <!-- 120ms Breath Gap -->
+  <text x="582" y="178" text-anchor="middle" fill="#B5BDCB" class="t-num" font-size="11" font-weight="600">120ms</text>
+  <text x="582" y="195" text-anchor="middle" fill="#8A92A0" class="t-body" font-size="11">换气</text>
 
-  <!-- Voice Segment 2 Capsule -->
-  <rect x="604" y="142" width="268" height="84" rx="14" fill="#54D236" fill-opacity="0.11" stroke="#54D236" stroke-opacity="0.45"/>
-  <text x="620" y="162" fill="#B8F7A8" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="12" font-weight="600">片段 2 · 歌曲乐评与前奏导聆</text>
-  <!-- Voice 2 Waveform Bars -->
-  <g fill="url(#voice-grad)" opacity="0.92">
-    <rect x="620" y="187" width="5" height="12" rx="2.5"/>
-    <rect x="631" y="178" width="5" height="30" rx="2.5"/>
-    <rect x="642" y="173" width="5" height="40" rx="2.5"/>
-    <rect x="653" y="169" width="5" height="48" rx="2.5"/>
-    <rect x="664" y="176" width="5" height="34" rx="2.5"/>
-    <rect x="675" y="183" width="5" height="20" rx="2.5"/>
-    <rect x="686" y="174" width="5" height="38" rx="2.5"/>
-    <rect x="697" y="171" width="5" height="44" rx="2.5"/>
-    <rect x="708" y="177" width="5" height="32" rx="2.5"/>
-    <rect x="719" y="181" width="5" height="24" rx="2.5"/>
-    <rect x="730" y="172" width="5" height="42" rx="2.5"/>
-    <rect x="741" y="175" width="5" height="36" rx="2.5"/>
-    <rect x="752" y="179" width="5" height="28" rx="2.5"/>
-    <rect x="763" y="173" width="5" height="40" rx="2.5"/>
-    <rect x="774" y="170" width="5" height="46" rx="2.5"/>
-    <rect x="785" y="177" width="5" height="32" rx="2.5"/>
-    <rect x="796" y="182" width="5" height="22" rx="2.5"/>
-    <rect x="807" y="176" width="5" height="34" rx="2.5"/>
-    <rect x="818" y="180" width="5" height="26" rx="2.5"/>
-    <rect x="829" y="184" width="5" height="18" rx="2.5"/>
-    <rect x="840" y="186" width="5" height="14" rx="2.5"/>
-    <rect x="851" y="189" width="5" height="8" rx="2.5"/>
+  <!-- Voice Segment 2 -->
+  <rect x="604" y="136" width="268" height="90" rx="14" fill="#1C242E" stroke="#64D2FF" stroke-opacity="0.32"/>
+  <text x="620" y="158" fill="#D8EFFF" class="t-body" font-size="12.5" font-weight="600">片段 2 · 歌曲乐评与前奏导聆</text>
+  <g fill="url(#voice-bar)" opacity="0.94">
+    <rect x="620" y="187" width="4.5" height="12" rx="2.25"/>
+    <rect x="631" y="178" width="4.5" height="30" rx="2.25"/>
+    <rect x="642" y="173" width="4.5" height="40" rx="2.25"/>
+    <rect x="653" y="170" width="4.5" height="46" rx="2.25"/>
+    <rect x="664" y="176" width="4.5" height="34" rx="2.25"/>
+    <rect x="675" y="183" width="4.5" height="20" rx="2.25"/>
+    <rect x="686" y="174" width="4.5" height="38" rx="2.25"/>
+    <rect x="697" y="171" width="4.5" height="44" rx="2.25"/>
+    <rect x="708" y="177" width="4.5" height="32" rx="2.25"/>
+    <rect x="719" y="181" width="4.5" height="24" rx="2.25"/>
+    <rect x="730" y="172" width="4.5" height="42" rx="2.25"/>
+    <rect x="741" y="175" width="4.5" height="36" rx="2.25"/>
+    <rect x="752" y="179" width="4.5" height="28" rx="2.25"/>
+    <rect x="763" y="173" width="4.5" height="40" rx="2.25"/>
+    <rect x="774" y="170" width="4.5" height="46" rx="2.25"/>
+    <rect x="785" y="177" width="4.5" height="32" rx="2.25"/>
+    <rect x="796" y="182" width="4.5" height="22" rx="2.25"/>
+    <rect x="807" y="176" width="4.5" height="34" rx="2.25"/>
+    <rect x="818" y="180" width="4.5" height="26" rx="2.25"/>
+    <rect x="829" y="184" width="4.5" height="18" rx="2.25"/>
+    <rect x="840" y="186" width="4.5" height="14" rx="2.25"/>
+    <rect x="851" y="189" width="4.5" height="8" rx="2.25"/>
   </g>
 
-  <!-- Horizontal Divider between layers -->
-  <line x1="68" y1="246" x2="1132" y2="246" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+  <!-- Subtle Layer Separator -->
+  <line x1="62" y1="248" x2="1138" y2="248" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
 
-  <!-- Track 2 Label: Music Bed -->
-  <text x="72" y="280" fill="#FF7C8B" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="13" font-weight="700">原曲音乐层</text>
-  <text x="72" y="298" fill="#9A7C82" font-family="'Consolas','Segoe UI',monospace" font-size="11">MUSIC BED</text>
+  <!-- Layer 2 Label: Music Bed -->
+  <text x="64" y="294" fill="#DCE3F0" class="t-body" font-size="13.5" font-weight="600">原曲音乐层</text>
+  <text x="64" y="313" fill="#8A92A0" class="t-num" font-size="11" letter-spacing="0.03em">MUSIC BED</text>
 
-  <!-- Gain Reference Lines -->
-  <text x="1116" y="274" text-anchor="end" fill="#8C7E82" font-family="'Consolas','Segoe UI',monospace" font-size="11">100%</text>
-  <text x="1116" y="366" text-anchor="end" fill="#8C7E82" font-family="'Consolas','Segoe UI',monospace" font-size="11">24% 伴奏</text>
-  <line x1="172" y1="278" x2="1120" y2="278" stroke="#FFFFFF" stroke-opacity="0.06"/>
-  <line x1="172" y1="368" x2="1120" y2="368" stroke="#FFFFFF" stroke-opacity="0.06"/>
+  <!-- Gain Reference Levels -->
+  <text x="1128" y="291" text-anchor="end" fill="#8A92A0" class="t-num" font-size="11.5" font-weight="500">100%</text>
+  <text x="1128" y="375" text-anchor="end" fill="#8A92A0" class="t-num" font-size="11.5" font-weight="500">24% 伴奏</text>
+  <line x1="150" y1="296" x2="1128" y2="296" stroke="#FFFFFF" stroke-opacity="0.06"/>
+  <line x1="150" y1="380" x2="1128" y2="380" stroke="#FFFFFF" stroke-opacity="0.06"/>
 
-  <!-- Music Volume Envelope Area -->
-  <path d="M 90 278 L 172 278 C 206 278, 240 368, 274 368 L 874 368 C 920 368, 968 278, 1014 278 L 1114 278 L 1114 402 L 90 402 Z" fill="url(#music-fill)"/>
-  <!-- Music Volume Envelope Curve -->
-  <path d="M 90 278 L 172 278 C 206 278, 240 368, 274 368 L 874 368 C 920 368, 968 278, 1014 278 L 1114 278" stroke="url(#music-curve)" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+  <!-- Music Volume Envelope Area & Smooth Silver Curve -->
+  <path d="M 150 296 L 208 296 C 232 296, 248 380, 272 380 L 874 380 C 920 380, 970 296, 1016 296 L 1120 296 L 1120 412 L 150 412 Z" fill="url(#music-area)"/>
+  <path d="M 150 296 L 208 296 C 232 296, 248 380, 272 380 L 874 380 C 920 380, 970 296, 1016 296 L 1120 296" stroke="url(#music-stroke)" stroke-width="3" stroke-linecap="round" fill="none"/>
 
-  <!-- Key Envelope Nodes -->
-  <circle cx="172" cy="278" r="5" fill="#FF6B7B" stroke="#140C10" stroke-width="2"/>
-  <circle cx="274" cy="368" r="5.5" fill="#54D236" stroke="#140C10" stroke-width="2"/>
-  <circle cx="874" cy="368" r="5.5" fill="#54D236" stroke="#140C10" stroke-width="2"/>
-  <circle cx="1014" cy="278" r="5" fill="#FF6B7B" stroke="#140C10" stroke-width="2"/>
+  <!-- Envelope Keyframes -->
+  <circle cx="208" cy="296" r="5" fill="#E4EAF5" stroke="#181A20" stroke-width="2.2"/>
+  <circle cx="272" cy="380" r="5.5" fill="#7EC8FF" stroke="#181A20" stroke-width="2.2"/>
+  <circle cx="874" cy="380" r="5.5" fill="#7EC8FF" stroke="#181A20" stroke-width="2.2"/>
+  <circle cx="1016" cy="296" r="5" fill="#E4EAF5" stroke="#181A20" stroke-width="2.2"/>
 
-  <!-- Callout Labels on Timeline -->
-  <g font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="11.5" text-anchor="middle">
-    <text x="124" y="395" fill="#F0B9C0" font-weight="600">0–0.12s 自然起声</text>
-    <text x="225" y="395" fill="#D4C2C6">0.23s 余弦压低</text>
-    <text x="574" y="395" fill="#9BF086" font-weight="600">豆花实时叠播 + 软限幅防削波（自动补偿音量均衡）</text>
-    <text x="944" y="395" fill="#D4C2C6">1.20s 平滑回升</text>
-    <text x="1072" y="395" fill="#F0B9C0" font-weight="600">原曲全音量</text>
+  <!-- Timeline Annotations -->
+  <g class="t-num" font-size="12" text-anchor="middle">
+    <text x="179" y="282" fill="#DCE3F0" font-weight="600">0–0.12s 起声</text>
+    <text x="242" y="408" fill="#9DA6B6">0.23s 余弦压低</text>
+    <text x="573" y="408" fill="#B8E4FF" font-weight="600">豆花实时叠播 + 软限幅防削波（自动匹配音量均衡）</text>
+    <text x="945" y="408" fill="#9DA6B6">1.20s 平滑回升</text>
+    <text x="1074" y="408" fill="#DCE3F0" font-weight="600">原曲全音量</text>
   </g>
 
-  <!-- Bottom Feature Cards -->
-  <g transform="translate(46 446)">
-    <rect x="0" y="0" width="354" height="62" rx="14" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.09"/>
-    <text x="18" y="26" fill="#F4EAEB" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="13.5" font-weight="700">全采样率无缝混音</text>
-    <text x="18" y="47" fill="#A7979B" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="12">4-点 Catmull-Rom 实时重采样，兼容 Hi-Res / FLAC</text>
+  <!-- Bottom Apple Elevated Spec Cards -->
+  <g transform="translate(38 452)">
+    <rect x="0" y="0" width="364" height="72" rx="16" fill="#1A1C22" stroke="#FFFFFF" stroke-opacity="0.085"/>
+    <text x="20" y="29" fill="#F5F5F7" class="t-body" font-size="14.5" font-weight="600">全采样率无缝混音</text>
+    <text x="20" y="52" fill="#969EA9" class="t-num" font-size="12.5">4-点 Catmull-Rom 实时重采样，兼容 Hi-Res / FLAC</text>
 
-    <rect x="377" y="0" width="354" height="62" rx="14" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.09"/>
-    <text x="395" y="26" fill="#F4EAEB" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="13.5" font-weight="700">随时 0.25s 平滑跳过</text>
-    <text x="395" y="47" fill="#A7979B" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="12">点击「豆花前奏解读中」徽章仅跳本首，不关总开关</text>
+    <rect x="380" y="0" width="364" height="72" rx="16" fill="#1A1C22" stroke="#FFFFFF" stroke-opacity="0.085"/>
+    <text x="400" y="29" fill="#F5F5F7" class="t-num" font-size="14.5" font-weight="600">随时 0.25s 平滑跳过</text>
+    <text x="400" y="52" fill="#969EA9" class="t-body" font-size="12.5">点击「私人DJ 前奏解读中」徽章仅跳本首，不关总开关</text>
 
-    <rect x="754" y="0" width="354" height="62" rx="14" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.09"/>
-    <text x="772" y="26" fill="#F4EAEB" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="13.5" font-weight="700">纯净内存隔离</text>
-    <text x="772" y="47" fill="#A7979B" font-family="'Microsoft YaHei UI','PingFang SC','Segoe UI',sans-serif" font-size="12">绝不写入磁盘/历史/打卡，登出或进一起听即刻清空</text>
+    <rect x="760" y="0" width="364" height="72" rx="16" fill="#1A1C22" stroke="#FFFFFF" stroke-opacity="0.085"/>
+    <text x="780" y="29" fill="#F5F5F7" class="t-body" font-size="14.5" font-weight="600">纯净内存隔离</text>
+    <text x="780" y="52" fill="#969EA9" class="t-body" font-size="12.5">绝不写入磁盘、历史或打卡，登出或进一起听即刻清空</text>
   </g>
 </svg>

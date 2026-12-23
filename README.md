@@ -69,6 +69,14 @@ https://github.com/user-attachments/assets/76f669b2-c63f-4993-8511-fbff54138856
 
 </div>
 
+<br />
+
+<div align="center">
+  <img src="docs/aidj/promo-demo.gif" alt="Cloudy · 私人DJ 开关切换与前奏实时叠加混音演示" width="100%" />
+</div>
+
+<br />
+
 - **严格锁定「豆花 / `F793-C2`」原声**：开启前自动调用网易云音色核验接口，仅播放官方豆花原声，绝不用其他音色或第三方 TTS 替代。
 - **单首跳过不关总开关**：正在播放前奏解读时，点击绿色 **「私人DJ 前奏解读中」** 徽章（或拖动进度条），即可在 `0.25s` 内平滑淡出本首解读并恢复原曲全音量，同时保持私人DJ 开启。
 
