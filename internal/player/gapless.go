@@ -377,7 +377,20 @@ func coverURL(t music.Track) string {
 	return strings.Replace(pic, "http://", "https://", 1)
 }
 
+// fetchCover fetches the cover of t for the media controls, no larger than
+// CoverSize. Only the image CDN sends that size: a plugin's cover and a
+// local file's come whole, as large as they are, and Windows keeps three
+// copies of the one it is given beside the app's own: 30 MB and more for a
+// PNG of 2048 pixels, shown at a hundred.
 func (p *Player) fetchCover(t music.Track) ([]byte, error) {
+	b, err := p.fetchWholeCover(t)
+	if n := int(CoverSize.Load()); err == nil && n > 0 {
+		b, _ = picture.Shrink(b, n)
+	}
+	return b, err
+}
+
+func (p *Player) fetchWholeCover(t music.Track) ([]byte, error) {
 	if p.PluginCover != nil {
 		if b, err, ok := p.PluginCover(t); ok {
 			return b, err

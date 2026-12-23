@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
-	"image/jpeg"
+	_ "image/jpeg"
 	_ "image/png"
 	"math"
 	"slices"
@@ -15,8 +15,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	xdraw "golang.org/x/image/draw"
 
+	"github.com/nya-owo/cloudy/internal/picture"
 	"github.com/nya-owo/cloudy/internal/scene"
 )
 
@@ -275,30 +275,10 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 // quickly as a row comes back into view. Already small, or not a picture
 // it reads, it stays as it is.
 func thumbnail(b []byte, n int) []byte {
-	still := stillCover(b)
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(still))
-	if err != nil || cfg.Width <= n && cfg.Height <= n {
-		return b
+	if small, ok := picture.Shrink(stillCover(b), n); ok {
+		return small
 	}
-	img, _, err := image.Decode(bytes.NewReader(still))
-	if err != nil {
-		return b
-	}
-	w, h := img.Bounds().Dx(), img.Bounds().Dy()
-	if w <= n && h <= n || w <= 0 || h <= 0 {
-		return b
-	}
-	tw, th := n, max(1, h*n/w)
-	if h > w {
-		tw, th = max(1, w*n/h), n
-	}
-	out := image.NewRGBA(image.Rect(0, 0, tw, th))
-	xdraw.CatmullRom.Scale(out, out.Bounds(), img, img.Bounds(), xdraw.Src, nil)
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: 90}); err != nil {
-		return b
-	}
-	return buf.Bytes()
+	return b
 }
 
 // decodeArt decodes a cover twice: as a bitmap, which keeps the data to

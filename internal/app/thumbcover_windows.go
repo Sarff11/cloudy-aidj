@@ -72,17 +72,11 @@ var (
 	thumbProc  uintptr
 )
 
-// set shows cover, a picture's file, as the thumbnail of the window hwnd,
-// and with nil, or one that doesn't decode, the window again.
-func (c *coverThumb) set(hwnd uintptr, cover []byte) {
+// set shows img, as thumbImage makes it, as the thumbnail of the window
+// hwnd, and with nil the window again.
+func (c *coverThumb) set(hwnd uintptr, img image.Image) {
 	if hwnd == 0 || procDwmSetIconicThumb.Find() != nil {
 		return
-	}
-	var img image.Image
-	if len(cover) > 0 {
-		if m, _, err := image.Decode(bytes.NewReader(cover)); err == nil && !m.Bounds().Empty() {
-			img = m
-		}
 	}
 	had := c.img != nil
 	c.hwnd, c.img, c.ready = hwnd, img, nil
@@ -102,6 +96,30 @@ func (c *coverThumb) set(hwnd uintptr, cover []byte) {
 	if img != nil {
 		c.push()
 	}
+}
+
+// thumbKept is how many pixels wide or high the cover kept for thumbnails
+// is at most: twice what the largest shows (thumbMaxArea), which scale from
+// it as they do from the picture, of 2000 pixels and more, whose pixels
+// would take megabytes for as long as the song plays.
+const thumbKept = 400
+
+// thumbImage decodes cover, a picture's file, to make thumbnails of; nil
+// where it doesn't decode. It takes tens of milliseconds, and is called off
+// the main thread.
+func thumbImage(cover []byte) image.Image {
+	img, _, err := image.Decode(bytes.NewReader(cover))
+	if err != nil || img.Bounds().Empty() {
+		return nil
+	}
+	b := img.Bounds()
+	if b.Dx() <= thumbKept && b.Dy() <= thumbKept {
+		return img
+	}
+	w, h := fitThumb(b.Dx(), b.Dy(), thumbKept, thumbKept)
+	small := image.NewRGBA(image.Rect(0, 0, w, h))
+	xdraw.CatmullRom.Scale(small, small.Bounds(), img, b, xdraw.Src, nil)
+	return small
 }
 
 // hook puts thumbProc before the window's procedure.

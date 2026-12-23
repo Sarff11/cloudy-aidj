@@ -78,7 +78,7 @@ func TestNewCoverGivenAtOnce(t *testing.T) {
 	hwnd := thumbWindow(t)
 	send := user32.NewProc("SendMessageW")
 	var c coverThumb
-	c.set(hwnd, redCover(t))
+	c.set(hwnd, thumbImage(redCover(t)))
 	if len(d.given) != 1 || d.given[0] != [2]int{101, 101} || d.invalidated != 0 {
 		t.Fatalf("given %v, invalidated %d: want one 101×101 for the first room", d.given, d.invalidated)
 	}
@@ -91,7 +91,7 @@ func TestNewCoverGivenAtOnce(t *testing.T) {
 	if c.ready != ready || ready == nil {
 		t.Error("asked again for the same room, the thumbnail was made again")
 	}
-	c.set(hwnd, redCover(t))
+	c.set(hwnd, thumbImage(redCover(t)))
 	if len(d.given) != 4 || d.given[1] != d.given[3] || d.given[1][0] != d.given[1][1] || d.invalidated != 0 {
 		t.Fatalf("given %v, invalidated %d: want three more of one square size", d.given, d.invalidated)
 	}
@@ -106,7 +106,7 @@ func TestCoverThumbLeavesTheWindowAlone(t *testing.T) {
 	hwnd := thumbWindow(t)
 	setText, send := user32.NewProc("SetWindowTextW"), user32.NewProc("SendMessageW")
 	var c coverThumb
-	c.set(hwnd, redCover(t))
+	c.set(hwnd, thumbImage(redCover(t)))
 	title, _ := syscall.UTF16PtrFromString("歌名")
 	setText.Call(hwnd, uintptr(unsafe.Pointer(title)))
 	if n, _, _ := procWindowTitleLength.Call(hwnd); n != 2 {
@@ -131,13 +131,13 @@ func TestCoverRefusedSmaller(t *testing.T) {
 	d := dwmRecord{refuseOver: 80}
 	d.install(t)
 	var c coverThumb
-	c.set(thumbWindow(t), redCover(t))
+	c.set(thumbWindow(t), thumbImage(redCover(t)))
 	if len(d.given) != 1 || d.given[0][0] > 80 || d.invalidated != 0 {
 		t.Fatalf("given %v, invalidated %d", d.given, d.invalidated)
 	}
 	d = dwmRecord{refuseOver: 10}
 	c = coverThumb{}
-	c.set(thumbWindow(t), redCover(t))
+	c.set(thumbWindow(t), thumbImage(redCover(t)))
 	if len(d.given) != 0 || d.invalidated != 1 {
 		t.Fatalf("given %v, invalidated %d: want none given, invalidated once", d.given, d.invalidated)
 	}

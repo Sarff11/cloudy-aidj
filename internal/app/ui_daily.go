@@ -250,26 +250,28 @@ func (a *app) pickMark(num string, numColor s.Color, size float32, hovered, curr
 	})))
 	icon := size * 0.42
 	type mark struct{ current, playing, hovered bool }
-	by(func() mark { return mark{current(), playing(), hovered()} }, func(m mark) {
-		switch {
-		case m.current && m.playing && !m.hovered:
-			bars := ui.Box().Style(s.Width(size*0.48), s.Height(size*0.42))
-			bars.Draw(func(p *ui.Painter, r ui.Rect) {
-				lv, live := a.pl.Levels()
-				a.pickBars.step(p.Now(), lv, live)
-				drawBars(winPainter{p}, r, &a.pickBars, 3, white, 2)
-				if live || a.pickBars.group(0, player.Bands) > 0.01 {
-					p.AnimationFrameRate(dailyRate)
-				}
-			})
-		case m.current && m.playing:
-			ui.Icon(iconPause).Style(square(icon))
-		case m.current || m.hovered:
-			// A play icon sits a little right of its middle, as it looks.
-			ui.Icon(iconPlay).Style(square(icon), s.Margin(0, 0, 0, 1))
-		default:
-			ui.Text(num).Style(s.FontSize(12), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(numColor))
-		}
+	box.Children(func() {
+		by(func() mark { return mark{current(), playing(), hovered()} }, func(m mark) {
+			switch {
+			case m.current && m.playing && !m.hovered:
+				bars := ui.Box().Style(s.Width(size*0.48), s.Height(size*0.42))
+				bars.Draw(func(p *ui.Painter, r ui.Rect) {
+					lv, live := a.pl.Levels()
+					a.pickBars.step(p.Now(), lv, live)
+					drawBars(winPainter{p}, r, &a.pickBars, 3, white, 2)
+					if live || a.pickBars.group(0, player.Bands) > 0.01 {
+						p.AnimationFrameRate(dailyRate)
+					}
+				})
+			case m.current && m.playing:
+				ui.Icon(iconPause).Style(square(icon))
+			case m.current || m.hovered:
+				// A play icon sits a little right of its middle, as it looks.
+				ui.Icon(iconPlay).Style(square(icon), s.Margin(0, 0, 0, 1))
+			default:
+				ui.Text(num).Style(s.FontSize(12), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(numColor))
+			}
+		})
 	})
 }
 

@@ -246,3 +246,39 @@ func TestNowPlayingCalmHidesPointerEverywhere(t *testing.T) {
 		t.Errorf("the click went through to the line and seeked to %v", pos)
 	}
 }
+
+// A click that follows the pointer waking the view at once presses what it
+// is on, still fading in: the pointer that woke it came for it.
+func TestNowPlayingWakingTakesClicks(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一", Duration: 200000})})
+	a.nowPlaying = true
+	old, at := npCursor, mygo.Point{}
+	npCursor = func() mygo.Point { return at }
+	defer func() { npCursor = old }()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.MoveTo(ui.Point{X: 600, Y: 400})
+	tt.Frame()
+	r, ok := tt.Find("待播清单")
+	if !ok {
+		t.Fatal("no tab")
+	}
+	for i := 0; i < 50; i++ {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
+	if !a.more.npCalm.calm {
+		t.Fatal("not calm after 5 s still")
+	}
+	at = mygo.Point{X: 5, Y: 5}
+	p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.MoveTo(p)
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+	tt.ClickAt(p)
+	tt.Frame()
+	if a.npPane != paneQueue {
+		t.Errorf("the click as the view woke was lost: pane %v", a.npPane)
+	}
+}

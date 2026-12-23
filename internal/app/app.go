@@ -465,10 +465,10 @@ func Run() error {
 	if err := prepareIsolatedProfile(); err != nil {
 		return err
 	}
-	// Half as much garbage as Go lets pile up by itself: the views stay as
-	// they were built, a heap about twice what it was as they were built
-	// anew, and twice as much garbage with it.
-	debug.SetGCPercent(50)
+	// Less than half as much garbage as Go lets pile up by itself: the views
+	// stay as they were built, a heap about twice what it was as they were
+	// built anew, and twice as much garbage with it.
+	debug.SetGCPercent(40)
 	a := &app{
 		pageScroll: ui.NewScrollState(), navScroll: ui.NewScrollState(),
 		playlists:  map[music.Ref]*music.Playlist{},
@@ -490,6 +490,7 @@ func Run() error {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
+	go barGlassShader() // the first frame draws with it (warmShaders)
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
 		// Started out of sight (the MCP server, in the background): the
 		// window stays where it is.
@@ -655,6 +656,7 @@ func Run() error {
 		})
 		a.listenForDrops()
 		a.watchQuiet()
+		a.warmShaders()
 		a.loadLibraryLater()
 		a.scanDownloadsSoon()
 		a.applyTray()

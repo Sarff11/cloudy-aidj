@@ -540,7 +540,7 @@ func (a *app) npSide(v *npView, d func() npSides, lay func() float32, measured f
 	if !at.stacked {
 		ui.Row().Style(s.MarginTop(npTitleGap+npBesideGap), s.Shrink(0), s.Gap(8), s.Align(s.Center)).Children(func() {
 			info = ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(infoFill)
-			npFade(ui.Row(), v.calm).Style(s.Gap(8), s.Align(s.Center), s.Shrink(0)).Children(func() {
+			a.npFade(ui.Row(), v.calm).Style(s.Gap(8), s.Align(s.Center), s.Shrink(0)).Children(func() {
 				a.npActions(v, 22)
 				more(22).Style(s.MarginRight(-8))
 			})
@@ -769,7 +769,7 @@ func (a *app) npTabsRow(v *npView, shown func() bool, more func()) {
 	gone := func() float32 { return npCalmFade(v.calm()) }
 	row := ui.Row().Style(s.Position(s.Absolute), s.Top(topBar()), s.Left(func() float32 { return npSideX(v.w()) }),
 		s.Height(npTabsHeight), s.Gap(6), s.Align(s.Center), ui.LiveOpacity(func() float32 { return in.Get() * (1 - gone()) })).
-		IgnoreInput(func() bool { return gone() > 0.5 })
+		IgnoreInput(func() bool { return a.npLetsThrough(v.calm()) })
 	row.Children(func() {
 		a.paneTabs(v, row)
 		more()
@@ -969,7 +969,7 @@ func (a *app) stageBar(v *npView) {
 	ui.Column().Style(s.Padding(0, 48, 28, 48), s.Shrink(0), s.Gap(10)).Children(func() {
 		a.scrubber(&a.npScrub, just(white.Alpha(0.18)), just(white.Alpha(0.9)), func() s.Color { return v.accent().Mix(white, 0.35) }, 14)
 		// Calm, what plays and the controls fade, the progress stays.
-		npFade(ui.Row(), v.calm).Style(s.Gap(14), s.Align(s.Center)).Children(func() {
+		a.npFade(ui.Row(), v.calm).Style(s.Gap(14), s.Align(s.Center)).Children(func() {
 			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(12), s.Align(s.Center)).Children(func() {
 				by(func() music.TrackKey { return v.tr().Key() }, func(music.TrackKey) {
 					tr := staying(v.tr)

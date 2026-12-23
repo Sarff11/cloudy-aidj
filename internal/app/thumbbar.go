@@ -87,7 +87,16 @@ func (a *app) syncThumbs() {
 		//
 		// Match the player bar for animated WebP art: the system's
 		// image decoder needs a still frame rather than the animation.
-		a.thumb.set(a.win.NativeHandle(), stillCover(a.pl.Cover()))
+		cover := a.pl.Cover()
+		go func() {
+			img := thumbImage(stillCover(cover))
+			mygo.RunOnMain(func() {
+				// Unless another song, or the window, took its place.
+				if now := a.thumbsAt; now != nil && now.track == st.track && now.cover && !now.switcher {
+					a.thumb.set(a.win.NativeHandle(), img)
+				}
+			})
+		}()
 	}
 	if st.track == (music.TrackKey{}) {
 		if a.thumbButtons {

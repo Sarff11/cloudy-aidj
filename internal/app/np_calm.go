@@ -17,6 +17,10 @@ import (
 const (
 	npCalmStill = 3 * time.Second
 	npCalmAway  = 1200 * time.Millisecond
+	// npCalmLook is how often it looks where the pointer is while awake:
+	// what lies over the view, as the lyrics, hears the moves in its place,
+	// and one found only once the wait is over would have it wait anew.
+	npCalmLook = 500 * time.Millisecond
 )
 
 // npCalmState follows the pointer over Now Playing.
@@ -56,6 +60,9 @@ func (a *app) npCalmness(root ui.Element) func() float32 {
 		calm := a.settings.NpCalm && !a.npBusy() && a.pl.Current() != nil && a.npPane != paneWall
 		if left := wait - c.Now().Sub(st.moved); calm && left > 0 {
 			calm = false
+			if a.npPointer {
+				left = min(left, npCalmLook)
+			}
 			stop = c.After(left, func() {}) // and look again
 		}
 		if calm == st.calm {
@@ -92,9 +99,12 @@ func (a *app) npCalmness(root ui.Element) func() float32 {
 	})
 	root.OnPointerMove(func(_, _ float32) {
 		// The view moving under a pointer that stays is no move of it: it
-		// looks where that is.
+		// looks where that is. Awake, it only takes down the time, which
+		// the look on its way reads.
 		if st.calm {
 			look()
+		} else if p := npCursor(); p != st.at {
+			st.at, st.moved = p, c.Now()
 		}
 	})
 	return k.Get
@@ -143,12 +153,19 @@ func (a *app) npBusy() bool {
 	return a.menu.open || a.npScrub.held || a.npScrub.active || a.more.queue.open || a.npCommentsOut()
 }
 
+// npLetsThrough reports whether the pointer goes through what fades as Now
+// Playing calms, calm how far it has: once mostly gone, for a first touch
+// to wake the view rather than press what was there. Waking, it presses
+// from the start: the pointer that woke it came for it.
+func (a *app) npLetsThrough(calm float32) bool {
+	return a.more.npCalm.calm && npCalmFade(calm) > 0.5
+}
+
 // npFade fades e as Now Playing calms, calm how far it has, and lets the
-// pointer through it once mostly gone: a first touch then wakes the view
-// rather than pressing what was there.
-func npFade(e ui.Element, calm func() float32) ui.Element {
+// pointer through it once mostly gone (npLetsThrough).
+func (a *app) npFade(e ui.Element, calm func() float32) ui.Element {
 	return e.Style(ui.LiveOpacity(func() float32 { return 1 - npCalmFade(calm()) })).
-		IgnoreInput(func() bool { return npCalmFade(calm()) > 0.5 })
+		IgnoreInput(func() bool { return a.npLetsThrough(calm()) })
 }
 
 // npFold is a piece of the cover's column that folds up as Now Playing
@@ -156,7 +173,7 @@ func npFade(e ui.Element, calm func() float32) ui.Element {
 // calm. It returns what it folds, as tall as it is open.
 func (a *app) npFold(calm func() float32, body func()) ui.Element {
 	var open ui.Element
-	npFade(ui.Box(), calm).Style(s.Shrink(0), s.Overflow(func() s.OverflowMode {
+	a.npFade(ui.Box(), calm).Style(s.Shrink(0), s.Overflow(func() s.OverflowMode {
 		if calm() > 0 {
 			// Clipped only as it folds: awake, what stands out of it shows
 			// whole, as the volume's percent over its slider and the

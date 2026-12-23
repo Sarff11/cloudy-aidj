@@ -748,7 +748,7 @@ func (a *app) chisuNextFrame(p *ui.Painter, page *chisuPage, cur, n int, pos tim
 		}
 		soon(page.overviewAt - pos)
 	}
-	if a.pl.Playing() && a.settings.Chisu.Caret != "none" && !overview && cur >= 0 {
+	if a.settings.Chisu.Caret != "none" && !overview && cur >= 0 {
 		soon(chisuBlinkWait(since))
 	}
 	if wait > 0 {

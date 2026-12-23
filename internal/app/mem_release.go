@@ -1,8 +1,10 @@
 package app
 
 import (
+	"math"
 	"runtime/debug"
 	"runtime/metrics"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -28,17 +30,23 @@ const (
 	// pageDelay is how long after the last change of page, browsing having
 	// stopped there.
 	pageDelay = 5 * time.Second
+	// startDelay is how long after the app started: past the first page's
+	// covers and the plugins' loading.
+	startDelay = 6 * time.Second
 	// quietEvery is how often the app looks whether memory it no longer
-	// uses has piled up without any of the above, as when it is left open
-	// and playing for hours.
-	quietEvery = 30 * time.Second
+	// uses has piled up without any of the above: what starting took, some
+	// 80 MB, what opening Now Playing did, and what it leaves behind when
+	// it plays for hours. A look takes microseconds.
+	quietEvery = 2 * time.Second
 	// quietGap and eventGap are how long after memory last went back that
 	// such a look, or a blur or page change, may send it back again.
-	quietGap = time.Minute
+	quietGap = 15 * time.Second
 	eventGap = 15 * time.Second
 	// quietWorth and eventWorth are the least memory that sending back
-	// takes, for a look or for a blur or page change to do it.
-	quietWorth = 32 << 20
+	// takes, for a look or for a blur or page change to do it. A look's is
+	// more than the garbage Go lets pile up between two collections of the
+	// heap in use, some 16 MB with SetGCPercent(40).
+	quietWorth = 24 << 20
 	eventWorth = 16 << 20
 )
 
@@ -113,8 +121,13 @@ func (a *app) quietCheck() {
 // runs.
 func (a *app) watchQuiet() {
 	go func() {
+		time.Sleep(startDelay)
+		mygo.RunOnMain(func() { a.releaseAfter(0, 0) })
 		for range time.Tick(quietEvery) {
-			mygo.RunOnMain(a.quietCheck)
+			raiseLimit()
+			if reclaimable() >= quietWorth {
+				mygo.RunOnMain(a.quietCheck)
+			}
 		}
 	}()
 }
@@ -174,13 +187,84 @@ func (a *app) freeOSMemory() {
 	a.mem.count++
 	// Off the main thread: collecting takes a few milliseconds that the
 	// window's frames need not wait for.
-	go debug.FreeOSMemory()
+	go func() {
+		debug.FreeOSMemory()
+		if objects, _, free, ok := heapNow(); ok {
+			heapKept.Store(objects + free)
+			limitGarbage()
+		}
+	}()
 }
 
-// reclaimable is how many bytes of the heap a collection would free and
-// give back: the garbage made since the last one, and the pages freed
-// that Go still holds.
+// garbageRoom is how far Go's memory grows past what it held after the last
+// release before Go collects more often than SetGCPercent has it: pages
+// opened one after the other leave a few dozen covers' pixels each, and
+// would double it.
+const garbageRoom = 48 << 20
+
+// limitGarbage sets Go's memory limit garbageRoom above what it holds now.
+func limitGarbage() { debug.SetMemoryLimit(int64(goMemory()) + garbageRoom) }
+
+// raiseLimit sets the limit anew once memory in use, as of the last
+// collection, comes within half of garbageRoom of it, as with a playlist
+// of thousands: Go would collect all the time to stay below it.
+func raiseLimit() {
+	limit := debug.SetMemoryLimit(-1)
+	if limit == math.MaxInt64 {
+		return // not set yet
+	}
+	objects, live, free, ok := heapNow()
+	if !ok {
+		return
+	}
+	inUse := goMemory() - min(free, goMemory())
+	if objects > live {
+		inUse -= min(objects-live, inUse)
+	}
+	if int64(inUse)+garbageRoom/2 > limit {
+		debug.SetMemoryLimit(int64(inUse) + garbageRoom)
+	}
+}
+
+// goMemory is how many bytes Go holds of the system, as its memory limit
+// counts them.
+func goMemory() uint64 {
+	s := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
+	metrics.Read(s)
+	if s[0].Value.Kind() != metrics.KindUint64 || s[1].Value.Kind() != metrics.KindUint64 {
+		return 0
+	}
+	return s[0].Value.Uint64() - s[1].Value.Uint64()
+}
+
+// heapKept is how many bytes the heap held right after memory last went
+// back, 0 before it first did.
+var heapKept atomic.Uint64
+
+// reclaimable is about how many bytes of the heap a collection would free
+// and give back: the garbage made since the last one, and the pages freed
+// that Go still holds. What was in use at the last collection and no
+// longer is, as when it came amid starting, does not show in those: the
+// heap's growth since memory last went back tells, should it be more. One
+// that grew for good is found out by the next release, once.
 func reclaimable() uint64 {
+	objects, live, free, ok := heapNow()
+	if !ok {
+		return 0
+	}
+	var garbage, grown uint64
+	if objects > live {
+		garbage = objects - live
+	}
+	if kept := heapKept.Load(); objects+free > kept {
+		grown = objects + free - kept
+	}
+	return max(garbage+free, grown)
+}
+
+// heapNow is how many bytes the heap's objects take, how many of them were
+// in use at the last collection, and how many it holds free.
+func heapNow() (objects, live, free uint64, ok bool) {
 	s := []metrics.Sample{
 		{Name: "/memory/classes/heap/objects:bytes"},
 		{Name: "/gc/heap/live:bytes"},
@@ -189,13 +273,8 @@ func reclaimable() uint64 {
 	metrics.Read(s)
 	for _, x := range s {
 		if x.Value.Kind() != metrics.KindUint64 {
-			return 0
+			return 0, 0, 0, false
 		}
 	}
-	objects, live, free := s[0].Value.Uint64(), s[1].Value.Uint64(), s[2].Value.Uint64()
-	var garbage uint64
-	if objects > live {
-		garbage = objects - live
-	}
-	return garbage + free
+	return s[0].Value.Uint64(), s[1].Value.Uint64(), s[2].Value.Uint64(), true
 }

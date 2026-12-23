@@ -77,6 +77,10 @@ type comObject struct {
 	vtbl *[64]uintptr
 }
 
+// call calls a method; what the uintptrs in the call point at stays valid
+// until it returns.
+//
+//go:uintptrescapes
 func (o *comObject) call(method int, args ...uintptr) uintptr {
 	r, _, _ := syscall.SyscallN(o.vtbl[method], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	return r

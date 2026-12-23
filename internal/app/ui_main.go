@@ -114,6 +114,9 @@ func (a *app) view() {
 	a.revealFrame()
 
 	vibrant := c.Vibrancy()
+	// What an empty input asks for keeps a gray of its own, opaque: the
+	// theme's muted, a wash of white, is lost over a light cover.
+	c.Root().Style(s.PlaceholderColor(s.LightDark(ui.LightTheme().TextMuted, ui.DarkTheme().TextMuted)))
 	c.Root().Style(s.Background(func() s.Color {
 		if vibrant.Get() {
 			return s.Transparent
