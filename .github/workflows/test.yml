@@ -8,8 +8,9 @@ name: Test
 
 on:
   push:
-    # claude/plugin-* are the plugin split's work branches, checked as they go.
-    branches: [main, 'claude/plugin-*']
+    # claude/plugin-* are the plugin split's work branches, checked as they go;
+    # claude/mygo-1.0 has previews of its own, of commits that passed.
+    branches: [main, claude/mygo-1.0, 'claude/plugin-*']
   pull_request:
   workflow_dispatch:
 

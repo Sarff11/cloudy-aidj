@@ -88,17 +88,25 @@ func (f updateFeed) Manifest(ctx context.Context, previews bool) (io.ReadCloser,
 	preview := make(chan answer, 1)
 	go func() { preview <- get(releasesURL + "download/" + previewTag + "/" + name) }()
 	r, p := get(release), <-preview
-	var status *statusError
-	none := errors.As(p.err, &status) && status.code == http.StatusNotFound
+	none := notFound(p.err)
 	switch {
 	case p.err != nil && !none:
 		return nil, p.err
+	case !none && notFound(r.err):
+		// On Linux only the previews have a manifest until a release draws
+		// with GTK 4 (manifestName).
 	case r.err != nil:
 		return nil, r.err
 	case none || mygo.CompareUpdateVersions(r.version, p.version) >= 0:
 		p = r
 	}
 	return io.NopCloser(bytes.NewReader(p.b)), nil
+}
+
+// notFound reports whether err is of a file that is not there.
+func notFound(err error) bool {
+	var status *statusError
+	return errors.As(err, &status) && status.code == http.StatusNotFound
 }
 
 // manifest fetches the manifest at url, and reads its version.

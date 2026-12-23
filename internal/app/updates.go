@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -33,6 +34,7 @@ type updateState struct {
 	checked     bool // a check finished
 	up          *mygo.Update
 	err         string
+	byHand      bool // the release is one only its installer goes back to
 	downloading bool
 	got, total  int64
 	ready       bool // installed, waiting for the restart
@@ -134,7 +136,7 @@ func (a *app) checkedUpdates(up *mygo.Update, err error) {
 	a.settings.save()
 	switch {
 	case err != nil:
-		u.up, u.err = nil, updateError(err)
+		u.up, u.err, u.byHand = nil, updateError(err), oldRelease(err)
 	case up == nil:
 		u.up, u.err = nil, ""
 	default:
@@ -203,7 +205,18 @@ func updateError(err error) string {
 	if errors.Is(err, mygo.ErrUpdatesDisabled) {
 		return "这个版本不能自动更新：开发版、用 .deb 安装的版本，或安装位置不可写。请到 GitHub 下载新版本。"
 	}
+	if oldRelease(err) {
+		return "现在的稳定版还是换界面引擎之前的，不能在这里直接换回去。要用它，请下载安装包，装在现在的版本上面。"
+	}
 	return "检查更新失败，请检查网络，或到设置里换一个下载源后重试。"
+}
+
+// oldRelease reports whether err is of a release from before MyGo 1.0
+// (Cloudy 1.5.4 and earlier), found by a listener going back from a preview:
+// it lacks the signature this updater asks for (signature2), or on Linux the
+// manifest (manifestName), and only its installer goes back to it.
+func oldRelease(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "has no signature2") || notFound(err))
 }
 
 // autoCheckUpdates looks for updates soon after launch, and then once a day,

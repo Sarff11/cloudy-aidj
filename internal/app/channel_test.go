@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -129,6 +131,29 @@ func TestOnlyTheListenerGoesBack(t *testing.T) {
 			t.Errorf("%+v: did not check", tc)
 		}
 		checkUpdate, checkAnyUpdate = one, anyOne
+	}
+}
+
+// A release from before MyGo 1.0 has nothing this updater can check: the pane
+// says to install it by hand, not to look at the network.
+func TestGoingBackToAnOldRelease(t *testing.T) {
+	old := fmt.Errorf("mygo: checking for updates: the manifest of 1.5.2 has no signature2: build it with this MyGo")
+	gone := fmt.Errorf("mygo: checking for updates: %w", &statusError{url: "x", status: "404 Not Found", code: 404})
+	for _, err := range []error{old, gone, errors.New("no answer")} {
+		a := channelApp(t, "1.5.5-preview.5")
+		a.whatsNew.open = false
+		a.update.open = true
+		a.checkedUpdates(nil, err)
+		tt := ui.NewTester(a.view, 1200, 800)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		byHand := err == old || err == gone
+		// The home page has a 重试 of its own.
+		if tt.HasText("去下载") != byHand || tt.HasText("没能检查更新") == byHand {
+			t.Errorf("%v: %q", err, tt.Texts())
+		}
 	}
 }
 
