@@ -188,7 +188,7 @@ func (a *app) globalGlassDialog() {
 		panel.Children(func() {
 			dialogHeader(ink, "开启全局液态玻璃？", "", func() { sv.confirmGlass = false })
 			ui.Row().Style(style.PaddingX(28)).Style(style.Gap(8)).Style(style.Align(style.Start)).Children(func() {
-				ui.Icon(iconWarn).Style(style.Width(16), style.Height(16)).Style(style.Shrink(0)).Style(style.TextColor(warnColor))
+				ui.Icon(iconWarn).Style(style.Width(16), style.Height(16), style.AlignSelf(style.Start)).Style(style.Shrink(0)).Style(style.TextColor(warnColor))
 				ui.Text("实时折射会增加性能开销，部分背景下文字可能略难读。").Style(style.FontSize(13)).Style(style.LineHeight(1.4)).Style(style.TextColor(ink.muted)).Style(style.Shrink(1)).Style(style.MinWidth(0))
 			})
 			dialogFooter(func() {

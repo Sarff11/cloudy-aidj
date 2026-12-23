@@ -387,7 +387,7 @@ func (a *app) weekSection(title, aside string) {
 // weekNote is a line saying where the page's figures come from.
 func (a *app) weekNote(text string) {
 	ui.Row().Key("note").Style(s.Gap(8), s.Align(s.Start), s.Padding(12, 16), s.Radius(14), s.Background(pal.hover), s.Margin(4, 0, 22, 0)).Children(func() {
-		ui.Icon(iconInfo).Style(square(14), s.NoShrink(true), s.TextColor(pal.muted), s.Margin(2, 0, 0, 0))
+		ui.Icon(iconInfo).Style(square(14), s.NoShrink(true), s.AlignSelf(s.Start), s.TextColor(pal.muted), s.Margin(2, 0, 0, 0))
 		ui.Text(text).Style(s.FontSize(12.5), s.LineHeight(1.5), s.TextColor(pal.muted), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 	})
 }
@@ -985,7 +985,8 @@ func (a *app) weekFacts(r *weekReport, now time.Time) {
 // weekFact is one of the week's small things.
 func (a *app) weekFact(key string, icon *ui.SVG, label, value, note string) {
 	a.weekCard().Key(key).Style(s.Gap(6)).Children(func() {
-		ui.Icon(icon).Style(square(18), s.TextColor(pal.accent))
+		// An icon centers itself across what holds it unless told where to go.
+		ui.Icon(icon).Style(square(18), s.AlignSelf(s.Start), s.TextColor(pal.accent))
 		ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(pal.muted))
 		ui.Text(value).Style(s.FontSize(20), s.FontWeight(700), s.MaxLines(1))
 		ui.Text(note).Style(s.FontSize(12.5), s.TextColor(pal.muted), s.MaxLines(2))

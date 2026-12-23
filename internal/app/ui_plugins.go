@@ -578,7 +578,7 @@ func (a *app) pluginInstallDialog() {
 					}
 					if !p.Official {
 						ui.Row().Style(s.Gap(6), s.Align(s.Start), s.Margin(6, 0, 0, 0)).Children(func() {
-							ui.Icon(iconWarn).Style(square(13), s.NoShrink(true), s.TextColor(warnColor), s.Margin(2, 0, 0, 0))
+							ui.Icon(iconWarn).Style(square(13), s.NoShrink(true), s.AlignSelf(s.Start), s.TextColor(warnColor), s.Margin(2, 0, 0, 0))
 							ui.Text("它没有 Cloudy 的官方签名。只安装你信任的来源。").Style(s.FontSize(12.5), s.TextColor(warnColor), s.LineHeight(1.4), s.Shrink(1), s.MinWidth(0))
 						})
 					}

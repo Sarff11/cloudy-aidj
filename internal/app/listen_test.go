@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -79,6 +80,25 @@ func TestListenFillsInOtherDevices(t *testing.T) {
 	// Asked again, nothing is new.
 	if again := newPlays(append([]listenEntry{ours}, added...), recent); len(again) != 0 {
 		t.Fatalf("again %+v", again)
+	}
+}
+
+// Of songs played as often in a day, the report always names the one heard
+// first.
+func TestListenWeekLoopTie(t *testing.T) {
+	day := time.Date(2026, 11, 22, 0, 0, 0, 0, beijing)
+	var plays []listenEntry
+	for round := range 2 {
+		for i := range 8 {
+			tr := fixtureTrack(int64(8-i), music.Track{Name: fmt.Sprint("song ", i), Duration: 200000})
+			plays = append(plays, playAt(tr, day.Add(time.Duration(9+round*8+i)*time.Hour/2), 200, ""))
+		}
+	}
+	sortPlays(plays)
+	for range 20 {
+		if r := buildReport(plays, day, 1); r.loop.Track.Name != "song 0" || r.loop.Plays != 2 {
+			t.Fatalf("loop %q, %d plays", r.loop.Track.Name, r.loop.Plays)
+		}
 	}
 }
 

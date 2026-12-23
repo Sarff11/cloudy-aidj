@@ -74,7 +74,7 @@ func (a *app) playlistFilterMenu() {
 			for i, filter := range playlistFilters {
 				selected := now(func() bool { return a.playlistFilter == i })
 				button := ui.ButtonBase().Style(s.Height(34), s.PaddingX(15), s.Radius(999), s.Align(s.Center), s.Justify(s.Center)).
-					Label("歌单分类：" + filter.label).Selected(selected)
+					Label("歌单分类：" + filter.label).Checked(selected)
 				buttons[i] = button
 				over := hovering(button)
 				bg := inkTo(func() s.Color {

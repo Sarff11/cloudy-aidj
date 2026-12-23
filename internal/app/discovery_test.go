@@ -85,6 +85,30 @@ func TestPlaylistFilterNavigation(t *testing.T) {
 	}
 }
 
+// The category chosen sits on a soft tint, not on the accent.
+func TestPlaylistFilterChosenLook(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.featured = []music.Playlist{{ID: "1", Name: "推荐"}}
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.pal = paletteFor(ui.Current().Theme())
+		a.recommendedPlaylists()
+	}, 1180, 700)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	for range 3 {
+		tt.Frame()
+	}
+	b, ok := tt.AccessNamed("歌单分类：推荐")
+	if !ok {
+		t.Fatal("no category 推荐")
+	}
+	got := tt.Image().RGBAAt(int(b.Bounds.X+7), int(b.Bounds.Y+b.Bounds.H/2))
+	if max(got.R, got.G, got.B)-min(got.R, got.G, got.B) > 30 {
+		t.Errorf("the category chosen is %v, not a soft tint", got)
+	}
+}
+
 // Late category responses stay in their own cache and cannot cross a reload or login.
 func TestPlaylistFilterReplyOwnership(t *testing.T) {
 	a := newTestApp()

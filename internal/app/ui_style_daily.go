@@ -595,7 +595,7 @@ func (a *app) stylePickerDialog() {
 func (a *app) styleTab(ink paneInk, cat *music.StyleCategory) {
 	on := now(func() bool { return cat.ID == a.style.tab })
 	b := ui.ButtonBase().Style(s.Height(32), s.PaddingX(14), s.Radius(999), s.Align(s.Center), s.Justify(s.Center)).
-		FocusRing(false).Label("风格分类：" + cat.Name).Selected(on)
+		FocusRing(false).Label("风格分类：" + cat.Name).Checked(on)
 	over := hovering(b)
 	bg := inkTo(func() s.Color {
 		if on() {
@@ -624,7 +624,7 @@ func (a *app) styleTab(ink paneInk, cat *music.StyleCategory) {
 func (a *app) styleTag(ink paneInk, cat string, t *music.StyleTag) {
 	on := now(func() bool { return a.style.cat == cat && slices.Contains(a.style.picked, t.ID) })
 	b := ui.ButtonBase().Style(s.Height(34), s.Radius(999), s.Align(s.Center), s.Justify(s.Center)).FocusRing(false).
-		Label("风格：" + t.Name).Selected(on)
+		Label("风格：" + t.Name).Checked(on)
 	over := hovering(b)
 	lit := ink.hover.Mix(ink.text, 0.08)
 	bg := inkTo(func() s.Color {

@@ -336,7 +336,7 @@ func (a *app) boardCards(ink paneInk) {
 	tip := func(text, button string, then func()) {
 		a.boardCard(ink, false, func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
-				ui.Icon(iconSparkles).Style(square(16), style.Shrink(0), style.TextColor(pal.accent))
+				ui.Icon(iconSparkles).Style(square(16), style.Shrink(0), style.AlignSelf(style.Start), style.TextColor(pal.accent))
 				ui.Text(text).Style(style.FontSize(13), style.LineHeight(1.6), style.TextColor(ink.text), style.Shrink(1), style.MinWidth(0))
 			})
 			if then != nil {
