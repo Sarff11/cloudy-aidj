@@ -109,10 +109,9 @@ func (a *app) albumHeader(d *albumData) {
 			buttons, fit := a.headRow(func() bool { return w() < socialWide })
 			buttons.Children(func() {
 				pillButton(iconPlay, "播放", pal.accent, pal.onAccent).OnClick(func() { a.playList(d.album.Tracks, false) })
-				if ref.Source != music.NetEase {
-					return
-				}
-				a.savePill(func() bool { return a.albumSaved(ref) }, func() int { return d.counts.Saved }, fit).OnClick(func() { a.toggleAlbum(*al) })
+				when(func() bool { return ref.Source == accountSource() && accountCan("saveAlbum") }, func() {
+					a.savePill(func() bool { return a.albumSaved(ref) }, func() int { return d.counts.Saved }, fit).OnClick(func() { a.toggleAlbum(*al) })
+				})
 				a.commentPill(func() int { return d.counts.Comments }, fit)
 				a.sharePill("专辑", func() (string, string) { return al.Name, al.URL }, func() int { return d.counts.Shares }, fit)
 				if sourceExtensions(ref).Download == nil {

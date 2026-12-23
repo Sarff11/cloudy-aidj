@@ -11,7 +11,6 @@ import (
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/player"
-	"github.com/nya-owo/cloudy/internal/store/legacy"
 )
 
 // copyText puts text on the clipboard; tests replace it.
@@ -34,10 +33,7 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 	if withNext {
 		next = a.nextActions(*t)
 	}
-	if !legacy.Storable(*t) {
-		return a.sourceSongActions(*t, next)
-	}
-	// A file put in the folder by hand is no NetEase song: only its file
+	// A file put in the folder by hand is no source's song: only its file
 	// can be acted on. A downloaded song is still one, with its file too.
 	if t.Source == music.Local {
 		groups := a.downloadedSongActions(t)
@@ -54,30 +50,32 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 		}
 		return a.withCoverAction(groups, t)
 	}
-	save := a.saveAction(song)
 	if a.profile != nil && song.Source == accountSource() && accountExtensions().Together != nil {
 		next = append([]menuAction{a.togetherAction(*t)}, next...)
 	}
-	groups := [][]menuAction{
-		next,
-		{
-			{label: "复制歌名", icon: iconCopy, do: func() { copyText(t.Name) }},
-			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(t.Name + " - " + t.ArtistNames()) }},
-			{label: "复制链接", icon: iconLink, do: func() { copyText(song.URL) }},
-		},
+	copies := []menuAction{
+		{label: "复制歌名", icon: iconCopy, do: func() { copyText(song.Name) }},
+		{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(song.Name + " - " + song.ArtistNames()) }},
+	}
+	if song.URL != "" {
+		copies = append(copies, menuAction{label: "复制链接", icon: iconLink, do: func() { copyText(song.URL) }})
 	}
 	// 查看评论 beside the first (#245).
-	groups[0] = a.withComments(groups[0], *t)
+	groups := [][]menuAction{a.withComments(next, *t), copies}
 	if t.LocalPath != "" {
 		groups = append(groups, fileActions(song))
 	}
-	files := []menuAction{save, {label: "下载歌词", icon: iconLyrics, do: func() { a.openLyricDownload(song) }}}
+	var files []menuAction
+	if a.downloadable(t) {
+		files = append(files, a.saveAction(song))
+	}
+	files = append(files, menuAction{label: "下载歌词", icon: iconLyrics, do: func() { a.openLyricDownload(song) }})
 	files = append(files, a.ownLyricsActions(song)...)
 	if t.Album.ImageURL != "" {
 		files = append(files, a.coverAction(t))
 	}
 	groups = append(groups, files)
-	// Its artists' and album's pages, those NetEase has.
+	// Its artists' and album's pages, those its source has.
 	var pages []menuAction
 	for _, ar := range t.Artists {
 		if ar.ID != "" {
@@ -138,47 +136,6 @@ func (a *app) downloadable(tr *music.Track) bool {
 	return !tr.IsEpisode() && tr.Source != music.Local && (sourceExtensions(tr.Ref()).Download != nil || a.downloadedSong(tr))
 }
 
-// sourceSongActions are what can be done with a song of a source other
-// than NetEase's and the listener's files: playing it next, copying its
-// title or link, downloading it where its source allows that, and opening
-// its artists' and album's pages there.
-func (a *app) sourceSongActions(song music.Track, next []menuAction) [][]menuAction {
-	var groups [][]menuAction
-	if len(next) > 0 {
-		groups = append(groups, next)
-	}
-	copies := []menuAction{
-		{label: "复制歌名", icon: iconCopy, do: func() { copyText(song.Name) }},
-		{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(song.Name + " - " + song.ArtistNames()) }},
-	}
-	if song.URL != "" {
-		copies = append(copies, menuAction{label: "复制链接", icon: iconLink, do: func() { copyText(song.URL) }})
-	}
-	groups = append(groups, copies)
-	if song.LocalPath != "" {
-		groups = append(groups, fileActions(song))
-	}
-	if a.downloadable(&song) {
-		groups = append(groups, []menuAction{a.saveAction(song)})
-	}
-	var pages []menuAction
-	for _, ar := range song.Artists {
-		if ar.ID != "" {
-			ref := music.Ref{Source: song.Source, ID: ar.ID}
-			pages = append(pages, menuAction{label: "查看歌手：" + ar.Name, title: ar.Name, note: "歌手", icon: iconUser,
-				do: func() { a.openPage(route{page: pageArtist, ref: ref}) }})
-		}
-	}
-	if ref := albumRef(&song); !ref.IsZero() {
-		pages = append(pages, menuAction{label: "查看专辑：" + song.Album.Name, title: song.Album.Name, note: "专辑", icon: iconAlbum,
-			do: func() { a.openPage(route{page: pageAlbum, ref: ref}) }})
-	}
-	if len(pages) > 0 {
-		groups = append(groups, pages)
-	}
-	return groups
-}
-
 // nextActions is 下一首播放 for song, under 一起听 (the user, 2026-12-03),
 // or, for the song playing, 再听一遍: it plays once more as it ends, and a
 // second press takes that back. In a room, where both hear the same, it
@@ -234,13 +191,15 @@ func (a *app) playNext(tracks []music.Track) {
 // programActions lists what can be done with an episode: copying its title
 // or the link to its page, or opening its podcast's.
 func (a *app) programActions(tr *music.Track) [][]menuAction {
-	return [][]menuAction{
-		{
-			{label: "复制节目名", icon: iconCopy, do: func() { copyText(tr.Name) }},
-			{label: "复制链接", icon: iconLink, do: func() { copyText(tr.URL) }},
-		},
-		{{label: "查看播客", icon: iconPodcast, do: func() { a.openPage(route{page: pagePodcast, ref: music.Ref{Source: tr.Source, ID: tr.ShowID}}) }}},
+	copies := []menuAction{{label: "复制节目名", icon: iconCopy, do: func() { copyText(tr.Name) }}}
+	if tr.URL != "" {
+		copies = append(copies, menuAction{label: "复制链接", icon: iconLink, do: func() { copyText(tr.URL) }})
 	}
+	groups := [][]menuAction{copies}
+	if tr.ShowID != "" {
+		groups = append(groups, []menuAction{{label: "查看播客", icon: iconPodcast, do: func() { a.openPage(route{page: pagePodcast, ref: music.Ref{Source: tr.Source, ID: tr.ShowID}}) }}})
+	}
+	return groups
 }
 
 // songHead heads the menu of tr with what it is about.
@@ -306,7 +265,7 @@ func (a *app) compactPlayerActions(tr *music.Track) []menuAction {
 		{label: "迷你窗口", icon: iconMiniWin, do: a.showMini},
 	}
 	// Signed in, the song actions already have the playlist submenu.
-	if a.profile == nil && tr.Source == music.NetEase && !tr.IsEpisode() {
+	if a.profile == nil && listable(tr) {
 		actions = append(actions, menuAction{label: "添加到歌单", icon: iconListPlus, do: func() {
 			a.toast = "登录后才能添加到歌单"
 			a.openLogin()

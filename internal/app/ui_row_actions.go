@@ -39,8 +39,8 @@ func (a *app) rowActsHeld(tr *music.Track) bool {
 	return a.menu.open && a.more.rowActs == tr.Key() && tr.ID != ""
 }
 
-// rowActs are tr's buttons in its row, as shown says. A file NetEase knows
-// nothing of has its menu only.
+// rowActs are tr's buttons in its row, as shown says. A file no source
+// knows has its menu only.
 func (a *app) rowActs(tr func() *music.Track, shown func() bool) {
 	ui.Row().Style(s.Width(rowActsW), s.Height(rowActsSize+12), s.Shrink(0), s.Margin(0, 10, 0, 0)).Children(func() {
 		// Away, they are not there, their room kept: a long list's rows
@@ -61,10 +61,9 @@ func (a *app) rowActButtons(tr func() *music.Track) {
 		return iconButton(icon, size, now(ink), label).Tooltip(tip)
 	}
 	room := func() { ui.Box().Style(square(rowActsSize + 12)) }
-	netEase := func() bool { return tr().Source == music.NetEase && !tr().IsEpisode() }
 	by(func() int {
 		switch {
-		case !netEase() && !a.downloadable(tr()):
+		case !a.downloadable(tr()):
 			return 0 // their room kept, the rows' columns stay in line
 		case a.downloadedSong(tr()):
 			return 1
@@ -80,7 +79,7 @@ func (a *app) rowActButtons(tr func() *music.Track) {
 			button(iconRowDownload, rowActsSize, just(pal.muted), "下载", "下载").Style(square(rowActsSize + 12)).OnClick(func() { a.startDownload(*tr()) })
 		}
 	})
-	when(netEase, func() {
+	when(func() bool { return listable(tr()) }, func() {
 		add := button(iconRowAdd, rowActsSize, just(pal.muted), "添加到歌单", "添加到歌单").Style(square(rowActsSize + 12))
 		add.OnClick(func() { a.rowAddTo(add, *tr(), pid()) })
 	}, room)

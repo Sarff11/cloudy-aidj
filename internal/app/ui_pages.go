@@ -474,7 +474,7 @@ func (a *app) playlistButtons(ref music.Ref, pl func() *music.Playlist) {
 		})
 		a.commentPill(func() int { return pl().Comments }, fit)
 		// Nobody else can open a private one's link.
-		when(func() bool { return !pl().Private && pl().URL != "" }, func() {
+		when(func() bool { return !pl().Private }, func() {
 			a.sharePill("歌单", func() (string, string) { return pl().Name, pl().URL }, func() int { return pl().Shares }, fit)
 		})
 		// One ⋯, with what the listener can do to the playlist and

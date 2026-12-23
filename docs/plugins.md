@@ -311,11 +311,18 @@ It should also export:
 
 - `signOut`: without it, the login window has no way to sign out.
 - `isLiked`, `like`: hearts in the lists, and giving them.
-- `createPlaylist`, `addToPlaylist`, `removeFromPlaylist`: 添加到歌单.
+- `createPlaylist`, `addToPlaylist`, `removeFromPlaylist`: 添加到歌单, in the lists, the song menu, the player and the bar for several songs.
+- `saveAlbum`: 收藏 on the album's page.
 
 With the `cloudy.library` extension, Cloudy uses its `userPlaylists` and `likedIds` first.
 
 Daily picks, personal FM, messages, listening together, the cloud drive and song recognition are there only where the plugin has their Cloudy extensions; a main source without them hides them.
+
+With `threads`, the comments of a song, an album, a playlist or a show open by the `thread` it was given with; one with no `thread` shows no comments. This holds for a source that isn't the main one too.
+
+With `scrobble`, the listener may have their plays told to the main source, under the account in the settings. It is off by default, and asked for each source by itself. Only the main source's own songs are told.
+
+The listener's own page shows their playlists and saved albums, and needs no `social`; with it, it shows how many they follow and are followed by.
 
 As the main source changes, Cloudy asks the new one's `account` and loads its playlists and hearts. The old one stays signed in, its account still in the login window. A main source turned off or removed leaves NetEase's.
 

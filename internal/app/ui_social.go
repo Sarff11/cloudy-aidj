@@ -98,21 +98,39 @@ func (a *app) loadDrawerComments() {
 
 // pageThread names the comments of what the page shown is about, or "" if
 // it has none.
-func (a *app) pageThread() string {
-	ref := a.route.ref
-	if ref.Source != music.NetEase {
-		return ""
-	}
+func (a *app) pageThread() string { return a.threadOf(a.route) }
+
+// threadOf is pageThread for the page of r.
+func (a *app) threadOf(r route) string {
+	ref := r.ref
 	if sourceExtensions(ref).Threads == nil {
 		return ""
 	}
-	switch a.route.page {
+	// NetEase's go by its IDs, known before the page comes; another
+	// source's page names its own.
+	netease := ref.Source == music.NetEase
+	switch r.page {
 	case pageAlbum:
-		return "R_AL_3_" + ref.ID
+		if netease {
+			return "R_AL_3_" + ref.ID
+		}
+		if d := a.albums[ref]; d != nil && d.album != nil {
+			return d.album.Album.Thread
+		}
 	case pagePlaylist:
-		return "A_PL_0_" + ref.ID
+		if netease {
+			return "A_PL_0_" + ref.ID
+		}
+		if pl := a.playlists[ref]; pl != nil {
+			return pl.Thread
+		}
 	case pagePodcast:
-		return "A_DR_14_" + ref.ID
+		if netease {
+			return "A_DR_14_" + ref.ID
+		}
+		if d := a.podcasts[ref]; d != nil && d.show != nil {
+			return d.show.Thread
+		}
 	}
 	return ""
 }
@@ -444,18 +462,24 @@ func grouped(n int) string {
 	return s
 }
 
-// commentPill brings out the comments of the page, n of them.
+// commentPill brings out the comments of the page, n of them, where it has
+// any to bring.
 func (a *app) commentPill(n func() int, fit headFitting) {
-	a.socialPill(just(iconComment), just("评论"), false, func() int { return a.pageCommentCount(n()) }, just("条评论"), false, a.ownCommentsOut, fit).OnClick(a.togglePageComments)
+	r := a.route
+	when(func() bool { return a.threadOf(r) != "" }, func() {
+		a.socialPill(just(iconComment), just("评论"), false, func() int { return a.pageCommentCount(n()) }, just("条评论"), false, a.ownCommentsOut, fit).OnClick(a.togglePageComments)
+	})
 }
 
 // sharePill offers the link of a page, of kind, named and at what of gives,
-// shared n times.
+// shared n times, where it has one.
 func (a *app) sharePill(kind string, of func() (name, url string), n func() int, fit headFitting) {
-	b := a.socialPill(just(iconShare), just("分享"), true, n, just("次分享"), false, just(false), fit)
-	b.OnClick(func() {
-		name, url := of()
-		a.menuBelow(b, false, [][]menuAction{a.linkActions(kind, name, url)}, nil)
+	when(func() bool { _, url := of(); return url != "" }, func() {
+		b := a.socialPill(just(iconShare), just("分享"), true, n, just("次分享"), false, just(false), fit)
+		b.OnClick(func() {
+			name, url := of()
+			a.menuBelow(b, false, [][]menuAction{a.linkActions(kind, name, url)}, nil)
+		})
 	})
 }
 

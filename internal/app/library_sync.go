@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"time"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -19,10 +20,12 @@ func accountLikedIDs(uid int64) ([]music.Ref, error) {
 	ctx, cancel := sourceContext()
 	defer cancel()
 	var ids []string
-	var err error
+	err := error(music.ErrUnsupported)
 	if lib := accountExtensions().Library; lib != nil {
 		ids, err = lib.LikedIDs(ctx, accountUser(uid))
-	} else {
+	}
+	// Without a library, or one that leaves them to the source itself.
+	if errors.Is(err, music.ErrUnsupported) {
 		ids, err = baseLikedIDs(ctx)
 	}
 	if err != nil {

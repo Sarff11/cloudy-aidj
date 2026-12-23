@@ -469,6 +469,8 @@ type settings struct {
 	// listener's listening: off unless they turn it on, as NetEase does not
 	// document it.
 	Scrobble bool `json:"scrobble,omitempty"`
+	// ScrobbleTo is the same for each other source, by its ID.
+	ScrobbleTo map[string]bool `json:"scrobbleTo,omitempty"`
 	// Effects shape the sound, from the preset EffectsPreset names, or
 	// "custom" once a band moved.
 	Effects       player.Effects `json:"effects"`

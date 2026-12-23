@@ -163,7 +163,7 @@ func (a *app) queuedRow(tr func() *music.Track, n func() int, playing, inHand, m
 		tr := tr()
 		order, _ := pl.PlayOrder()
 		at := order[ui.Untrack(n)]
-		if !tr.Unavailable || tr.Source != music.NetEase {
+		if !tr.Unavailable || tr.Source != accountSource() {
 			pl.Jump(at)
 			return
 		}

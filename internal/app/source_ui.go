@@ -54,7 +54,8 @@ func (a *app) missingPage(r route) string {
 		case pagePodcast:
 			action, ok = "收听播客", src.Can("show") || sourceExtensions(r.ref).Podcasts != nil
 		case pageUser:
-			action, ok = "查看主页", sourceExtensions(r.ref).Social != nil
+			// The listener's own is their library, which needs no Social.
+			action, ok = "查看主页", a.ownPage(r.ref) || sourceExtensions(r.ref).Social != nil
 		}
 	default:
 		return ""

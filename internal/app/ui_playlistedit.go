@@ -392,7 +392,10 @@ func (a *app) addAllMenu(b ui.Element, onDark bool, tracks []music.Track) {
 			to = append(to, menuAction{label: pl.Name, icon: iconNote, pictured: true, cover: a.playlistCover(ref, pl), key: menuPlaylist(ref), do: func() { a.addAllTo(ref, tracks) }})
 		}
 	}
-	groups := [][]menuAction{{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylistOf(tracks) }}}}
+	var groups [][]menuAction
+	if accountCan("createPlaylist") {
+		groups = append(groups, []menuAction{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylistOf(tracks) }}})
+	}
 	if len(to) > 0 {
 		groups = append(groups, to)
 	}
@@ -469,11 +472,17 @@ func (a *app) removeChosen() {
 	}()
 }
 
+// listable reports whether tr can go into the listener's playlists: a song
+// of the account's source, where that takes songs into them.
+func listable(tr *music.Track) bool {
+	return tr.Source == accountSource() && tr.ID != "" && !tr.IsEpisode() && accountCan("addToPlaylist")
+}
+
 // playlistActions are the actions of a song's menu that put it in the
 // listener's playlists, or take it out of list, the one it is listed in,
 // if set.
 func (a *app) playlistActions(t *music.Track, list music.Ref) []menuAction {
-	if a.profile == nil {
+	if a.profile == nil || !listable(t) {
 		return nil
 	}
 	// The list can move under the menu; the song it names cannot.
@@ -486,12 +495,18 @@ func (a *app) playlistActions(t *music.Track, list music.Ref) []menuAction {
 			to = append(to, menuAction{label: pl.Name, icon: iconNote, pictured: true, cover: a.playlistCover(ref, pl), key: menuPlaylist(ref), do: func() { a.addTo(ref, tr) }})
 		}
 	}
-	sub := [][]menuAction{{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylist(tr) }}}}
+	var sub [][]menuAction
+	if accountCan("createPlaylist") {
+		sub = append(sub, []menuAction{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylist(tr) }}})
+	}
 	if len(to) > 0 {
 		sub = append(sub, to)
 	}
-	acts := []menuAction{{label: "添加到歌单", icon: iconPlus, sub: sub}}
-	if a.editable(list) != nil {
+	var acts []menuAction
+	if len(sub) > 0 {
+		acts = append(acts, menuAction{label: "添加到歌单", icon: iconPlus, sub: sub})
+	}
+	if a.editable(list) != nil && accountCan("removeFromPlaylist") {
 		acts = append(acts, menuAction{label: "从歌单中移除", icon: iconTrash, do: func() { a.removeFrom(list, tr) }})
 	}
 	return acts
