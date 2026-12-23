@@ -112,7 +112,8 @@ func notesText(notes string, ink paneInk, size float32, color s.Color) {
 	}
 	for i := range th.Headings {
 		th.Headings[i] = markdown.HeadingStyle{Size: 1.22, Weight: 700, Color: ink.text, Top: 1.4, Bottom: 0.55}
-		if i > 1 {
+		// CHANGELOG.md, whose versions are of level 2, has its of level 3.
+		if i > 2 {
 			th.Headings[i].Size = 1.1
 		}
 	}
