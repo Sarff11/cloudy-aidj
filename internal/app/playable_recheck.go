@@ -32,7 +32,7 @@ func (a *app) recheckPlayable(tracks []music.Track, ledger bool, done func()) {
 	if a.profile != nil {
 		for i := range tracks {
 			tr := &tracks[i]
-			if !tr.Unavailable || tr.Source != music.NetEase || tr.IsEpisode() || tr.LocalPath != "" {
+			if !tr.Unavailable || tr.Source != accountSource() || tr.IsEpisode() || tr.LocalPath != "" {
 				continue
 			}
 			ref := tr.Ref()
@@ -52,10 +52,10 @@ func (a *app) recheckPlayable(tracks []music.Track, ledger bool, done func()) {
 		}
 		return
 	}
-	gen := a.accountGen
+	gen, source := a.accountGen, accountSource()
 	ask := privilegeDetails
 	go func() {
-		songs, _ := ask(music.NetEase, ids)
+		songs, _ := ask(source, ids)
 		by := playbackHints(songs)
 		a.post(func() { a.privilegesCame(gen, by, done) })
 	}()
@@ -114,7 +114,7 @@ func (a *app) privilegesCame(gen int, by map[music.Ref]playbackHint, done func()
 }
 
 func applyPrivilege(t *music.Track, by map[music.Ref]playbackHint) {
-	if t.Source != music.NetEase || t.IsEpisode() || t.LocalPath != "" {
+	if t.IsEpisode() || t.LocalPath != "" {
 		return
 	}
 	if r, ok := by[t.Ref()]; ok {
@@ -147,8 +147,8 @@ func withPrivileges(tracks []music.Track, by map[music.Ref]playbackHint) []music
 	return out
 }
 
-// ledgerTracks are songs the ledger keeps, as its pages show them: NetEase
-// is asked once of those that look unplayable.
+// ledgerTracks are songs the ledger keeps, as its pages show them: the
+// account's source is asked once of those that look unplayable.
 func (a *app) ledgerTracks(tracks []music.Track) []music.Track {
 	a.recheckPlayable(tracks, true, nil)
 	return tracks
@@ -166,15 +166,15 @@ func (a *app) recheckQueue(force bool) {
 }
 
 // playGrey is a press on a song that looks unplayable, at i of tracks: it
-// may have become playable, the membership renewed, so NetEase is asked
-// first, and play runs with the song as it is now if it has; otherwise a
+// may have become playable, the membership renewed, so its source is
+// asked first, and play runs with the song as it is now if it has; otherwise a
 // toast says why it does not.
 func (a *app) playGrey(tracks []music.Track, i int, play func(music.Track)) {
-	// Something chosen while NetEase answers takes its place. It takes the
+	// Something chosen while the source answers takes its place. It takes the
 	// place of what still loads only if it plays.
 	req := playRequest{a.playGen, a.pl.Choice(), a.accountGen}
 	song := tracks[i]
-	if song.Source != music.NetEase {
+	if song.Source != accountSource() {
 		a.say("unplayable", "这首歌暂时无法播放")
 		return
 	}
@@ -194,6 +194,11 @@ func (a *app) playGrey(tracks []music.Track, i int, play func(music.Track)) {
 		}
 		if song.TakenDown {
 			a.say("unplayable", "这首歌暂无版权")
+			return
+		}
+		if song.Source != music.NetEase && !song.HasBadge(music.BadgeVIP) {
+			// Another source may have other reasons.
+			a.say("unplayable", "这首歌暂时无法播放")
 			return
 		}
 		a.say("unplayable", "这首歌需要 VIP 才能播放")

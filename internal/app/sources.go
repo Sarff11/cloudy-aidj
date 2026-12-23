@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -38,14 +39,6 @@ func neteaseRef(id int64) music.Ref {
 func neteaseNum(id string) int64 {
 	n, _ := strconv.ParseInt(id, 10, 64)
 	return n
-}
-
-// neteaseID is for pages still backed by numeric NetEase APIs and automation.
-func (r route) neteaseID() int64 {
-	if r.ref.Source != music.NetEase {
-		return 0
-	}
-	return neteaseNum(r.ref.ID)
 }
 
 // sourceLike likes song, or no longer does, with its source.
@@ -150,12 +143,15 @@ func createAccountPlaylist(name string) (*music.Playlist, error) {
 func accountPlaylists(uid int64) (made, saved []music.Playlist, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	lib := accountExtensions().Library
-	if lib == nil {
-		made, err = basePlaylists(ctx)
-		return made, nil, err
+	if lib := accountExtensions().Library; lib != nil {
+		made, saved, err = lib.UserPlaylists(ctx, accountUser(uid))
+		// A library may leave them to the source's own playlists.
+		if !errors.Is(err, music.ErrUnsupported) {
+			return made, saved, err
+		}
 	}
-	return lib.UserPlaylists(ctx, accountUser(uid))
+	made, err = basePlaylists(ctx)
+	return made, nil, err
 }
 
 // refusal is what a source said of why it refused what err is of, in its
@@ -223,6 +219,14 @@ func accountSource() string {
 		return *id
 	}
 	return music.NetEase
+}
+
+// accountCan reports whether the account's source does what, by the name
+// plugins export it under. One not loaded is taken to, for its buttons to
+// say what is missing.
+func accountCan(what string) bool {
+	src, err := sources.Of(accountRef(""))
+	return err != nil || src.Can(what)
 }
 
 // accountExtensions are the extensions of the account's source.

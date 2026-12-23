@@ -354,23 +354,34 @@ func (a *app) clickBatch(tracks []music.Track, at int, mods ui.Modifiers) {
 	a.redraw()
 }
 
-// Count without copying the selected songs each frame. NetEase actions
-// must never silently discard the part of a selection from another source.
-func (a *app) batchStats(tracks []music.Track) (count int, foreign bool) {
+// Count without copying the selected songs each frame. What a source does
+// with songs must never silently leave out a part of the selection: foreign
+// says some are not the account's source's, which has the hearts and the
+// playlists, and undownloadable that some can't be downloaded.
+func (a *app) batchStats(tracks []music.Track) (count int, foreign, undownloadable bool) {
+	may := map[string]bool{music.Local: true}
 	for i := range tracks {
 		tr := &tracks[i]
 		if a.batch.selected[tr.Key()] {
 			count++
-			if tr.Source != music.NetEase && tr.Source != music.Local {
+			if tr.Source != accountSource() && tr.Source != music.Local {
 				foreign = true
+			}
+			ok, asked := may[tr.Source]
+			if !asked {
+				ok = sourceExtensions(tr.Ref()).Download != nil
+				may[tr.Source] = ok
+			}
+			if !ok && !a.downloadedSong(tr) {
+				undownloadable = true
 			}
 		}
 	}
-	return count, foreign
+	return count, foreign, undownloadable
 }
 
 func (a *app) batchCount(pl *music.Playlist) int {
-	n, _ := a.batchStats(pl.Tracks)
+	n, _, _ := a.batchStats(pl.Tracks)
 	return n
 }
 
@@ -379,7 +390,7 @@ func (a *app) batchAll(pl *music.Playlist) bool {
 }
 
 func (a *app) downloadBatchCount() int {
-	n, _ := a.batchStats(a.downloadTracks())
+	n, _, _ := a.batchStats(a.downloadTracks())
 	return n
 }
 
@@ -479,12 +490,13 @@ func (a *app) batchBar() {
 // Cancel. Those of the liked songs are unliked, the others liked.
 func (a *app) songsBar(tracks func() []music.Track, liked bool) {
 	win := ui.Current().Size()
-	chosen := now(func() int { n, _ := a.batchStats(tracks()); return n })
-	foreign := now(func() bool { _, f := a.batchStats(tracks()); return f })
-	all := now(func() bool { n, _ := a.batchStats(tracks()); return len(tracks()) > 0 && n == len(tracks()) })
+	chosen := now(func() int { n, _, _ := a.batchStats(tracks()); return n })
+	foreign := now(func() bool { _, f, _ := a.batchStats(tracks()); return f })
+	loadable := now(func() bool { _, _, no := a.batchStats(tracks()); return !no })
+	all := now(func() bool { n, _, _ := a.batchStats(tracks()); return len(tracks()) > 0 && n == len(tracks()) })
 	canRemove := now(func() bool {
 		pid := a.openPlaylist()
-		return !foreign() && a.batchActive(pid) && a.profile != nil && a.editable(pid) != nil
+		return !foreign() && a.batchActive(pid) && a.profile != nil && a.editable(pid) != nil && accountCan("removeFromPlaylist")
 	})
 	page := now(func() float32 { w := win.Get().Width; return w - a.sideWidth(w) })
 	compact, narrow := func() bool { return canRemove() && page() < 960 }, func() bool { return canRemove() && page() < 740 }
@@ -532,10 +544,12 @@ func (a *app) songsBar(tracks func() []music.Track, liked bool) {
 		}
 		never := just(false)
 		ours := func() bool { return !foreign() }
-		ui.Show(ours, func() {
+		ui.Show(loadable, func() {
 			// The choice stays until the dialog says which of the songs
 			// are downloaded already and the listener confirms (#86).
 			pill(iconDownload, "下载", pal.accent, pal.onAccent, narrow, func(ui.Element) { a.confirmBatchDownload(chosenOf()) })
+		})
+		ui.Show(ours, func() {
 			// 喜欢, as the heart says everywhere else: 收藏 is for playlists
 			// and albums.
 			if liked {
@@ -546,7 +560,7 @@ func (a *app) songsBar(tracks func() []music.Track, liked bool) {
 		})
 		pill(iconNext, "下一首播放", pal.solid, pal.text, compact, func(ui.Element) { a.playNext(take()) })
 		pill(iconQueue, "加入队列", pal.solid, pal.text, compact, func(ui.Element) { a.addAllToQueue(take()) })
-		ui.Show(ours, func() {
+		when(func() bool { return ours() && accountCan("addToPlaylist") }, func() {
 			// The choice stays until a playlist is picked: the menu may
 			// be closed without one.
 			pill(iconPlus, "加入歌单", pal.solid, pal.text, compact, func(b ui.Element) { a.addAllMenu(b, false, chosenOf()) })

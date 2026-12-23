@@ -545,11 +545,6 @@ func (a *app) show(r route) {
 
 // load loads what the page of r shows, unless it has.
 func (a *app) load(r route) {
-	// Ref-based pages accept opaque IDs from their source.
-	byRef := r.page == pageAlbum || r.page == pageArtist || r.page == pagePlaylist || r.page == pagePodcast || r.page == pageSearch
-	if !byRef && !r.ref.IsZero() && r.neteaseID() == 0 {
-		return
-	}
 	switch r.page {
 	case pageHome:
 		a.freshenHome()

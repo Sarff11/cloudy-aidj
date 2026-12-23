@@ -925,7 +925,6 @@ func (a *app) scrobbleRow(k *settingsKit) {
 	if accountExtensions().Scrobble == nil {
 		return
 	}
-	s := &a.settings
 	if !scrobbleWorks {
 		// Shown, but not to be turned on, while NetEase counts none of
 		// the plays told it: off whatever 1.2.0 kept.
@@ -942,8 +941,12 @@ func (a *app) scrobbleRow(k *settingsKit) {
 		row.desc = "以" + accountSourceName() + " Windows 客户端的身份上报，理论上有账号风险，社区暂无封号案例"
 		row.tip = "每首歌开始和结束时，像官方 Windows 客户端一样上传加密的播放日志，计入最近播放、听歌足迹和累计听歌，不足 30 秒的由" + accountSourceName() + "自己标出。这是" + accountSourceName() + "未公开的接口：理论上存在账号风险，目前社区里还没有因此被封号的案例；" + accountSourceName() + "也可能随时不再计入。默认关闭"
 	}
+	if accountSource() != music.NetEase {
+		row.desc = "由插件上报给" + accountSourceName() + "，有没有账号风险取决于插件的做法"
+		row.tip = "听过的歌由「" + accountSourceName() + "」插件上报，怎么计入由" + accountSourceName() + "决定。默认关闭"
+	}
 	k.rowOf(row, func() {
-		k.toggle("scrobble", "计入"+accountSourceName()+"听歌记录", &s.Scrobble, func() bool { return a.profile == nil }, nil)
+		k.toggle("scrobble", "计入"+accountSourceName()+"听歌记录", a.scrobbleOn, func() bool { return a.profile == nil }, func() { a.setScrobble(!a.scrobbleOn()) })
 	})
 }
 

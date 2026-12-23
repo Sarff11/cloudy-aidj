@@ -57,9 +57,6 @@ func (a *app) addToPlaylistMenu(b ui.Element, tr *music.Track) {
 		a.redraw()
 		return
 	}
-	if tr.Source != accountRef("").Source && tr.Source != music.Local {
-		return
-	}
 	acts := a.playlistActions(tr, music.Ref{})
 	if len(acts) == 0 || len(acts[0].sub) == 0 {
 		return

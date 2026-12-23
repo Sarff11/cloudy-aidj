@@ -90,6 +90,14 @@ func chooseItem(tt *ui.Tester, path ...string) error {
 	return nil
 }
 
+// neteaseID is NetEase's number of what r shows, 0 for another source's.
+func (r route) neteaseID() int64 {
+	if r.ref.Source != music.NetEase {
+		return 0
+	}
+	return neteaseNum(r.ref.ID)
+}
+
 // strIDs are NetEase's numbers as music's IDs.
 func strIDs(ids ...int64) []string {
 	out := make([]string, len(ids))

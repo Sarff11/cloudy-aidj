@@ -718,7 +718,7 @@ func (a *app) barTools(tr func() *music.Track, playing, compact func() bool, mut
 	// shows: Now Playing's and the desktop lyrics'.
 	iconButton(crisp(iconTranslate), barToolGlyph, lit(&a.settings.LyricTrans), "歌词翻译").Style(square(barToolButton)).OnClick(a.toggleLyricTrans)
 	when(func() bool {
-		return !compact() && playing() && !tr().IsEpisode() && tr().Source == accountSource() && tr().ID != ""
+		return !compact() && playing() && listable(tr())
 	}, func() {
 		add := iconButton(crisp(iconBarAdd), barToolGlyph, muted, "添加到歌单").Style(square(barToolButton))
 		add.OnClick(func() { a.addToPlaylistMenu(add, tr()) })

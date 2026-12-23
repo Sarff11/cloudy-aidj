@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	s "github.com/egoist/mygo/style"
@@ -121,6 +122,10 @@ func (a *app) loadUser(ref music.Ref) {
 		u, err := userDetail(ref)
 		a.post(func() {
 			d.loading--
+			if errors.Is(err, music.ErrUnsupported) && a.ownPage(ref) {
+				// A source without Social still says who signed in.
+				u, err = &music.User{ID: a.profile.ID, Name: a.profile.Name, ImageURL: a.profile.ImageURL}, nil
+			}
 			if err != nil {
 				d.err = "用户加载失败"
 				return
@@ -229,7 +234,9 @@ func (a *app) userProfile(ref music.Ref, d *userData) {
 			info.Children(func() {
 				ui.Text("用户").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(pal.accent))
 				ui.Text(now(func() string { return u.Name })).Style(s.FontSize(30), s.FontWeight(800), s.LetterSpacing(-0.6), s.MaxLines(2), s.LineHeight(1.2))
-				ui.Text(now(func() string { return fmt.Sprintf("%s 关注 · %s 粉丝", count(u.Follows), count(u.Followers)) })).Style(s.FontSize(13), s.TextColor(pal.muted))
+				when(func() bool { return sourceExtensions(ref).Social != nil }, func() {
+					ui.Text(now(func() string { return fmt.Sprintf("%s 关注 · %s 粉丝", count(u.Follows), count(u.Followers)) })).Style(s.FontSize(13), s.TextColor(pal.muted))
+				})
 				when(func() bool {
 					return a.profile != nil && !own && ref.Source == accountSource() && accountExtensions().Messages != nil
 				}, func() {
