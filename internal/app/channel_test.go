@@ -150,7 +150,8 @@ func TestGoingBackToAnOldRelease(t *testing.T) {
 		tt.Advance(time.Second)
 		tt.Frame()
 		byHand := err == old || err == gone
-		if tt.HasText("去下载") != byHand || tt.HasText("重试") == byHand {
+		// The home page has a 重试 of its own.
+		if tt.HasText("去下载") != byHand || tt.HasText("没能检查更新") == byHand {
 			t.Errorf("%v: %q", err, tt.Texts())
 		}
 	}
