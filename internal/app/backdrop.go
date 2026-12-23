@@ -121,6 +121,7 @@ type backdropCache struct {
 	cover  mygostyle.Color // the cover's color, whatever the scene paints in
 	fog    bool
 	style  string    // the scene of the fog (settings.FogStyle)
+	waited bool      // the still one stood for a scene not ready yet
 	at     time.Time // when it was painted
 	drift  float64   // the clouds' time, in seconds, which stops on pause
 	speed  float64   // how fast drift goes: 1 playing, 0 paused
@@ -151,6 +152,9 @@ func (a *app) backdrop(artOf func() *artwork, coverTint func() mygostyle.Color, 
 		fog, still := a.settings.Fog, ui.Untrack(c.Preferences).ReduceMotion
 		style := a.settings.FogStyle
 		scene := backdropSceneOf(style)
+		// The still one, until the scene can be drawn.
+		waits := fog && p.Accelerated() && !a.sceneReadyFirst(scene.id)
+		fog = fog && !waits
 		tint := cover
 		if fog {
 			tint = a.settings.tintOf(scene.id, tint)
@@ -173,6 +177,11 @@ func (a *app) backdrop(artOf func() *artwork, coverTint func() mygostyle.Color, 
 		}
 		bd := &a.backdropCache
 		bd.cover = cover
+		if bd.waited && !waits && bd.canvas != nil {
+			// The scene comes in over the still one shown for it.
+			bd.canvas, bd.before, bd.fadeAt = nil, bd.canvas, p.Now()
+		}
+		bd.waited = waits
 		if bd.canvas != nil {
 			if w, h := bd.canvas.Size(); w != cw || h != ch {
 				bd.canvas, bd.before = nil, nil

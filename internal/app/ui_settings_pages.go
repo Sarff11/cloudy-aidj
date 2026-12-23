@@ -118,7 +118,12 @@ type sceneThumb struct {
 	canvas *ui.Canvas
 	tint   style.Color
 	done   bool
+	waited bool      // its scene was not ready as the card first showed
+	at     time.Time // when it was first painted
 }
+
+// thumbFade is how long a picture that was waited for takes to fade in.
+const thumbFade = 240 * time.Millisecond
 
 // thumbTint is the color the cards' pictures are painted in: that of
 // the cover Now Playing last showed, or the accent before any.
@@ -149,6 +154,10 @@ func (a *app) sceneThumbnail(id string, still bool) {
 	box := ui.Box().Key(key).Style(style.Height(thumbHeight), style.Radius(8), style.Background(white.Alpha(0.06)))
 	redrawn(box, func() { tintOf() })
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		if !still && p.Accelerated() && !a.sceneReady(id) {
+			th.waited = true // an empty card until then
+			return
+		}
 		tint := tintOf()
 		w, h := 176, 96
 		if backdropSceneOf(id).latent && !still {
@@ -159,19 +168,36 @@ func (a *app) sceneThumbnail(id string, still bool) {
 		if th.canvas == nil {
 			th.canvas = ui.NewCanvas(w, h)
 		}
-		defer func() { p.Clip(r, 8, func() { p.Image(th.canvas.Bitmap(), r, ui.Cover) }) }()
+		now := p.Now()
+		defer func() {
+			if !th.done {
+				return
+			}
+			in := float32(1)
+			if th.waited && a.motion != motionOff {
+				// The card showed without it: it fades in.
+				in = clamp01(float32(now.Sub(th.at)) / float32(thumbFade))
+				if in < 1 {
+					p.AnimationFrame()
+				}
+			}
+			k := max(r.W/float32(w), r.H/float32(h))
+			part := ui.Rect{W: r.W / k, H: r.H / k}
+			part.X, part.Y = (float32(w)-part.W)/2, (float32(h)-part.H)/2
+			p.Clip(r, 8, func() { p.ImageRegion(th.canvas.Bitmap(), part, r, ui.ImageOptions{Tint: white.Alpha(in)}) })
+		}()
 		if th.done && th.tint == tint {
 			return
 		}
+		// One a frame, for the page to open, or take another song's color,
+		// without waiting for them all.
+		if sv.thumbAt.Equal(now) {
+			p.AnimationFrame()
+			return
+		}
+		sv.thumbAt = now
 		if !th.done {
-			// Each has its shader made as it first draws: one a frame, for the
-			// page to open without waiting for them all.
-			now := p.Now()
-			if sv.thumbAt.Equal(now) {
-				p.AnimationFrame()
-				return
-			}
-			sv.thumbAt = now
+			th.at = now
 		}
 		th.canvas.Draw(p, func(cp *ui.Painter) {
 			b := ui.Rect{W: float32(w), H: float32(h)}
@@ -671,22 +697,23 @@ func previewDrops(drift float32) []float32 {
 func (a *app) nowPlayingPreview(pinned bool) {
 	s := &a.settings
 	pv := &a.settingsView.preview
+	// Still, as Now Playing is, until the scene chosen can be drawn.
+	living := func() bool { return s.Fog && a.sceneReadyFirst(s.FogStyle) }
 	by(func() previewBackdrop {
-		tint := a.thumbTint()
-		if s.Fog {
+		tint, fog := a.thumbTint(), living()
+		if fog {
 			tint = s.tintOf(backdropSceneOf(s.FogStyle).id, tint)
 		}
-		return previewBackdrop{style: s.FogStyle, tint: tint, fog: s.Fog, tune: s.latentTune()}
+		return previewBackdrop{style: s.FogStyle, tint: tint, fog: fog, tune: s.latentTune()}
 	}, func(previewBackdrop) {
 		still := ui.Untrack(ui.Current().Preferences).ReduceMotion
 		cover := a.thumbTint()
 		id := s.FogStyle
 		scene := backdropSceneOf(id)
-		tint := cover
-		if s.Fog {
+		tint, fog := cover, living()
+		if fog {
 			tint = s.tintOf(scene.id, cover)
 		}
-		fog := s.Fog
 		backdrop := previewBackdrop{style: id, tint: tint, fog: fog, moving: fog && !still}
 		if scene.latent {
 			backdrop.tune = s.latentTune()

@@ -307,7 +307,7 @@ func (a *app) nowPlayingBody(v *npView) {
 			a.stage(v.tr, v.accent)
 			a.stageBar(v)
 		case npAnalysis:
-			a.analysisPane(v.tr, now(func() *artwork { return a.npArt }), v.accent, v.w, v.h, v.calm)
+			a.analysisPane(v.tr, v.accent, v.w, v.h, v.calm)
 		case npWall:
 			// The wall takes the whole view too, under the song playing.
 			ui.OnCleanup(func() { a.wallState.track, a.wallState.find = music.TrackKey{}, wallFind{} })

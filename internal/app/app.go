@@ -334,7 +334,7 @@ type app struct {
 	flat             flatMaterial // the material where it is one color (page_flat.go)
 	flatSoon         bool         // the start is over, and flat may be read
 	flatRead         int          // counts its readings
-	scenesWarm       bool         // the shaders of the backdrops are being made ready (shader_warm.go)
+	scenes           sceneWarm    // the shaders of the backdrops, as they are made ready (shader_warm.go)
 	flatDisplay      uintptr      // the display it was read for
 	npArt            *artwork     // the cover whose colors Now Playing shows
 	npCoverState     coverState   // the cover of Now Playing, as it is tilted and flicked
