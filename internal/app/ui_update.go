@@ -127,6 +127,9 @@ func (a *app) updateBody(ink paneInk) {
 		}
 	case u.err != "":
 		title, sub = "没能检查更新", u.err
+		if u.byHand {
+			title = "回到稳定版要重新安装"
+		}
 	case u.up != nil:
 		title, sub = "新版本 "+u.up.Version, current
 		if u.up.Older {
@@ -176,6 +179,10 @@ func (a *app) updateBody(ink paneInk) {
 				})
 			}
 			later("关闭")
+			if u.byHand {
+				primaryButton("去下载", iconDownload).OnClick(func() { mygo.Shell.OpenExternal(releasesURL + "latest") })
+				return
+			}
 			primaryButton("重试", iconReload).OnClick(a.checkForUpdates)
 		default:
 			later("关闭")

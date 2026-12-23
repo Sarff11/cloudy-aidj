@@ -73,6 +73,9 @@ func TestUpdateFeedTakesTheNewer(t *testing.T) {
 		{"a newer preview", version("1.6.0"), version("1.6.1-preview.1"), true, version("1.6.1-preview.1")},
 		{"an older preview", version("1.6.0"), version("1.6.0-preview.9"), true, version("1.6.0")},
 		{"no preview yet", version("1.6.0"), "", true, version("1.6.0")},
+		// Linux, until a release draws with GTK 4.
+		{"no release yet", "", version("1.6.1-preview.1"), true, version("1.6.1-preview.1")},
+		{"no release yet, nor asked for previews", "", version("1.6.1-preview.1"), false, ""},
 		{"a preview that does not answer", version("1.6.0"), "down", true, ""},
 		{"a release that does not answer", "down", version("1.6.1-preview.1"), true, ""},
 		{"no manifest at all", version("1.6.0"), "<html>", true, ""},
