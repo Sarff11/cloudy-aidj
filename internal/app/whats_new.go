@@ -178,11 +178,13 @@ func (a *app) whatsNewDialog() {
 			title = "已回到稳定版 "
 		}
 		sub := "本次更新内容"
+		// By the version running, whichever channel was chosen since.
 		if previewsHere && a.updates {
-			sub = "稳定版 · " + sub
-			if a.settings.takesPreviews() {
-				sub = "预览版 · 本次更新内容"
+			kind := "稳定版"
+			if isPreview(w.version) {
+				kind = "预览版"
 			}
+			sub = kind + " · " + sub
 		}
 		panel.Children(func() {
 			close := func() { w.open = false }
@@ -229,21 +231,13 @@ func (a *app) boardNotes(ink paneInk, most float32) {
 		switch {
 		case w.loading:
 			ui.Text("正在获取更新内容…").Style(style.FontSize(13), style.TextColor(ink.muted))
-		case len(updateNotesLines(w.notes)) == 0:
+		case cleanNotes(w.version, w.notes) == "":
 			ui.Text("没能获取更新内容，可以到 GitHub 查看。").Style(style.FontSize(13), style.TextColor(ink.muted))
 		case most > 0:
 			a.notesBoxSized(w.version, w.notes, ink, most, 13)
 		default:
-			lines := updateNotesLines(w.notes)
-			if sameVersion(lines[0], w.version) {
-				lines = lines[1:]
-			}
 			ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(14, 18), style.Radius(20), style.Background(ink.hover), style.BorderWidth(0.5), style.BorderColor(ink.line)).Children(func() {
-				ui.Column().Style(style.Gap(7)).Children(func() {
-					for _, line := range lines {
-						ui.Text(line).Style(style.FontSize(13.5), style.TextColor(ink.text), style.LineHeight(1.6))
-					}
-				})
+				notesText(cleanNotes(w.version, w.notes), ink, 13.5, ink.text.Alpha(0.82))
 			})
 		}
 	})

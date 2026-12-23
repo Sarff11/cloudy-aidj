@@ -91,3 +91,54 @@ func TestBoard(t *testing.T) {
 		t.Fatalf("the next update: %+v", *w)
 	}
 }
+
+// The board says the kind of the version running, whichever channel is
+// chosen, and shows its notes as the Markdown they are, the version's own
+// heading left out.
+func TestBoardNotesAndKind(t *testing.T) {
+	was := previewsHere
+	previewsHere = true
+	defer func() { previewsHere = was }()
+	for version, kind := range map[string]string{"1.5.5-preview.5": "预览版", "1.5.5": "稳定版"} {
+		a := newTestApp()
+		a.settings = defaultSettings()
+		a.updates = true
+		a.whatsNew = whatsNewState{open: true, version: version, group: true,
+			notes: "## " + version + "\r\n\r\n## 新功能\r\n\r\n- **重点**是这个\r\n\r\n![图](https://example.com/a.png)"}
+		tt := ui.NewTester(a.view, 1200, 800)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		for _, text := range []string{kind + " · 本次更新内容", "新功能", "重点是这个"} {
+			if !tt.HasText(text) {
+				t.Errorf("%s: the board does not say %q: %q", version, text, tt.Texts())
+			}
+		}
+		if tt.HasExactText(version) || tt.HasExactText("图") {
+			t.Errorf("%s: the version again, or a picture, among %q", version, tt.Texts())
+		}
+	}
+}
+
+// A dialog open as the app starts comes once the start is over.
+func TestBoardWaitsForTheStart(t *testing.T) {
+	a := playerBarLayoutApp()
+	a.splashed, a.motion = false, motionFull
+	a.whatsNew = whatsNewState{open: true, version: "1.5.5", notes: "- 新功能"}
+	tt := ui.NewTester(a.view, 1200, 780)
+	run := func(ms int) {
+		// A Tester's frame is 16 ms on its clock.
+		for ; ms > 0; ms -= 16 {
+			tt.Frame()
+		}
+	}
+	run(2300)
+	if tt.HasText("已更新到 1.5.5") || !a.whatsNew.open {
+		t.Fatal("the board does not wait for the start")
+	}
+	run(800)
+	if !tt.HasText("已更新到 1.5.5") {
+		t.Fatalf("the board did not come after the start: %q", tt.Texts())
+	}
+}

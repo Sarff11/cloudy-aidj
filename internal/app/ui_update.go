@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 // updateDialog shows the update in the app's own glass: the check under way,
@@ -56,23 +57,14 @@ func (a *app) notesBox(version, notes string, ink paneInk) {
 	a.notesBoxSized(version, notes, ink, 210, 12.5)
 }
 
-// notesBoxSized is notesBox at most most tall, its lines at size.
+// notesBoxSized is notesBox at most most tall, its text at size.
 func (a *app) notesBoxSized(version, notes string, ink paneInk, most, size float32) {
-	lines := updateNotesLines(notes)
-	// The notes repeat the version in a heading, which the pane says.
-	if len(lines) > 0 && sameVersion(lines[0], version) {
-		lines = lines[1:]
-	}
-	if len(lines) == 0 {
+	notes = cleanNotes(version, notes)
+	if notes == "" {
 		return
 	}
-	height := min(float32(len(lines))*(size*1.5+2.25)+28, most)
-	ui.ScrollView().Style(s.Height(height), s.Padding(12, 16), s.Radius(14), s.Background(ink.hover), s.BorderWidth(0.5), s.BorderColor(ink.line)).Children(func() {
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			for _, line := range lines {
-				ui.Text(line).Style(s.FontSize(size), s.TextColor(ink.muted), s.LineHeight(1.5))
-			}
-		})
+	ui.ScrollView().Style(s.MaxHeight(most), s.Padding(12, 16), s.Radius(14), s.Background(ink.hover), s.BorderWidth(0.5), s.BorderColor(ink.line)).Children(func() {
+		notesText(notes, ink, size, ink.muted)
 	})
 }
 
@@ -88,25 +80,43 @@ func (a *app) updateProgress(ink paneInk) {
 	redrawn(bar, func() {})
 }
 
-// updateNotesLines turns the Markdown of release notes into the lines the
-// pane shows: headings without their hashes, bullets with a dot.
-func updateNotesLines(notes string) []string {
+// cleanNotes are the release notes of version without what the pane says
+// itself, the version in a heading of its own, and without pictures.
+func cleanNotes(version, notes string) string {
 	var out []string
-	for _, line := range strings.Split(notes, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "![") {
+	said := false
+	for _, line := range strings.Split(strings.ReplaceAll(notes, "\r\n", "\n"), "\n") {
+		bare := strings.TrimSpace(line)
+		if strings.HasPrefix(bare, "![") {
 			continue
 		}
-		line = strings.TrimSpace(strings.TrimLeft(line, "#"))
-		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") {
-			line = "· " + strings.TrimSpace(line[2:])
+		if !said && bare != "" {
+			said = true
+			if sameVersion(strings.TrimLeft(bare, "# "), version) {
+				continue
+			}
 		}
 		out = append(out, line)
-		if len(out) == 60 {
-			break
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
+// notesText shows notes, cleaned, as the Markdown they are, at size: text
+// in color, and what stands out of it, its headings and strong words, in
+// the ink's.
+func notesText(notes string, ink paneInk, size float32, color s.Color) {
+	th := &markdown.Theme{
+		FontSize: size, Text: color, Muted: ink.muted, Link: pal.accent, Strong: ink.text, StrongWeight: 700,
+		BlockSpacing: 0.6, ItemSpacing: 0.45, ListIndent: 1.3, QuoteBar: ink.line, Rule: ink.line,
+		Code: ink.text, CodeBackground: ink.hover, CodeBlockBackground: ink.hover, CodeBlockBorder: ink.line,
+	}
+	for i := range th.Headings {
+		th.Headings[i] = markdown.HeadingStyle{Size: 1.22, Weight: 700, Color: ink.text, Top: 1.4, Bottom: 0.55}
+		if i > 1 {
+			th.Headings[i].Size = 1.1
 		}
 	}
-	return out
+	markdown.View(notes, &markdown.Options{Theme: th})
 }
 
 // updateBody is what the update dialog shows for where the update is at.
