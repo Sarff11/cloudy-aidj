@@ -152,6 +152,7 @@ func (a *app) drawScrub(p painter, r ui.Rect, st *scrubState, k scrubLook) {
 		// a second, which show it smooth for a quarter of what a 120 Hz
 		// display would draw.
 		p.After(time.Second / 30)
+		a.smokedAt = p.Now()
 	case pl.Playing() && !st.active && dur > 0:
 		// Again when the fill has moved a pixel of the screen, which
 		// takes a good part of a second, rather than every frame, and in

@@ -657,9 +657,9 @@ func (a *app) barDisc(url func() string, size float32, frame time.Duration) ui.E
 		if !a.drawDisc(p, r, shown, k) {
 			return
 		}
-		if p.Now().Sub(a.backdropCache.at) < 2*backdropFrame {
-			// The backdrop moves under it: in every other of its frames
-			// rather than in ones of its own.
+		if now := p.Now(); now.Sub(a.backdropCache.at) < 2*backdropFrame || now.Sub(a.smokedAt) < 2*backdropFrame {
+			// The backdrop moves under it, or the smoke beside it: in every
+			// other of their frames rather than in ones of its own.
 			p.Within(frame-8*time.Millisecond, 24*time.Millisecond)
 			return
 		}
