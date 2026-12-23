@@ -35,6 +35,10 @@ func (a *app) warmShaders() {
 	}
 	go func() {
 		time.Sleep(warmDelay)
+		a.post(func() {
+			a.flatSoon = true
+			a.readMaterial()
+		})
 		for _, sh := range all {
 			sh()
 			time.Sleep(warmGap)

@@ -318,10 +318,10 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		a.redraw()
 		tt.Frame()
 		if chat.read.attempt != nil {
+			// The read of A is sent from a goroutine: taken before going on,
+			// or a late one looks like a read of what follows.
+			receivePrivateRequest(t, backend.reads)
 			a.privateReadAnswered(a.accountGen, user.ID, *chat.read.attempt, nil)
-		}
-		for len(backend.reads) > 0 {
-			<-backend.reads
 		}
 
 		// Baseline C@300 -> C@400 unread=1 queues History.

@@ -260,7 +260,11 @@ func (a *app) sideTint(vibrant bool) s.Color {
 		// The window's material shows through the sidebar, which has no
 		// color of its own: lay the color over it, thin enough that the
 		// material still shows, so the color covers the sidebar too.
-		return a.sidebarColor().Alpha(0.55)
+		over := a.sidebarColor().Alpha(0.55)
+		if m := a.flatPage(); m.known {
+			return m.over(over, a.pal.dark)
+		}
+		return over
 	}
 	return s.Transparent
 }
@@ -279,6 +283,13 @@ func (a *app) pageBackdrop() {
 	}, func(kind int) {
 		back := ui.Box().PassThrough(true).Style(fills)
 		switch kind {
+		case 0:
+			redrawn(back, func() { _, _ = a.flatPage(), a.pal.dark })
+			back.Draw(func(p *ui.Painter, r ui.Rect) {
+				if a.flatPage().known {
+					p.Fill(r, micaFlat(a.pal.dark), 0)
+				}
+			})
 		case 1:
 			a.imagePageBackdrop(back)
 		case 2:
@@ -345,23 +356,20 @@ func (a *app) glassPageBackdrop(page ui.Element) {
 	}, ui.Animation{Duration: backdropFade})
 	page.Draw(func(p *ui.Painter, r ui.Rect) {
 		k, tint := ui.Untrack(k.Get), ui.Untrack(tint.Get)
-		p.FillGradient(r, ui.LinearGradient{Angle: 180, From: tint.Alpha(0.28), To: tint.Alpha(0.04)}, 0)
-		if before := backdrop(g.before); before != nil {
-			p.ImageRegion(before, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(0.32 * (1 - k))})
-		}
-		if shown := backdrop(g.shown); shown != nil {
-			p.ImageRegion(shown, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(0.32 * k)})
-		}
+		v := pageCover{tint: tint, before: backdrop(g.before), shown: backdrop(g.shown), k: k}
 		if light() {
 			// A dark cover would darken the light page as a whole: as
 			// dark as it is, a white veil lifts it back to a pastel of
 			// itself, keeping its colors.
-			if v := coverVeil(g.shown)*k + coverVeil(g.before)*(1-k); v > 0.005 {
-				p.Fill(r, white.Alpha(v), 0)
-			}
+			v.veil = coverVeil(g.shown)*k + coverVeil(g.before)*(1-k)
+		}
+		if m := a.flatPage(); m.known {
+			v.drawFlat(p, r, m, a.pal.dark)
+		} else {
+			v.draw(p, r)
 		}
 	})
-	redrawn(page, func() { k.Get(); tint.Get() })
+	redrawn(page, func() { k.Get(); tint.Get(); _, _ = a.flatPage(), a.pal.dark })
 }
 
 // coverLiftFrom is how light a cover may be, on the whole, before the light

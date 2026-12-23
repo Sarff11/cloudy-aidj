@@ -331,6 +331,8 @@ type app struct {
 	smokedAt         time.Time          // the progress bar's smoke was last painted
 	pageGlass        pageGlass          // the cover the cover backgrounds show, as it changes
 	windowMaterial   mygo.Vibrancy
+	flat             flatMaterial // the material where it is one color (page_flat.go)
+	flatSoon         bool         // the start is over, and flat may be read
 	npArt            *artwork     // the cover whose colors Now Playing shows
 	npCoverState     coverState   // the cover of Now Playing, as it is tilted and flicked
 	wallState        wallState    // the wall of the queue's covers, as it is dragged
@@ -640,6 +642,7 @@ func Run() error {
 		})
 		// Shown or switched to the morning after, it shows the new day's.
 		a.win.OnFocus(func() {
+			a.readMaterial()
 			a.freshenPersonal()
 			a.syncListening(false)
 			a.recheckQueue(false)
@@ -665,7 +668,12 @@ func Run() error {
 		a.syncDock()
 		a.applyDeskLyrics()
 		a.applyTaskbarLyrics()
-		mygo.Screen.OnDisplaysChanged(func() { a.post(a.refitFloats) })
+		mygo.Screen.OnDisplaysChanged(func() {
+			a.post(func() {
+				a.refitFloats()
+				a.readMaterial()
+			})
+		})
 		// The thumbnail's buttons, and their glyphs as the taskbar turns
 		// light or dark.
 		a.readTaskbarDark()
@@ -674,6 +682,7 @@ func Run() error {
 			a.post(func() {
 				a.readTaskbarDark()
 				a.readSysAccent()
+				a.readMaterial()
 			})
 		})
 		// A version that came out since the app last ran shows soon after
