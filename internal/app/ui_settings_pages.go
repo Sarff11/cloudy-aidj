@@ -163,6 +163,16 @@ func (a *app) sceneThumbnail(id string, still bool) {
 		if th.done && th.tint == tint {
 			return
 		}
+		if !th.done {
+			// Each has its shader made as it first draws: one a frame, for the
+			// page to open without waiting for them all.
+			now := p.Now()
+			if sv.thumbAt.Equal(now) {
+				p.AnimationFrame()
+				return
+			}
+			sv.thumbAt = now
+		}
 		th.canvas.Draw(p, func(cp *ui.Painter) {
 			b := ui.Rect{W: float32(w), H: float32(h)}
 			if still {

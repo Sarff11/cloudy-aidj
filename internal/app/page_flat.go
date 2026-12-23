@@ -44,6 +44,9 @@ func (a *app) readMaterial() {
 		return
 	}
 	h := a.win.NativeHandle()
+	a.flatDisplay = displayOf(h)
+	a.flatRead++
+	read := a.flatRead
 	go func() {
 		m := flatMaterialOf(h)
 		if m.known {
@@ -51,12 +54,21 @@ func (a *app) readMaterial() {
 			pageFlatShader()
 		}
 		a.post(func() {
-			if a.flat != m {
+			// A later reading says what is so now, whichever ends last.
+			if a.flatRead == read && a.flat != m {
 				a.flat = m
 				a.redraw()
 			}
 		})
 	}()
+}
+
+// materialMoved reads the material again once the window is dragged to
+// another display, which may not show HDR as the one it left does.
+func (a *app) materialMoved() {
+	if a.win != nil && a.flatSoon && displayOf(a.win.NativeHandle()) != a.flatDisplay {
+		a.readMaterial()
+	}
 }
 
 // flatPage is the material the page paints itself, over which it leaves

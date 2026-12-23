@@ -15,8 +15,13 @@ var (
 
 // flatMaterialOf tells whether Mica is one flat color in the window hwnd:
 // with transparency effects off, or over a desktop of plain black, which it
-// keeps the lightness of its own over. Any other desktop tints it.
+// keeps the lightness of its own over. Any other desktop tints it. Windows
+// before 11 22H2 have no Mica here: the page lies over a background of the
+// app's.
 func flatMaterialOf(hwnd uintptr) flatMaterial {
+	if windows.RtlGetVersion().BuildNumber < 22621 {
+		return flatMaterial{}
+	}
 	m := flatMaterial{known: regDWORD(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, "EnableTransparency", 1) == 0}
 	const solid = 1 // BackgroundType: a picture is 0, a slideshow 2, Spotlight 3
 	if !m.known && regDWORD(`Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers`, "BackgroundType", 0) == solid {
@@ -31,6 +36,12 @@ func flatMaterialOf(hwnd uintptr) flatMaterial {
 		m = flatMaterial{known: ok, linear: ok && on}
 	}
 	return m
+}
+
+// displayOf is the display most of the window hwnd is on.
+func displayOf(hwnd uintptr) uintptr {
+	mon, _, _ := procMonitorFromWindowDesk.Call(hwnd, 2 /* nearest */)
+	return mon
 }
 
 func regDWORD(path, name string, missing uint64) uint64 {
@@ -68,7 +79,6 @@ type (
 // or manages colors itself, for which Windows blends windows in linear light;
 // ok is false where it cannot tell.
 func advancedColor(hwnd uintptr) (on, ok bool) {
-	mon, _, _ := procMonitorFromWindowDesk.Call(hwnd, 2 /* nearest */)
 	var mi struct {
 		size          uint32
 		monitor, work [4]int32
@@ -76,7 +86,7 @@ func advancedColor(hwnd uintptr) (on, ok bool) {
 		device        [32]uint16
 	}
 	mi.size = uint32(unsafe.Sizeof(mi))
-	if r, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); r == 0 {
+	if r, _, _ := procGetMonitorInfoW.Call(displayOf(hwnd), uintptr(unsafe.Pointer(&mi))); r == 0 {
 		return false, false
 	}
 	const active = 2 // QDC_ONLY_ACTIVE_PATHS

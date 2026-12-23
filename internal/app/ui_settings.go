@@ -77,6 +77,7 @@ func (a *app) openSettings() {
 	a.settingsView.query = ""
 	a.settingsView.open = true
 	a.settingsView.fromNp = false
+	a.warmScenes()
 	a.showMain()
 	a.redraw()
 }

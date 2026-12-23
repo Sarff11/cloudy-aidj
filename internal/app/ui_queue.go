@@ -94,6 +94,8 @@ func (a *app) queueRows(look queueLook, rowH, coverSize float32) {
 		})
 	})
 
+	// A row is in the hand: none lights up under the pointer.
+	moving := ui.NewSignal(false)
 	list := ui.List(rows.rows, func(r leaveRow[music.TrackKey]) leaveRow[music.TrackKey] { return r }, func(r leaveRow[music.TrackKey], at ui.ListRow) {
 		if rows.ghost(r) {
 			return
@@ -116,7 +118,13 @@ func (a *app) queueRows(look queueLook, rowH, coverSize float32) {
 		}
 		built[r.key] = tr
 		ui.OnCleanup(func() { delete(built, r.key) })
-		a.queuedRow(tr, n, func() bool { return n() == queue().at }, look, rowH, coverSize)
+		// Where the row was, faint, while a copy of it moves with the pointer.
+		held := ui.NewSignal(false)
+		at.Element().OnDragging(func(on bool) {
+			held.Set(on)
+			moving.Set(on)
+		})
+		a.queuedRow(tr, n, func() bool { return n() == queue().at }, held.Get, moving.Get, look, rowH, coverSize)
 	})
 	// Dragged, the rows move in the play order; the song playing plays on.
 	list.Reorder(func(moved []int, to int) {
@@ -144,7 +152,8 @@ func (a *app) queueRows(look queueLook, rowH, coverSize float32) {
 }
 
 // queuedRow is the row of the song tr, the n-th to play, lit while playing.
-func (a *app) queuedRow(tr func() *music.Track, n func() int, playing func() bool, look queueLook, rowH, coverSize float32) {
+// inHand is whether it is dragged, and moving whether any row is.
+func (a *app) queuedRow(tr func() *music.Track, n func() int, playing, inHand, moving func() bool, look queueLook, rowH, coverSize float32) {
 	pl := a.pl
 	remove := func() { pl.RemoveAt(ui.Untrack(n)) }
 	row := ui.ButtonBase().FocusRing(false).Label(func() string { return tr().Name }).OnClick(func() {
@@ -178,11 +187,11 @@ func (a *app) queuedRow(tr func() *music.Track, n func() int, playing func() boo
 			switch {
 			case playing():
 				return look.on
-			case hovered.Get() || held():
+			case hovered.Get() && !moving() || held():
 				return look.hover
 			}
 			return look.hover.Alpha(0)
-		}), s.When(func() bool { return tr().Unavailable || apart() }, s.Opacity(0.4)))
+		}), s.When(func() bool { return tr().Unavailable || apart() || inHand() }, s.Opacity(0.4)))
 	row.Children(func() {
 		a.trackCover(tr, 96, coverSize, 8)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
@@ -195,7 +204,7 @@ func (a *app) queuedRow(tr func() *music.Track, n func() int, playing func() boo
 		})
 		ui.Text(func() string { return clock(tr().Length()) }).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(look.time))
 		// 播放中的歌曲不可移除，但仍保留操作区，让各行时长对齐。
-		reveal(ui.Box().Style(square(26), s.Shrink(0)), hovered.Get).Children(func() {
+		reveal(ui.Box().Style(square(26), s.Shrink(0)), func() bool { return hovered.Get() && !moving() }).Children(func() {
 			ui.Show(func() bool { return !playing() }, func() {
 				iconButton(iconX, 12, look.artist, "从待播清单移除").Style(square(26)).OnClick(remove)
 			})

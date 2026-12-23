@@ -333,6 +333,9 @@ type app struct {
 	windowMaterial   mygo.Vibrancy
 	flat             flatMaterial // the material where it is one color (page_flat.go)
 	flatSoon         bool         // the start is over, and flat may be read
+	flatRead         int          // counts its readings
+	scenesWarm       bool         // the shaders of the backdrops are being made ready (shader_warm.go)
+	flatDisplay      uintptr      // the display it was read for
 	npArt            *artwork     // the cover whose colors Now Playing shows
 	npCoverState     coverState   // the cover of Now Playing, as it is tilted and flicked
 	wallState        wallState    // the wall of the queue's covers, as it is dragged
@@ -656,6 +659,7 @@ func Run() error {
 			a.privateWindowPaused()
 			a.releaseHidden(false)
 		})
+		a.win.OnMove(a.materialMoved)
 		a.win.OnRestore(func() {
 			a.privateWindowRestored(time.Now())
 		})

@@ -98,6 +98,7 @@ type settingsView struct {
 	materialOpen bool                   // the parts of the material show, to set each
 	latentOpen   bool                   // the rows that set 隐现 out show
 	thumbs       map[string]*sceneThumb // the backdrops' pictures on their cards
+	thumbAt      time.Time              // the frame one of them first drew in
 	preview      npPreview              // Now Playing in small, at the head of its page
 	viewTop      float32                // the top of the page's view, as last laid out
 	glassPv      npPreview              // the glass in small, over the two sliders that set it

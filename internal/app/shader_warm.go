@@ -17,6 +17,26 @@ const (
 	warmGap   = 150 * time.Millisecond
 )
 
+// warmScenes has the shaders of all backdrops ready, for their pictures in
+// the settings.
+func (a *app) warmScenes() {
+	if a.win == nil || a.scenesWarm {
+		return
+	}
+	a.scenesWarm = true
+	go func() {
+		latentMeshShader()
+		starsOverShader()
+		for i := range backdropScenes {
+			for _, sh := range []func() *shader.Shader{backdropScenes[i].shader, backdropScenes[i].over} {
+				if sh != nil {
+					sh()
+				}
+			}
+		}
+	}()
+}
+
 func (a *app) warmShaders() {
 	all := []func() *shader.Shader{sweepShader, glareShader, barGlassShader, revealShader, nEdgeShader, burnShader, burnLightShader}
 	if sc := backdropSceneOf(a.settings.FogStyle); sc.shader == nil {
