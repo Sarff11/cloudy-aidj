@@ -191,7 +191,7 @@ jobs:
           test -s "$RUNNER_TEMP/notes.md"
           jq --arg v "$VERSION" '.version = $v' mygo.json > mygo.json.new
           mv mygo.json.new mygo.json
-          { printf '# 更新日志\n\n## %s\n\n' "$VERSION"; cat "$RUNNER_TEMP/notes.md"; } > CHANGELOG.md
+          { printf '# 更新日志\n\n## %s\n\n' "$VERSION"; sed -E 's/^##? /### /' "$RUNNER_TEMP/notes.md"; } > CHANGELOG.md
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
