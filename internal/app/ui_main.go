@@ -863,12 +863,13 @@ func (a *app) content() {
 	win := c.Size()
 	by(func() route { return a.route }, func(r route) {
 		a.headAt, a.trackList = ui.Element{}, trackListAt{}
-		page := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Bottom(0), s.Right(now(func() float32 {
+		room := func() float32 {
 			w := win.Get().Width
 			return a.pageRoomNow(w - a.sideWidth(w))
-		})))
+		}
+		page := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Bottom(0), s.Right(now(room)))
 		page.Children(func() {
-			when(func() bool { return a.pageArt() != "" && !a.settings.mainGlass() }, a.pageAura)
+			when(func() bool { return a.pageArt() != "" && !a.settings.mainGlass() }, func() { a.pageAura(room) })
 			body := ui.Box().Style(fills, ui.LiveOpacity(a.npFore))
 			body.Children(func() {
 				by(func() string { return a.missingPage(r) }, func(msg string) {
