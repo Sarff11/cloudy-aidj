@@ -335,13 +335,16 @@ func TestAIDJSignOutAndTogetherLifecycle(t *testing.T) {
 func TestAIDJFMPageUI(t *testing.T) {
 	origVerify := verifyCompanion
 	origFM := personalFM
+	origFetch := fetchCompanionIntros
 	defer func() {
 		verifyCompanion = origVerify
 		personalFM = origFM
+		fetchCompanionIntros = origFetch
 	}()
 
 	verifyCompanion = func(context.Context) error { return nil }
 	personalFM = func(mode string) ([]music.Track, error) { return []music.Track{namedSong(1, "Intro Song")}, nil }
+	fetchCompanionIntros = func(context.Context, []music.Track) (map[music.Ref]*music.DJIntro, error) { return nil, nil }
 
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -362,6 +365,13 @@ func TestAIDJFMPageUI(t *testing.T) {
 		fn()
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for companion verify post")
+	}
+	// Wait for the radioFeed goroutine started by playFM to finish before defer
+	// restores package-level stubs (personalFM, fetchCompanionIntros).
+	select {
+	case <-posts:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for radio feed post")
 	}
 	tt.Frame()
 	if !a.settings.AIDJ {
