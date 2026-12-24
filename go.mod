@@ -39,6 +39,6 @@ require (
 	golang.org/x/net v0.59.0 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/nya-owo/mygo v0.7.5-0.20261223155253-cf5c21cf3373
+replace github.com/egoist/mygo => github.com/nya-owo/mygo v0.7.5-0.20261224162522-3594340b5a80
 
 replace github.com/egoist/mygo/drive => ./drive
