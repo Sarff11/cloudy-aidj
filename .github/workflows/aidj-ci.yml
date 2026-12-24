@@ -1,0 +1,68 @@
+# Runs Go race detector tests across the core audio/plugin packages and
+# verifies that the built Sarff11/cloudy-netease-aidj plugin bundle loads
+# cleanly in Cloudy's moejs runtime. Kept separate from upstream test.yml to
+# avoid merge conflicts during daily upstream syncs.
+name: AI DJ Race & Plugin E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      plugin_ref:
+        description: "Branch or tag of Sarff11/cloudy-netease-aidj to test against"
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aidj-ci-${{ (github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  race-and-plugin-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "12.18.0"
+
+      - name: Build cloudy-netease-aidj plugin bundle
+        env:
+          PLUGIN_REF: ${{ inputs.plugin_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          plugin_dir="$RUNNER_TEMP/cloudy-netease-aidj"
+          rm -rf "$plugin_dir"
+          git clone --depth 1 --branch "$PLUGIN_REF" https://github.com/Sarff11/cloudy-netease-aidj.git "$plugin_dir"
+          cd "$plugin_dir"
+          pnpm install --frozen-lockfile
+          pnpm build
+          test -f "$plugin_dir/dist/plugin/plugin.json"
+          test -f "$plugin_dir/dist/plugin/index.js"
+
+      - name: Run Go race tests and real plugin E2E
+        env:
+          CLOUDY_NETEASE_PLUGIN_DIR: ${{ runner.temp }}/cloudy-netease-aidj/dist/plugin
+        run: |
+          set -euo pipefail
+          go test -race -count=1 ./internal/music ./internal/plugin
+          go test -race -count=1 -v ./internal/plugin -run '^TestCompanionLoadBuiltBundle$'
+          go test -race -count=1 ./internal/player
+          go test -race -count=1 ./internal/app -run '^TestAIDJ'

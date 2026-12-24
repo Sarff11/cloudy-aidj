@@ -161,15 +161,41 @@ jobs:
             git commit --amend --no-edit
           fi
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.fetch.outputs.merged == 'true' || github.event.inputs.force_release == 'true'
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.fetch.outputs.merged == 'true' || github.event.inputs.force_release == 'true'
+        with:
+          version: "12.18.0"
+
+      - name: Build cloudy-netease-aidj plugin bundle
+        if: steps.fetch.outputs.merged == 'true' || github.event.inputs.force_release == 'true'
+        run: |
+          set -euo pipefail
+          plugin_dir="$RUNNER_TEMP/cloudy-netease-aidj"
+          rm -rf "$plugin_dir"
+          git clone --depth 1 --branch main https://github.com/Sarff11/cloudy-netease-aidj.git "$plugin_dir"
+          cd "$plugin_dir"
+          pnpm install --frozen-lockfile
+          pnpm build
+          test -f "$plugin_dir/dist/plugin/plugin.json"
+          test -f "$plugin_dir/dist/plugin/index.js"
+
       - name: Verify vet and AI DJ tests
         if: steps.fetch.outputs.merged == 'true' || github.event.inputs.force_release == 'true'
+        env:
+          CLOUDY_NETEASE_PLUGIN_DIR: ${{ runner.temp }}/cloudy-netease-aidj/dist/plugin
         run: |
           set -euo pipefail
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./internal/... ./scripts/...
           go test -race -count=1 ./internal/music ./internal/plugin
-          go test -race -count=1 ./internal/player -run 'TestDJ|TestMultiClip|TestSkipFades'
-          go test -count=1 ./internal/player
-          go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar|TestMainSource|TestUpdateFeed|TestFeedOf|TestBoard'
+          go test -race -count=1 -v ./internal/plugin -run '^TestCompanionLoadBuiltBundle$'
+          go test -race -count=1 ./internal/player
+          go test -race -count=1 ./internal/app -run '^TestAIDJ'
+          go test -count=1 ./internal/app -run 'TestRoam|TestPlugin|TestPlayerBar|TestMainSource|TestUpdateFeed|TestFeedOf|TestBoard'
 
       - name: Push merged main
         if: steps.fetch.outputs.merged == 'true'
