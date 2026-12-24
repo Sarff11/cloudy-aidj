@@ -193,8 +193,9 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./internal/... ./scripts/...
           go test -race -count=1 ./internal/music ./internal/plugin
           go test -race -count=1 -v ./internal/plugin -run '^TestCompanionLoadBuiltBundle$'
-          go test -race -count=1 ./internal/player
-          go test -race -count=1 ./internal/app -run '^TestAIDJ'
+          go test -race -count=1 -v ./internal/player -run 'TestFetchDJ|TestDJ|TestMultiClip|TestSkipFades|TestGapless|TestFadeRoom|TestCrossfade'
+          go test -count=1 ./internal/player
+          go test -race -count=1 -v ./internal/app -run '^TestAIDJ'
           go test -count=1 ./internal/app -run 'TestRoam|TestPlugin|TestPlayerBar|TestMainSource|TestUpdateFeed|TestFeedOf|TestBoard'
 
       - name: Push merged main

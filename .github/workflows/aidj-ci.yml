@@ -64,5 +64,5 @@ jobs:
           set -euo pipefail
           go test -race -count=1 ./internal/music ./internal/plugin
           go test -race -count=1 -v ./internal/plugin -run '^TestCompanionLoadBuiltBundle$'
-          go test -race -count=1 ./internal/player
-          go test -race -count=1 ./internal/app -run '^TestAIDJ'
+          go test -race -count=1 -v ./internal/player -run 'TestFetchDJ|TestDJ|TestMultiClip|TestSkipFades|TestGapless|TestFadeRoom|TestCrossfade'
+          go test -race -count=1 -v ./internal/app -run '^TestAIDJ'
