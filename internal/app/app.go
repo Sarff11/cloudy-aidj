@@ -527,6 +527,7 @@ func Run() error {
 		close(ready)
 	}()
 	mygo.App.WhenReady(func() {
+		catchCrashes() // App.Run had them written to the framework's log
 		a.settings = loadSettings()
 		if isolatedProfile {
 			a.settings.GlobalKeys = false

@@ -21,12 +21,21 @@ import (
 // the version, the system and when it started; the runtime adds to it
 // only as the app dies. The next run finds more than that line there and
 // moves it to the end of crash.log, which so holds the crashes alone.
+//
+// The framework has a crash log of its own, logs/crash.log, which names
+// neither the version nor the time, and has the runtime write there as
+// App.Run starts: catchCrashes takes it back once the app is ready. What
+// ends the app in between, as Run brings the system's side up, is there.
 
 const (
 	crashName    = "crash.log"
 	crashCurrent = "crash.current"
 	crashMax     = 1 << 20 // bytes; past it the log moves to crash.log.1
 )
+
+// crashFile is this run's crash.current, open to its end; nil if it could
+// not be made.
+var crashFile *os.File
 
 // startCrashLog sends what the runtime prints as the app dies to
 // crash.current in the user data directory, after keeping what the last
@@ -37,14 +46,16 @@ func startCrashLog() {
 	if err != nil {
 		return
 	}
-	f := openCrashLog(dir, crashHeader(mygo.App.Version(), time.Now()))
-	if f == nil {
-		return
+	crashFile = openCrashLog(dir, crashHeader(mygo.App.Version(), time.Now()))
+	catchCrashes()
+}
+
+// catchCrashes has the runtime write to crashFile as the app dies. Call it
+// again once the app is ready, as App.Run had it write elsewhere.
+func catchCrashes() {
+	if crashFile != nil {
+		debug.SetCrashOutput(crashFile, debug.CrashOptions{})
 	}
-	// The file stays open to the end: the runtime writes to it as the app
-	// dies.
-	debug.SetCrashOutput(f, debug.CrashOptions{})
-	f.Close() // SetCrashOutput holds its own copy of the descriptor
 }
 
 // crashHeader is the line a run's crash.current starts with.
