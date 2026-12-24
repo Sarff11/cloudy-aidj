@@ -165,6 +165,13 @@ type Player struct {
 	// DJPrefetch, if set, warms Douhua intro commentary metadata for upcoming
 	// tracks in a single batched lookup.
 	DJPrefetch func(tracks []music.Track)
+	// DJDuckGain, if set, returns the music bed multiplier (0.08..0.70) while a
+	// companion intro voiceover is speaking.
+	DJDuckGain func() float64
+	// DJIntroGap, if set, returns how many subsequent songs skip intro
+	// commentary after an intro plays (0 = every eligible song, 2 = at most 1
+	// intro every 3 songs).
+	DJIntroGap func() int
 
 	ending  *ending       // how the track playing ends, measured or on its way
 	endWait int           // the load whose end is looked at again in a moment (due)
@@ -182,6 +189,7 @@ type Player struct {
 	deck       *deck         // the last of the sound of the track playing
 	djOverlay  *djOverlay    // Douhua intro voiceover mixed over the song's opening
 	djCache    djIntroCache  // in-memory prefetch cache for upcoming Douhua intros
+	djSkipLeft int           // quiet songs remaining before the next intro (low frequency mode)
 	armed      *armed        // the end of the track playing, set to fade out
 	tail       *tail         // the track before, fading out under this one
 
@@ -1224,7 +1232,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 		p.opened(gen, t, pre.info, pre.s, pre.djIntro, pre.err, skipped, direction, crossIn)
 		return
 	}
-	wantIntro := from == 0 && retries == 0 && (t.HasDJIntro() || p.wantDJCompanion(t))
+	wantIntro := from == 0 && retries == 0 && p.wantIntroFor(t)
 	go func() {
 		var info *Stream
 		var s stream
@@ -1332,7 +1340,7 @@ func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, introPCM
 	p.deck, p.armed, p.djOverlay = dk, nil, nil
 	var src audio.Decoder = dk
 	if introPCM != nil && p.pending == 0 {
-		ov := newDJOverlay(dk, introPCM, p.gain, p.Normalize != nil && p.Normalize(), func() {
+		ov := newDJOverlayWithDuck(dk, introPCM, p.gain, p.Normalize != nil && p.Normalize(), p.djDuckGain(), func() {
 			p.post(func() {
 				if gen == p.gen && p.Changed != nil {
 					p.Changed()
@@ -1341,6 +1349,9 @@ func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, introPCM
 		})
 		p.djOverlay = ov
 		src = ov
+		p.djSkipLeft = p.djIntroGap()
+	} else if p.pending == 0 && !t.IsEpisode() && p.djSkipLeft > 0 {
+		p.djSkipLeft--
 	}
 	p.out = audio.NewPlayer(src)
 	// Coming in under the one before, its deck brings it in on the frame

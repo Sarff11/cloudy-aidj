@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 270" width="960" height="270" role="img" aria-label="Cloudy 私人DJ 插件安装与设为主音源四步指南">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E1117" />
+      <stop offset="55%" stop-color="#141923" />
+      <stop offset="100%" stop-color="#10151F" />
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E2534" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#151A25" stop-opacity="0.92" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#54D236" />
+      <stop offset="100%" stop-color="#60A5FA" />
+    </linearGradient>
+  </defs>
+
+  <rect width="960" height="270" rx="18" fill="url(#bg)" />
+  <rect x="0.75" y="0.75" width="958.5" height="268.5" rx="17.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="34" y="42" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="17" font-weight="700">安装增强版网易云插件并设为主音源</text>
+  <rect x="756" y="24" width="170" height="24" rx="12" fill="#54D236" fill-opacity="0.14" stroke="#54D236" stroke-opacity="0.45" />
+  <text x="841" y="40" text-anchor="middle" fill="#6EE755" font-family="Consolas, 'SFMono-Regular', monospace" font-size="11.5" font-weight="600">id: netease-aidj</text>
+
+  <!-- Step 1 -->
+  <g transform="translate(34, 68)">
+    <rect width="206" height="172" rx="14" fill="url(#card)" stroke="#FFFFFF" stroke-opacity="0.1" />
+    <circle cx="28" cy="30" r="13" fill="#60A5FA" fill-opacity="0.18" stroke="#60A5FA" stroke-opacity="0.6" />
+    <text x="28" y="34.5" text-anchor="middle" fill="#93C5FD" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="700">1</text>
+    <text x="50" y="35" fill="#F8FAFC" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="14" font-weight="700">打开插件管理</text>
+    <text x="18" y="68" fill="#CBD5E1" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="12">启动 Cloudy 后进入</text>
+    <rect x="18" y="80" width="170" height="30" rx="8" fill="#0F172A" stroke="#334155" />
+    <text x="103" y="99" text-anchor="middle" fill="#E2E8F0" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="12" font-weight="600">设置 → 插件</text>
+    <text x="18" y="132" fill="#94A3B8" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11">首次启动也可直接在</text>
+    <text x="18" y="149" fill="#94A3B8" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11">「添加音源」点「添加其他插件…」</text>
+  </g>
+
+  <!-- Arrow 1->2 -->
+  <path d="M245 154 L257 154 M253 149 L258 154 L253 159" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+
+  <!-- Step 2 -->
+  <g transform="translate(263, 68)">
+    <rect width="206" height="172" rx="14" fill="url(#card)" stroke="#FFFFFF" stroke-opacity="0.1" />
+    <circle cx="28" cy="30" r="13" fill="#60A5FA" fill-opacity="0.18" stroke="#60A5FA" stroke-opacity="0.6" />
+    <text x="28" y="34.5" text-anchor="middle" fill="#93C5FD" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="700">2</text>
+    <text x="50" y="35" fill="#F8FAFC" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="14" font-weight="700">一键在线安装</text>
+    <text x="18" y="68" fill="#CBD5E1" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="12">在仓库输入框填入：</text>
+    <rect x="18" y="80" width="170" height="30" rx="8" fill="#0F172A" stroke="#60A5FA" stroke-opacity="0.45" />
+    <text x="103" y="99" text-anchor="middle" fill="#93C5FD" font-family="Consolas, 'SFMono-Regular', monospace" font-size="10.2" font-weight="600">Sarff11/cloudy-netease-aidj</text>
+    <text x="18" y="132" fill="#94A3B8" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11">或下载 Release ZIP 本地导入</text>
+    <text x="18" y="149" fill="#94A3B8" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11">不占用官方 netease 插件 ID</text>
+  </g>
+
+  <!-- Arrow 2->3 -->
+  <path d="M474 154 L486 154 M482 149 L487 154 L482 159" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+
+  <!-- Step 3 -->
+  <g transform="translate(492, 68)">
+    <rect width="206" height="172" rx="14" fill="url(#card)" stroke="#FFFFFF" stroke-opacity="0.1" />
+    <circle cx="28" cy="30" r="13" fill="#54D236" fill-opacity="0.18" stroke="#54D236" stroke-opacity="0.65" />
+    <text x="28" y="34.5" text-anchor="middle" fill="#6EE755" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="700">3</text>
+    <text x="50" y="35" fill="#F8FAFC" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="14" font-weight="700">设为主音源并登录</text>
+    <text x="18" y="68" fill="#CBD5E1" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="12">授权启用后点击按钮：</text>
+    <rect x="18" y="80" width="170" height="30" rx="8" fill="#54D236" fill-opacity="0.16" stroke="#54D236" stroke-opacity="0.55" />
+    <text x="103" y="99" text-anchor="middle" fill="#86EFAC" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">设为主平台 · 登录账号</text>
+    <text x="18" y="132" fill="#94A3B8" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11">支持扫码或导入 Cookie 登录</text>
+    <text x="18" y="149" fill="#94A3B8" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11">完整保留歌单、红心与心动模式</text>
+  </g>
+
+  <!-- Arrow 3->4 -->
+  <path d="M703 154 L715 154 M711 149 L716 154 L711 159" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+
+  <!-- Step 4 -->
+  <g transform="translate(721, 68)">
+    <rect width="205" height="172" rx="14" fill="url(#card)" stroke="#54D236" stroke-opacity="0.35" />
+    <circle cx="28" cy="30" r="13" fill="#54D236" fill-opacity="0.22" stroke="#54D236" stroke-opacity="0.75" />
+    <text x="28" y="34.5" text-anchor="middle" fill="#6EE755" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="700">4</text>
+    <text x="50" y="35" fill="#F8FAFC" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="14" font-weight="700">开启与个性化调节</text>
+    <text x="18" y="68" fill="#CBD5E1" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="12">点击底栏声波图标开启</text>
+    <rect x="18" y="80" width="169" height="30" rx="8" fill="#0F172A" stroke="#334155" />
+    <text x="102.5" y="99" text-anchor="middle" fill="#E2E8F0" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11.5" font-weight="600">设置 → 播放 → 私人DJ</text>
+    <text x="18" y="132" fill="#94A3B8" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11">可查可用性状态与失败原因</text>
+    <text x="18" y="149" fill="#94A3B8" font-family="-apple-system, 'Microsoft YaHei', sans-serif" font-size="11">可调解读频率与人声压低力度</text>
+  </g>
+
+  <rect x="34" y="254" width="892" height="3" rx="1.5" fill="url(#accent)" fill-opacity="0.55" />
+</svg>

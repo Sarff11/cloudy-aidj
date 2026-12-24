@@ -343,6 +343,13 @@ type settings struct {
 	// AIDJ enables official Douhua AI companion commentary over song intros
 	// across personal FM, official scene roaming, heart mode, and playlists.
 	AIDJ bool `json:"aidj,omitempty"`
+	// AIDJFrequency controls companion intro frequency: "low" (at most 1 per 3
+	// songs), ""/"normal" (default balanced), or "high" (per-track requests).
+	AIDJFrequency string `json:"aidjFrequency,omitempty"`
+	// AIDJDuck controls how strongly music is ducked while companion voiceover
+	// speaks, from 0 (lightest, bed 0.60) to 1 (strongest, bed 0.10). Default
+	// 0.72 maps to the classic 0.24 bed gain.
+	AIDJDuck float64 `json:"aidjDuck"`
 	// BuildUp builds a smart transition up to its drum swap, where the
 	// stems are there (performance mode).
 	BuildUp bool `json:"buildUp,omitempty"`
@@ -498,7 +505,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
+	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AIDJDuck: 0.72, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
 }
 
 func (s settings) playerGlass() bool {

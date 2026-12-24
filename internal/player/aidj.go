@@ -40,6 +40,8 @@ const (
 	djVoiceFadeInSec  = 0.025
 	djVoiceFadeOutSec = 0.040
 	djDuckGain        = 0.24
+	minDJDuckGain     = 0.08
+	maxDJDuckGain     = 0.70
 )
 
 // djHTTPTransport is swapped by tests to keep DJ audio downloads off the network.
@@ -179,6 +181,42 @@ func (p *Player) wantDJCompanion(t music.Track) bool {
 		!t.Ref().IsZero() && !t.IsEpisode() && t.LocalPath == ""
 }
 
+// wantIntroFor reports whether track t should play a companion intro overlay,
+// honoring any quiet-song gap configured by DJIntroGap.
+func (p *Player) wantIntroFor(t music.Track) bool {
+	if p.djSkipLeft > 0 {
+		return false
+	}
+	return t.HasDJIntro() || p.wantDJCompanion(t)
+}
+
+func (p *Player) djDuckGain() float64 {
+	if p.DJDuckGain == nil {
+		return djDuckGain
+	}
+	return clampDJDuckGain(p.DJDuckGain())
+}
+
+func (p *Player) djIntroGap() int {
+	if p.DJIntroGap == nil {
+		return 0
+	}
+	return max(p.DJIntroGap(), 0)
+}
+
+// ResetDJSkip clears any remaining quiet-song countdown so a frequency change
+// or toggle takes effect on the very next track.
+func (p *Player) ResetDJSkip() {
+	p.djSkipLeft = 0
+}
+
+func clampDJDuckGain(g float64) float64 {
+	if math.IsNaN(g) || math.IsInf(g, 0) || g <= 0 {
+		return djDuckGain
+	}
+	return min(max(g, minDJDuckGain), maxDJDuckGain)
+}
+
 // PrefetchDJIntros warms commentary metadata and MP3 bytes for the next few
 // upcoming tracks in the queue.
 func (p *Player) PrefetchDJIntros() {
@@ -192,7 +230,7 @@ func (p *Player) prefetchDJIntros() {
 		return
 	}
 	companion := p.DJCompanion != nil && p.DJCompanion()
-	start := max(p.at+1, 0)
+	start := max(p.at+1+p.djSkipLeft, 0)
 	warmed := 0
 	var needTracks []music.Track
 	for i := start; i < len(p.order) && (warmed < 2 || len(needTracks) < 3); i++ {
@@ -429,6 +467,7 @@ type djOverlay struct {
 	audio.Decoder
 	rate          int
 	voiceGain     float32
+	duckGain      float64
 	openFrames    int64
 	leadFrames    int64
 	voiceFrames   int64
@@ -450,6 +489,10 @@ type djOverlay struct {
 }
 
 func newDJOverlay(base audio.Decoder, intro *djVoicePCM, songGain float64, normalized bool, onVoiceDone func()) *djOverlay {
+	return newDJOverlayWithDuck(base, intro, songGain, normalized, djDuckGain, onVoiceDone)
+}
+
+func newDJOverlayWithDuck(base audio.Decoder, intro *djVoicePCM, songGain float64, normalized bool, duckGain float64, onVoiceDone func()) *djOverlay {
 	targetRate := base.SampleRate()
 	if targetRate <= 0 {
 		targetRate = intro.rate
@@ -477,6 +520,7 @@ func newDJOverlay(base audio.Decoder, intro *djVoicePCM, songGain float64, norma
 		rate:          targetRate,
 		voice:         voice,
 		voiceGain:     float32(vg),
+		duckGain:      clampDJDuckGain(duckGain),
 		openFrames:    max(openFrames, 0),
 		leadFrames:    leadFrames,
 		voiceFrames:   voiceFrames,
@@ -508,12 +552,12 @@ func (o *djOverlay) musicGainAtLocked(f int64) float64 {
 	case f < o.leadFrames:
 		span := max(o.leadFrames-o.openFrames, 1)
 		u := float64(f-o.openFrames) / float64(span)
-		return 1.0 - (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u))
+		return 1.0 - (1.0-o.duckGain)*(0.5-0.5*math.Cos(math.Pi*u))
 	case f < voiceEnd:
-		return djDuckGain
+		return o.duckGain
 	case f < totalEnd:
 		u := float64(f-voiceEnd) / float64(o.restoreFrames)
-		return djDuckGain + (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u))
+		return o.duckGain + (1.0-o.duckGain)*(0.5-0.5*math.Cos(math.Pi*u))
 	default:
 		return 1.0
 	}
@@ -572,8 +616,9 @@ func (o *djOverlay) Read(dst []float32) (int, error) {
 				}
 			}
 			vg := o.voiceGain * vEnv
-			mL := dst[2*i] * djDuckGain
-			mR := dst[2*i+1] * djDuckGain
+			duck := float32(o.duckGain)
+			mL := dst[2*i] * duck
+			mR := dst[2*i+1] * duck
 			vL := o.voice[2*vIdx] * vg
 			vR := o.voice[2*vIdx+1] * vg
 			dst[2*i] = softLimit(mL + vL)
@@ -585,7 +630,7 @@ func (o *djOverlay) Read(dst []float32) (int, error) {
 				shouldNotify = true
 			}
 			u := float64(f-voiceEnd) / float64(o.restoreFrames)
-			g := float32(djDuckGain + (1.0-djDuckGain)*(0.5-0.5*math.Cos(math.Pi*u)))
+			g := float32(o.duckGain + (1.0-o.duckGain)*(0.5-0.5*math.Cos(math.Pi*u)))
 			dst[2*i] *= g
 			dst[2*i+1] *= g
 		default:

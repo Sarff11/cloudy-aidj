@@ -292,3 +292,62 @@ func TestSkipFadesYieldsToDouhuaAndDropPreloadDisarms(t *testing.T) {
 		t.Fatalf("DropPreload did not clear pending fade: endFade=%d fadeInNext=%v", p.endFade, p.fadeInNext)
 	}
 }
+
+func TestDJOverlayCustomDuckGainAndSkipCadence(t *testing.T) {
+	const rate = 1000
+	dec := &stubConstDecoder{rate: rate, total: 5000, sample: 0.5}
+	voice := make([]float32, 1000*2)
+	ov := newDJOverlayWithDuck(dec, &djVoicePCM{samples: voice, rate: rate, gainDB: -4.0}, 1.0, false, 0.50, nil)
+	buf := make([]float32, 500*2)
+	if _, err := ov.Read(buf); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	// After lead (350 frames), silent voice leaves music ducked to custom 0.50 (0.5 * 0.50 = 0.25).
+	got := buf[400*2]
+	if math.Abs(float64(got)-0.25) > 0.02 {
+		t.Fatalf("custom ducked sample=%v, want ~0.25", got)
+	}
+
+	// Clamping protects against extreme or invalid duck gains.
+	if g := clampDJDuckGain(0.01); g != minDJDuckGain {
+		t.Fatalf("clamp low=%v want %v", g, minDJDuckGain)
+	}
+	if g := clampDJDuckGain(0.99); g != maxDJDuckGain {
+		t.Fatalf("clamp high=%v want %v", g, maxDJDuckGain)
+	}
+	if g := clampDJDuckGain(0); g != djDuckGain {
+		t.Fatalf("clamp zero=%v want %v", g, djDuckGain)
+	}
+
+	// Quiet-song countdown disables intro & re-enables fades until cleared.
+	p := New(func(fn func()) { fn() })
+	p.Smart = func() bool { return true }
+	p.Crossfade = func() time.Duration { return 4 * time.Second }
+	p.DJCompanion = func() bool { return true }
+	p.DJIntroGap = func() int { return 2 }
+	tr0 := music.Track{Source: music.NetEase, ID: "100", Name: "A", Duration: 180_000}
+	tr1 := music.Track{Source: music.NetEase, ID: "200", Name: "B", Duration: 180_000}
+	p.queue = []music.Track{tr0, tr1}
+	p.order = []int{0, 1}
+	p.at = 0
+	p.track = &p.queue[0]
+	p.playing = true
+	p.out = audio.NewPlayer(&stubConstDecoder{rate: 44100, total: 44100 * 60, sample: 0.2})
+	defer p.out.Close()
+	p.out.Play()
+
+	if !p.wantIntroFor(tr1) || p.skipFades(1) {
+		t.Fatal("expected intro active and fades suppressed when djSkipLeft==0")
+	}
+	p.djSkipLeft = p.djIntroGap()
+	if p.wantIntroFor(tr1) {
+		t.Fatal("expected wantIntroFor false while djSkipLeft>0")
+	}
+	if !p.skipFades(1) {
+		t.Fatal("expected fades allowed while djSkipLeft>0")
+	}
+	p.ResetDJSkip()
+	if !p.wantIntroFor(tr1) {
+		t.Fatal("expected wantIntroFor true after ResetDJSkip")
+	}
+}

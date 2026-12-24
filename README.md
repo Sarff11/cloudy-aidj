@@ -35,7 +35,8 @@
   <a href="#architecture">1.5.5 插件架构</a> ·
   <a href="#icons">私人DJ 图标</a> ·
   <a href="#modes">全模式与场景漫游</a> ·
-  <a href="#mixing">前奏混音原理</a> ·
+  <a href="#mixing">前奏混音与设置</a> ·
+  <a href="#privacy">隐私说明</a> ·
   <a href="#download">安装与构建</a>
 </p>
 
@@ -74,7 +75,7 @@ Cloudy `1.5.5` 起全面转向开源多源播放器架构，本项目也已完�
 <br />
 
 <div align="center">
-  <img src="docs/aidj/promo-demo.gif" alt="Cloudy · 私人DJ 开关切换与前奏实时叠加混音演示" width="100%" />
+  <img src="docs/aidj/promo-demo.webp" alt="Cloudy · 私人DJ 开关切换与前奏实时叠加混音演示" width="100%" />
 </div>
 
 <br />
@@ -116,7 +117,7 @@ Cloudy `1.5.5` 起全面转向开源多源播放器架构，本项目也已完�
 
 <a id="mixing"></a>
 
-## 前奏实时叠加混音与纯净隔离
+## 前奏实时叠加混音与稳定性设置
 
 <div align="center">
   <img src="docs/aidj/promo-intro-mix.svg" alt="音乐前奏实时叠加混音 · 声学包络架构" width="100%" />
@@ -124,9 +125,20 @@ Cloudy `1.5.5` 起全面转向开源多源播放器架构，本项目也已完�
 
 <br />
 
-- **多段原声连播 + 丝滑侧链感**：支持多段豆花语音（如历史听歌记忆 + 乐评点评）以 `120ms` 自然换气无缝拼接；原曲前 `0.12s` 自然起声后经 `0.23s` 余弦平滑压低至伴奏层，解读结束后 `1.20s` 平滑回升，并自动匹配「音量均衡」增益与软限幅防削波。
+- **多段原声连播 + 可调人声压低力度**：支持多段豆花语音（如历史听歌记忆 + 乐评点评）以 `120ms` 自然换气无缝拼接；原曲前 `0.12s` 自然起声后经 `0.23s` 余弦平滑压低至伴奏层，解读结束后 `1.20s` 平滑回升，并可在 **设置 → 播放 → 私人DJ** 中通过滑块调节 **人声压低力度**（`0%–100%`，默认 `72%`）。
+- **三档解读频率可调**：在 **设置 → 播放 → 私人DJ → 解读频率** 支持切换 **偶尔**（每 3 首最多解读 1 次）、**标准**（默认批量获取、命中即播）与 **高频**（逐首独立请求以减少官方批处理频控，尽量每首都解读）。
 - **智能混音 / 淡入淡出全路径避让**：自然播完切歌与手动点击切歌均自动避让私人DJ 解读；歌曲临近结尾才开启私人DJ 时也会自动撤防已挂起的过渡效果，彻底消除串音与开口吃音。
-- **严格隐私与数据隔离**：签名语音链接与解码缓存仅驻留内存（`Track.DJIntro` 带 `json:"-"`），绝不写入 `session.json`、听歌历史或本地缓存，不触发红心、评论与打卡；退出登录、切换账号时立即清空缓存，进入「一起听」期间自动暂挂并在退出后恢复。
+- **接口异常静默降级与状态自检**：若网易云接口临时波动或协议变更，播放过程自动静默降级并在连续失败时进入指数退避（不弹窗打扰、不阻塞切歌）；可随时在 **设置 → 播放 → 私人DJ → 可用性状态** 查看当前状态与最近一次失败原因，并一键 **重新检测**。
+
+---
+
+<a id="privacy"></a>
+
+## 隐私与数据说明
+
+- **仅驻留内存，绝不落盘**：签名语音链接与解码后的 MP3 音频缓冲仅存于内存（`Track.DJIntro` 标注 `json:"-"`），绝不写入 `session.json`、听歌历史或本地歌曲/下载缓存，也不触发红心、评论或听歌打卡。
+- **即时中断与清理**：退出登录、切换账号时立即中断当前解读并彻底清空内存缓存；进入「一起听」期间自动暂挂私人DJ、退出后自动恢复。
+- **零第三方中转**：仅使用你本机已登录的网易云会话直连网易云官方接口及可信音频 CDN（`*.music.126.net` / `*.music.163.com`），不经过任何第三方服务器，不收集或上传任何用户数据。
 
 ---
 
@@ -134,10 +146,18 @@ Cloudy `1.5.5` 起全面转向开源多源播放器架构，本项目也已完�
 
 ## 安装与本地构建
 
-### 1. 安装本体与增强版网易云插件
-1. 前往 [Releases](https://github.com/Sarff11/cloudy-aidj/releases/latest) 下载并安装最新 Windows 版 Cloudy（软件内更新源已独立指向本仓库）。
+### 1. 安装本体与增强版网易云插件（设为主音源）
+
+<div align="center">
+  <img src="docs/aidj/install-steps.svg" alt="安装增强版网易云插件并设为主音源四步指南" width="100%" />
+</div>
+
+<br />
+
+1. 前往 [Releases](https://github.com/Sarff11/cloudy-aidj/releases/latest) 下载并安装最新 Windows 版 Cloudy（软件内更新源与更新说明已独立指向本仓库）。
 2. 启动后在「添加音源」页点击 **添加其他插件…**（或在 **设置 → 插件** 中安装），输入仓库名 **`Sarff11/cloudy-netease-aidj`** 在线安装（也可前往 [cloudy-netease-aidj Releases](https://github.com/Sarff11/cloudy-netease-aidj/releases/latest) 下载 ZIP 本地导入）。
-3. 授权启用 **网易云音乐 · 私人DJ**，点击 **设为主平台** 并登录网易云账号，随后点击播放栏 / 正在播放页 / 私人 FM 页的 **私人DJ** 图标即可开启。
+3. 授权启用 **网易云音乐 · 私人DJ**（独立插件 ID `netease-aidj`，不与上游官方插件冲突），点击 **设为主平台** 并扫码或导入 Cookie 登录网易云账号。
+4. 点击播放栏 / 正在播放页 / 私人 FM 页的 **私人DJ** 图标开启；如需调整 **解读频率**、**人声压低力度** 或检测接口状态，请前往 **设置 → 播放 → 私人DJ**。
 
 ### 2. 本地构建与测试（环境要求：Go，版本见 `go.mod`）
 
@@ -154,7 +174,7 @@ powershell -ExecutionPolicy Bypass -File scripts/sync-and-install.ps1 -SyncUpstr
 ```sh
 go vet ./internal/... ./scripts/...
 go test -count=1 ./internal/music ./internal/plugin ./internal/player
-go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar|TestMainSource'
+go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar|TestMainSource|TestUpdateFeed|TestFeedOf|TestBoard|TestChannel|TestSettings'
 ```
 
 - **云端自动同步**：[.github/workflows/sync-upstream.yml](.github/workflows/sync-upstream.yml) 每日检测上游新版本、保留本仓库更新源与文档、执行 `go vet` 与 `-race` 并发测试，并自动发布 Windows 安装包。

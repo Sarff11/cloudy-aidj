@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,7 +16,7 @@ import (
 	"github.com/nya-owo/cloudy/internal/music"
 )
 
-var errAIDJUnsupported = errors.New("当前主平台插件不支持私人DJ，请安装或切换支持私人DJ的网易云插件")
+var errAIDJUnsupported = errors.New("当前主平台插件不支持私人DJ，请安装或切换支持伴听扩展的音源插件")
 
 // Test hooks so unit tests stay off the network.
 var (
@@ -68,9 +71,32 @@ var (
 const (
 	aidjHitTTL       = 15 * time.Minute
 	aidjMissTTL      = 5 * time.Minute
+	aidjHighMissTTL  = 90 * time.Second
 	aidjCacheMax     = 64
 	aidjBatchMax     = 8
 	aidjFetchTimeout = 10 * time.Second
+
+	aidjFreqLow    = "low"
+	aidjFreqNormal = "normal"
+	aidjFreqHigh   = "high"
+)
+
+type aidjStatusKind int
+
+const (
+	aidjStatusUnknown aidjStatusKind = iota
+	aidjStatusReady
+	aidjStatusDegraded
+)
+
+var (
+	aidjFreqValues = []string{aidjFreqLow, aidjFreqNormal, aidjFreqHigh}
+	aidjFreqLabels = []string{"偶尔", "标准", "高频"}
+	aidjFreqTips   = []string{
+		"每 3 首最多解读 1 次，轻松不打扰",
+		"按默认节奏批量获取，命中即播",
+		"逐首独立请求以减少官方频控，尽量每首都解读",
+	}
 )
 
 type djIntroSlot struct {
@@ -90,6 +116,13 @@ type aidjIntroCache struct {
 	gen     uint64
 	entries map[music.Ref]*djIntroSlot
 	order   []djIntroOrderItem
+
+	status           aidjStatusKind
+	lastOK           time.Time
+	lastErr          string
+	lastErrAt        time.Time
+	consecutiveFails int
+	cooldownUntil    time.Time
 }
 
 // aidjState keeps the in-memory Douhua companion cache pointer and verification
@@ -99,6 +132,177 @@ type aidjState struct {
 	verifying bool
 	verifyGen int
 	cache     *aidjIntroCache
+}
+
+// aidjDuckGain maps the settings slider (0..1) into the player's music-bed
+// multiplier (0.60..0.10). Default 0.72 maps to the classic 0.24 duck level.
+func aidjDuckGain(strength float64) float64 {
+	if math.IsNaN(strength) || math.IsInf(strength, 0) {
+		strength = 0.72
+	}
+	strength = min(max(strength, 0), 1)
+	return 0.60 - 0.50*strength
+}
+
+func (a *app) aidjFreqMode() string {
+	switch a.settings.AIDJFrequency {
+	case aidjFreqLow:
+		return aidjFreqLow
+	case aidjFreqHigh:
+		return aidjFreqHigh
+	default:
+		return aidjFreqNormal
+	}
+}
+
+func (a *app) aidjFreqIndex() int {
+	switch a.aidjFreqMode() {
+	case aidjFreqLow:
+		return 0
+	case aidjFreqHigh:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func (a *app) aidjBatchSize() int {
+	if a.aidjFreqMode() == aidjFreqHigh {
+		return 1
+	}
+	return aidjBatchMax
+}
+
+func (a *app) aidjMissTTLDuration() time.Duration {
+	if a.aidjFreqMode() == aidjFreqHigh {
+		return aidjHighMissTTL
+	}
+	return aidjMissTTL
+}
+
+func (a *app) aidjIntroGap() int {
+	if a.aidjFreqMode() == aidjFreqLow {
+		return 2
+	}
+	return 0
+}
+
+func (a *app) setAIDJFrequency(freq string) {
+	if freq != aidjFreqLow && freq != aidjFreqHigh {
+		freq = aidjFreqNormal
+	}
+	if a.aidjFreqMode() == freq && a.settings.AIDJFrequency == freq {
+		return
+	}
+	a.settings.AIDJFrequency = freq
+	a.changed()
+	if a.pl != nil {
+		a.pl.ResetDJSkip()
+		a.pl.DropPreload()
+		if a.aidjEnabled() {
+			a.pl.PrefetchDJIntros()
+		}
+	}
+}
+
+func sanitizeAIDJErr(err error) string {
+	if err == nil {
+		return ""
+	}
+	switch {
+	case errors.Is(err, music.ErrSignIn):
+		return "登录状态已失效，请重新登录账号"
+	case errors.Is(err, errAIDJUnsupported):
+		return "当前主平台插件不支持伴听扩展"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "接口响应超时，已静默降级"
+	}
+	msg := refusal(err)
+	if msg == "" {
+		msg = err.Error()
+	}
+	msg = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(msg))
+	if r := []rune(msg); len(r) > 80 {
+		msg = string(r[:80]) + "…"
+	}
+	return msg
+}
+
+func aidjBackoff(consecutive int, authErr bool) time.Duration {
+	if authErr {
+		return 2 * time.Minute
+	}
+	switch {
+	case consecutive <= 1:
+		return 0
+	case consecutive == 2:
+		return 30 * time.Second
+	case consecutive == 3:
+		return 2 * time.Minute
+	case consecutive == 4:
+		return 5 * time.Minute
+	default:
+		return 10 * time.Minute
+	}
+}
+
+func (c *aidjIntroCache) recordOK(now time.Time) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	changed := c.status != aidjStatusReady || c.lastErr != "" || !c.cooldownUntil.IsZero()
+	c.status = aidjStatusReady
+	c.lastOK = now
+	c.lastErr = ""
+	c.lastErrAt = time.Time{}
+	c.consecutiveFails = 0
+	c.cooldownUntil = time.Time{}
+	c.mu.Unlock()
+	return changed
+}
+
+func (c *aidjIntroCache) recordFailure(err error, now time.Time, backoff bool) (changed bool, cooled bool) {
+	if c == nil || err == nil {
+		return false, false
+	}
+	msg := sanitizeAIDJErr(err)
+	authErr := errors.Is(err, music.ErrSignIn)
+	c.mu.Lock()
+	prevStatus, prevErr := c.status, c.lastErr
+	c.status = aidjStatusDegraded
+	c.lastErr = msg
+	c.lastErrAt = now
+	if backoff {
+		c.consecutiveFails++
+		if d := aidjBackoff(c.consecutiveFails, authErr); d > 0 {
+			c.cooldownUntil = now.Add(d)
+			cooled = true
+		}
+	}
+	changed = prevStatus != c.status || prevErr != c.lastErr
+	c.mu.Unlock()
+	return changed, cooled
+}
+
+func (c *aidjIntroCache) clearCooldown() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.consecutiveFails = 0
+	c.cooldownUntil = time.Time{}
+	c.mu.Unlock()
+}
+
+func (c *aidjIntroCache) snapshot() (status aidjStatusKind, lastErr string, lastErrAt, cooldownUntil time.Time) {
+	if c == nil {
+		return aidjStatusUnknown, "", time.Time{}, time.Time{}
+	}
+	c.mu.Lock()
+	status, lastErr, lastErrAt, cooldownUntil = c.status, c.lastErr, c.lastErrAt, c.cooldownUntil
+	c.mu.Unlock()
+	return status, lastErr, lastErrAt, cooldownUntil
 }
 
 // useAIDJ connects the player's Douhua companion callbacks to this app.
@@ -113,6 +317,8 @@ func (a *app) useAIDJ() {
 	a.pl.DJCompanion = a.aidjEnabled
 	a.pl.DJIntroFor = a.aidjIntroFor
 	a.pl.DJPrefetch = a.aidjPrefetch
+	a.pl.DJDuckGain = func() float64 { return aidjDuckGain(a.settings.AIDJDuck) }
+	a.pl.DJIntroGap = a.aidjIntroGap
 }
 
 // syncAIDJEnabled mirrors the main-thread companion state into an atomic flag
@@ -158,10 +364,17 @@ func (a *app) resetAIDJ() {
 		c.gen++
 		c.entries = nil
 		c.order = nil
+		c.status = aidjStatusUnknown
+		c.lastOK = time.Time{}
+		c.lastErr = ""
+		c.lastErrAt = time.Time{}
+		c.consecutiveFails = 0
+		c.cooldownUntil = time.Time{}
 		c.mu.Unlock()
 	}
 	if a.pl != nil {
 		a.pl.CancelDJOverlay()
+		a.pl.ResetDJSkip()
 		a.pl.DropPreload()
 		a.pl.ClearDJCache()
 	}
@@ -197,7 +410,7 @@ func (a *app) toggleAIDJ() {
 	if a.profile == nil {
 		a.showMain()
 		a.openLogin()
-		a.say("aidj", "请先登录网易云账号，再开启私人DJ")
+		a.say("aidj", "请先登录主平台账号，再开启私人DJ")
 		a.redraw()
 		return
 	}
@@ -206,6 +419,23 @@ func (a *app) toggleAIDJ() {
 		a.redraw()
 		return
 	}
+	a.startAIDJVerify(true)
+}
+
+// recheckAIDJ manually re-verifies companion availability from Settings without
+// toggling the listener's on/off preference, clearing any silent backoff cooldown.
+func (a *app) recheckAIDJ() {
+	if a.aidj.verifying || a.profile == nil {
+		return
+	}
+	a.startAIDJVerify(false)
+}
+
+func (a *app) startAIDJVerify(enable bool) {
+	if a.aidj.cache == nil {
+		a.aidj.cache = &aidjIntroCache{}
+	}
+	a.aidj.cache.clearCooldown()
 	a.aidj.verifyGen++
 	gen := a.aidj.verifyGen
 	a.aidj.verifying = true
@@ -215,22 +445,43 @@ func (a *app) toggleAIDJ() {
 		defer cancel()
 		err := verifyCompanion(ctx)
 		a.post(func() {
-			a.finishAIDJVerify(gen, err)
+			a.finishAIDJVerifyMode(gen, enable, err)
 		})
 	}()
 }
 
 func (a *app) finishAIDJVerify(gen int, err error) {
+	a.finishAIDJVerifyMode(gen, true, err)
+}
+
+func (a *app) finishAIDJVerifyMode(gen int, enable bool, err error) {
 	if gen != a.aidj.verifyGen {
 		return
 	}
 	a.aidj.verifying = false
+	nowTime := time.Now()
 	if err != nil {
-		msg := refusal(err)
-		if msg == "" {
-			msg = err.Error()
+		if a.aidj.cache != nil {
+			a.aidj.cache.recordFailure(err, nowTime, false)
 		}
-		a.say("aidj", msg)
+		if enable {
+			msg := refusal(err)
+			if msg == "" {
+				msg = err.Error()
+			}
+			a.say("aidj", msg)
+		}
+		a.redraw()
+		return
+	}
+	if a.aidj.cache != nil {
+		a.aidj.cache.recordOK(nowTime)
+	}
+	if !enable {
+		if a.aidjEnabled() && a.pl != nil {
+			a.pl.DropPreload()
+			a.pl.PrefetchDJIntros()
+		}
 		a.redraw()
 		return
 	}
@@ -246,6 +497,7 @@ func (a *app) finishAIDJVerify(gen int, err error) {
 		a.redraw()
 		return
 	}
+	a.pl.ResetDJSkip()
 	a.pl.DropPreload()
 	if a.pl.Current() == nil {
 		a.say("aidj", "已开启私人DJ · 正在为你调频")
@@ -266,6 +518,7 @@ func (a *app) disableAIDJ() {
 	a.settings.save()
 	if a.pl != nil {
 		a.pl.CancelDJOverlay()
+		a.pl.ResetDJSkip()
 		a.pl.DropPreload()
 	}
 	a.say("aidj", "已关闭私人DJ")
@@ -278,7 +531,7 @@ func (a *app) aidjSlotFresh(slot *djIntroSlot, now time.Time) bool {
 	}
 	select {
 	case <-slot.done:
-		ttl := aidjMissTTL
+		ttl := a.aidjMissTTLDuration()
 		if slot.intro != nil {
 			ttl = aidjHitTTL
 		}
@@ -303,6 +556,18 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 	newSlots := map[music.Ref]*djIntroSlot{}
 
 	c.mu.Lock()
+	if nowTime.Before(c.cooldownUntil) {
+		// Silent degradation during backoff: serve fresh hits from cache if any,
+		// and return immediately without blocking playback on a failing endpoint.
+		for _, tr := range tracks {
+			ref := tr.Ref()
+			if existing, ok := c.entries[ref]; ok && a.aidjSlotFresh(existing, nowTime) {
+				slots[ref] = existing
+			}
+		}
+		c.mu.Unlock()
+		return slots
+	}
 	batchGen := c.gen
 	if c.entries == nil {
 		c.entries = map[music.Ref]*djIntroSlot{}
@@ -343,20 +608,28 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 
 	if len(missing) > 0 {
 		pl := a.pl
+		batchSize := a.aidjBatchSize()
 		go func() {
-			for start := 0; start < len(missing); start += aidjBatchMax {
-				end := min(start+aidjBatchMax, len(missing))
+			cooled := false
+			for start := 0; start < len(missing); start += batchSize {
+				end := min(start+batchSize, len(missing))
 				chunk := missing[start:end]
 
 				c.mu.Lock()
 				stale := c.gen != batchGen
 				c.mu.Unlock()
-				if stale {
+				if stale || cooled {
 					doneAt := time.Now()
 					for _, tr := range chunk {
-						slot := newSlots[tr.Ref()]
+						ref := tr.Ref()
+						slot := newSlots[ref]
 						slot.at = doneAt
 						close(slot.done)
+						c.mu.Lock()
+						if c.gen == batchGen && c.entries[ref] == slot {
+							delete(c.entries, ref)
+						}
+						c.mu.Unlock()
 					}
 					continue
 				}
@@ -369,6 +642,18 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 				c.mu.Lock()
 				stale = c.gen != batchGen
 				c.mu.Unlock()
+
+				if !stale {
+					if err != nil {
+						var changed bool
+						changed, cooled = c.recordFailure(err, doneAt, true)
+						if changed {
+							a.post(a.redraw)
+						}
+					} else if c.recordOK(doneAt) {
+						a.post(a.redraw)
+					}
+				}
 
 				for _, tr := range chunk {
 					ref := tr.Ref()
@@ -478,8 +763,80 @@ func (a *app) aidjTooltip() string {
 	case a.aidjEnabled():
 		return "私人DJ已开启（覆盖私人 FM、全部场景漫游与歌单）· 点击关闭"
 	default:
-		return "开启私人DJ（网易云官方豆花原声，全模式可用）"
+		return "开启私人DJ（伴听前奏解读，全模式可用）"
 	}
+}
+
+func (a *app) aidjSettingsKey() string {
+	status, lastErr, lastErrAt, cooldownUntil := a.aidj.cache.snapshot()
+	return fmt.Sprint(
+		a.profile != nil,
+		a.settings.AIDJ,
+		a.aidj.verifying,
+		accountExtensions().Companion != nil,
+		status,
+		lastErr,
+		lastErrAt.Unix(),
+		cooldownUntil.Unix(),
+	)
+}
+
+func (a *app) aidjStatusDesc() string {
+	if accountExtensions().Companion == nil {
+		return "当前主平台插件不支持伴听扩展（可安装 Sarff11/cloudy-netease-aidj）"
+	}
+	if a.profile == nil {
+		return "未登录账号，登录后可检测并开启私人DJ"
+	}
+	if a.aidj.verifying {
+		return "正在核验豆花音色可用性…"
+	}
+	status, lastErr, lastErrAt, _ := a.aidj.cache.snapshot()
+	switch status {
+	case aidjStatusDegraded:
+		detail := lastErr
+		if detail == "" {
+			detail = "接口暂时异常"
+		}
+		if !lastErrAt.IsZero() {
+			detail += "（" + lastErrAt.Format("15:04") + "）"
+		}
+		return "接口暂时不可用，已静默降级不影响听歌 · 最近失败：" + detail
+	case aidjStatusReady:
+		if a.settings.AIDJ {
+			return "已开启 · 接口可用（已锁定豆花原声）"
+		}
+		return "已关闭 · 接口可用（豆花原声）"
+	default:
+		if a.settings.AIDJ {
+			return "已开启 · 待核验（正常切歌或点右侧按钮检测）"
+		}
+		return "已关闭 · 点击右侧可随时检测接口可用性"
+	}
+}
+
+// aidjSettingsGroup renders the Private DJ diagnostics and tuning rows inside
+// Settings -> Playback. Kept in aidj.go so ui_settings_sound.go stays a 1-line hook.
+func (a *app) aidjSettingsGroup(k *settingsKit) {
+	k.group("私人DJ", func() {
+		settingsBy(k, a.aidjSettingsKey, func(k *settingsKit) {
+			k.stateRow("可用性状态", a.aidjStatusDesc(), func() {
+				label := "重新检测"
+				if a.aidj.verifying {
+					label = "检测中…"
+				}
+				k.button("aidj-recheck", label, nil, a.aidj.verifying || a.profile == nil, false).OnClick(a.recheckAIDJ)
+			})
+		})
+		k.row("解读频率", "调节私人DJ 前奏解读的触发节奏；高频逐首独立请求以减少官方频控，偶尔模式每 3 首最多解读 1 次", func() {
+			k.pickWithTips("aidj-frequency", a.aidjFreqIndex, aidjFreqTips, func(i int) {
+				a.setAIDJFrequency(aidjFreqValues[i])
+			}, aidjFreqLabels...)
+		})
+		k.row("人声压低力度", "私人DJ 开口时压低背景音乐的程度，越高人声越突出（默认 72%，对下一首解读生效）", func() {
+			a.settingSlider("人声压低力度", &a.settings.AIDJDuck, true, k.ink)
+		})
+	})
 }
 
 // djToggleButton is the quick Douhua companion toggle shown in the player bar,

@@ -368,3 +368,142 @@ func TestAIDJFMPageUI(t *testing.T) {
 		t.Fatal("expected clicking 私人DJ pill to enable AI DJ")
 	}
 }
+
+func TestAIDJDegradedSilentBackoffAndRecheck(t *testing.T) {
+	origVerify := verifyCompanion
+	origFetch := fetchCompanionIntros
+	defer func() {
+		verifyCompanion = origVerify
+		fetchCompanionIntros = origFetch
+	}()
+
+	var fetchCalls atomic.Int32
+	fetchCompanionIntros = func(context.Context, []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		fetchCalls.Add(1)
+		return nil, errors.New("网易云暂时未能返回私人DJ内容（code=503）")
+	}
+	verifyCompanion = func(context.Context) error { return nil }
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+	posts := make(chan func(), 8)
+	a.postHook = func(fn func()) { posts <- fn }
+
+	// 1st failure records degraded state silently (no toast) without cooldown.
+	if got := a.aidjIntroFor(context.Background(), namedSong(8001, "S1")); got != nil {
+		t.Fatalf("expected nil on failed fetch, got %+v", got)
+	}
+	if a.toast != "" {
+		t.Fatalf("background fetch failure must be silent, got toast %q", a.toast)
+	}
+	status, lastErr, _, cooldown := a.aidj.cache.snapshot()
+	if status != aidjStatusDegraded || lastErr == "" || !cooldown.IsZero() {
+		t.Fatalf("after 1st fail: status=%v err=%q cooldown=%v", status, lastErr, cooldown)
+	}
+
+	// 2nd consecutive failure engages backoff cooldown; 3rd call skips network silently.
+	_ = a.aidjIntroFor(context.Background(), namedSong(8002, "S2"))
+	_, _, _, cooldown = a.aidj.cache.snapshot()
+	if cooldown.IsZero() {
+		t.Fatal("expected backoff cooldown after 2nd consecutive failure")
+	}
+	callsBefore := fetchCalls.Load()
+	_ = a.aidjIntroFor(context.Background(), namedSong(8003, "S3"))
+	if fetchCalls.Load() != callsBefore {
+		t.Fatalf("expected silent skip during cooldown: calls %d -> %d", callsBefore, fetchCalls.Load())
+	}
+	if a.toast != "" {
+		t.Fatalf("cooldown degradation must stay silent, got toast %q", a.toast)
+	}
+
+	// Recheck from Settings clears cooldown and restores Ready without changing settings.AIDJ.
+	a.settings.AIDJ = false
+	for len(posts) > 0 {
+		<-posts
+	}
+	a.recheckAIDJ()
+	select {
+	case fn := <-posts:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for recheckAIDJ post")
+	}
+	status, lastErr, _, cooldown = a.aidj.cache.snapshot()
+	if status != aidjStatusReady || lastErr != "" || !cooldown.IsZero() {
+		t.Fatalf("after recheck: status=%v err=%q cooldown=%v", status, lastErr, cooldown)
+	}
+	if a.settings.AIDJ {
+		t.Fatal("recheckAIDJ must not flip settings.AIDJ on when it was off")
+	}
+}
+
+func TestAIDJFrequencyAndDuckSettingsUI(t *testing.T) {
+	origFetch := fetchCompanionIntros
+	defer func() { fetchCompanionIntros = origFetch }()
+
+	if g := aidjDuckGain(0); g < 0.59 || g > 0.61 {
+		t.Fatalf("aidjDuckGain(0) = %v, want 0.60", g)
+	}
+	if g := aidjDuckGain(0.72); g < 0.23 || g > 0.25 {
+		t.Fatalf("aidjDuckGain(0.72) = %v, want 0.24", g)
+	}
+	if g := aidjDuckGain(1); g < 0.09 || g > 0.11 {
+		t.Fatalf("aidjDuckGain(1) = %v, want 0.10", g)
+	}
+
+	var calls atomic.Int32
+	fetchCompanionIntros = func(ctx context.Context, tracks []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		calls.Add(1)
+		return map[music.Ref]*music.DJIntro{}, nil
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+
+	// Normal mode batches 3 tracks in 1 call; high mode splits into 3 single-track calls.
+	batch := []music.Track{namedSong(9001, "A"), namedSong(9002, "B"), namedSong(9003, "C")}
+	for _, slot := range a.aidjFetchBatch(batch) {
+		<-slot.done
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("normal mode calls=%d, want 1", calls.Load())
+	}
+	a.setAIDJFrequency(aidjFreqHigh)
+	calls.Store(0)
+	batchHigh := []music.Track{namedSong(9011, "D"), namedSong(9012, "E"), namedSong(9013, "F")}
+	for _, slot := range a.aidjFetchBatch(batchHigh) {
+		<-slot.done
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("high mode calls=%d, want 3 single-track calls", calls.Load())
+	}
+	a.setAIDJFrequency(aidjFreqLow)
+	if a.aidjIntroGap() != 2 {
+		t.Fatalf("low mode gap=%d, want 2", a.aidjIntroGap())
+	}
+
+	// Playback settings page displays Private DJ diagnostics, frequency picker, and ducking slider.
+	a.settingsView.open = true
+	a.settingsView.tab = settingsPlayback
+	tt := ui.NewTester(a.view, 1200, 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	for _, want := range []string{"私人DJ", "可用性状态", "解读频率", "人声压低力度"} {
+		if !tt.HasText(want) {
+			t.Fatalf("playback settings missing %q", want)
+		}
+	}
+	if err := tt.Click("高频"); err != nil {
+		t.Fatalf("click 高频: %v", err)
+	}
+	tt.Frame()
+	if a.settings.AIDJFrequency != aidjFreqHigh {
+		t.Fatalf("AIDJFrequency=%q after clicking 高频, want %q", a.settings.AIDJFrequency, aidjFreqHigh)
+	}
+}
