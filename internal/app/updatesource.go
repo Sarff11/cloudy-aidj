@@ -20,7 +20,7 @@ import (
 )
 
 // releasesURL is where Cloudy's releases are.
-const releasesURL = "https://github.com/nya-owo/cloudy/releases/"
+const releasesURL = "https://github.com/Sarff11/cloudy-aidj/releases/"
 
 // manifestName is the manifest of the updates for a system.
 //

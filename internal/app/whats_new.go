@@ -53,18 +53,32 @@ func (w *whatsNewState) cards() bool { return w.plugin || w.group || w.call || w
 // releaseRepo is where the releases, and their notes, are.
 const releaseRepo = "nya-owo/cloudy"
 
+// updateNotesRepo is this fork, where its own releases and their notes are:
+// its tags are v<version>, previews included (sync-upstream.yml).
+const updateNotesRepo = "Sarff11/cloudy-aidj"
+
 // fetchReleaseNotes asks GitHub for the notes of version's release, for an
 // update the app did not install itself; tests swap it.
 var fetchReleaseNotes = func(ctx context.Context, version string) (string, error) {
-	url := "https://api.github.com/repos/" + releaseRepo + "/releases/tags/" + releaseTag(version)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	get := func(tag string) (*http.Response, error) {
+		url := "https://api.github.com/repos/" + updateNotesRepo + "/releases/tags/" + tag
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		return http.DefaultClient.Do(req)
+	}
+	res, err := get("v" + strings.TrimPrefix(version, "v"))
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", err
+	if res.StatusCode == http.StatusNotFound && isPreview(version) {
+		// Previews built by preview.yml are tagged preview-<version>.
+		res.Body.Close()
+		if res, err = get(releaseTag(version)); err != nil {
+			return "", err
+		}
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -210,7 +224,7 @@ func (a *app) whatsNewDialog() {
 				})
 				when(func() bool { return !w.loading && w.notes == "" }, func() {
 					settingButton(ink, "在 GitHub 查看", nil, false, false).OnClick(func() {
-						mygo.Shell.OpenExternal("https://github.com/" + releaseRepo + "/releases/tag/" + releaseTag(w.version))
+						mygo.Shell.OpenExternal("https://github.com/" + updateNotesRepo + "/releases/tag/v" + strings.TrimPrefix(w.version, "v"))
 					})
 				})
 				primaryButton("知道了", nil).OnClick(close)

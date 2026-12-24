@@ -169,7 +169,7 @@ jobs:
           go test -race -count=1 ./internal/music ./internal/plugin
           go test -race -count=1 ./internal/player -run 'TestDJ|TestMultiClip|TestSkipFades'
           go test -count=1 ./internal/player
-          go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar|TestMainSource'
+          go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar|TestMainSource|TestUpdateFeed|TestFeedOf|TestBoard'
 
       - name: Push merged main
         if: steps.fetch.outputs.merged == 'true'
