@@ -416,6 +416,12 @@ mean:
 | | `send` | `room`, `report` | `null` |
 | | `replace` | `room`, `list` | `null` |
 | | `end` | `room` | `RoomTotals` |
+| `companion` | `verify` | | `null` |
+| | `intros` | `ids` | `{ [id]: DJIntro }` |
+
+`companion` intro audio URLs must use HTTPS with no embedded credentials.
+Cloudy keeps `DJIntro` values strictly in memory (`json:"-"`) and never
+persists them to disk, sessions, or listening history.
 
 Set `system: true` on a `User` representing a service account, especially
 in `messages.conversations`. Cloudy skips these users when suggesting

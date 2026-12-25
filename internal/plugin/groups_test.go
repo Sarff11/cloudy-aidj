@@ -513,3 +513,45 @@ func TestUploadUndeclared(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Companion extension routes verify and batched intros through cloudy.companion and rejects non-HTTPS audio URLs.
+func TestCompanionGroup(t *testing.T) {
+	const script = `export const cloudy = {
+		companion: {
+			verify() { return null; },
+			intros({ids}) {
+				return Object.fromEntries(ids.map((id) => [id, {
+					audioUrl: "https://cdn.example.com/" + id + ".mp3",
+					voice: "voice-1",
+					durationMs: 4200,
+					gainDb: -4.0,
+					clips: [{audioUrl: "https://cdn.example.com/" + id + ".mp3", durationMs: 4200, gainDb: -4.0}]
+				}]));
+			},
+		},
+	};`
+	p := loadTest(t, `{"id":"comp","cloudy":{"api":1,"extensions":{"companion":1}}}`, script)
+	comp := p.Ext().Companion
+	if comp == nil {
+		t.Fatalf("expected Companion extension, got %v", p.Info().Extensions)
+	}
+	if err := comp.Verify(t.Context()); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	intros, err := comp.Intros(t.Context(), []string{"101", "202"})
+	if err != nil {
+		t.Fatalf("Intros: %v", err)
+	}
+	if len(intros) != 2 || intros["101"] == nil || intros["101"].Voice != "voice-1" || len(intros["101"].IntroClips()) != 1 {
+		t.Fatalf("unexpected intros: %+v", intros)
+	}
+	tr := music.Track{ID: "101", DJIntro: intros["101"]}
+	if !tr.HasDJIntro() {
+		t.Fatalf("expected HasDJIntro true for %+v", intros["101"])
+	}
+	for _, bad := range []string{"http://cdn.example.com/a.mp3", "https://user:pass@cdn.example.com/a.mp3", "https:///a.mp3", "file:///a.mp3"} {
+		if music.ValidDJAudioURL(bad) {
+			t.Fatalf("ValidDJAudioURL(%q) = true, want false", bad)
+		}
+	}
+}

@@ -331,9 +331,12 @@ Cloudy 调用 `cloudy.<组>.<函数>`，同样传一个对象。下面是版本 
 | | `send` | `room`、`report` | `null` |
 | | `replace` | `room`、`list` | `null` |
 | | `end` | `room` | `RoomTotals` |
+| `companion` | `verify` | | `null` |
+| | `intros` | `ids` | `{ [id]: DJIntro }` |
 
 补充说明：
 
+- `companion` 的前奏解读音频 URL 必须是 HTTPS 且不含内嵌凭据；Cloudy 只在内存里保留 `DJIntro`（`json:"-"`），不会写入磁盘、会话或听歌记录。
 - 代表服务号的 `User` 要设 `system: true`，尤其是在 `messages.conversations` 里。Cloudy 推荐「一起听」邀请对象时会跳过它们。不写就是 false。
 - `radio.fm` 的 `mode` 可以是 `DEFAULT`（平常的推荐）、`FAMILIAR` 或 `EXPLORE`；空字符串也是平常的推荐。
 - `messages.send` 的 `message.kind` 是 `text` 或 `sticker`。文字消息带 `text`。历史记录里用 `echoText` 返回原始纯文本，用来和本地刚发出的消息对上；卡片、表情和兜底文字不要带它。表情条目可以设 `classic`，表示方形的经典表情。表情消息带 `sticker`，包括来源 ID 和分组。收到的表情消息带 `sticker`，兜底的 `text` 用 `"[表情]"`。收到的消息还可以带歌曲、专辑或歌单卡片。历史记录的游标为 0 表示从最新的消息开始。用 `authoritative` 和 `exhausted` 区分「这一段已经完整」和「还有下一页」。
