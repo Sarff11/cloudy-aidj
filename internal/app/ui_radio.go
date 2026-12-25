@@ -358,6 +358,30 @@ func (a *app) fmPage() {
 	})
 }
 
+const (
+	fmCoverMost   = 232 // the FM card's cover, where the page has room
+	fmCoverLeast  = 160
+	fmCoverBeside = 36  // how far the next cover shows beside it
+	fmWordsLeast  = 220 // the four buttons, and a title of a few words
+)
+
+// fmFit is how large the FM card's cover is in a card w wide, the padding at
+// the card's sides and the gap after the covers: in a narrow window they give
+// way, so that the buttons stay on the card.
+func fmFit(w float32) (cover, side, gap float32) {
+	side, gap = 40, 40
+	if w < 2*side+fmCoverMost+fmCoverBeside+gap+fmWordsLeast {
+		side, gap = 28, 28
+	}
+	return min(max(w-2*side-fmCoverBeside-gap-fmWordsLeast, fmCoverLeast), fmCoverMost), side, gap
+}
+
+// fmCoverSize is the cover's size on the page as it is.
+func (a *app) fmCoverSize() float32 {
+	cover, _, _ := fmFit(a.pageWidth() - 2*pagePad)
+	return cover
+}
+
 // fmCard shows the song the FM plays, or how to start it.
 func (a *app) fmCard() {
 	pl := a.pl
@@ -376,7 +400,7 @@ func (a *app) fmCard() {
 		return backdrop(a.art.get(sizedImage(t.Album.ImageURL, 600), true))
 	}))
 	in := nArtIn(func() bool { return pic.Get() != nil })
-	card := ui.Box().Style(s.Height(320), s.Radius(26), s.Background(s.Hex("#232328")), s.TextColor(white),
+	card := ui.Box().Style(s.Height(func() float32 { return a.fmCoverSize() + 88 }), s.Radius(26), s.Background(s.Hex("#232328")), s.TextColor(white),
 		s.Shadow(s.BoxShadow{Y: 18, Blur: 44, Spread: -16, Color: pal.cardShade}))
 	card.Children(func() {
 		ui.Show(func() bool { return in.Get() < 1 }, func() {
@@ -389,7 +413,11 @@ func (a *app) fmCard() {
 				{Color: s.RGBA(0, 0, 0, 0.35), At: 0},
 				{Color: s.RGBA(0, 0, 0, 0.1), At: 1},
 			}}))
-		ui.Row().Style(fills, s.Padding(36, 40), s.Gap(40), s.Align(s.Center)).Children(func() {
+		room := now(func() s.Attr {
+			_, side, gap := fmFit(a.pageWidth() - 2*pagePad)
+			return s.Of(s.Padding(36, side), s.Gap(gap))
+		})
+		ui.Row().Style(fills, s.Dynamic(room), s.Align(s.Center)).Children(func() {
 			a.fmCovers(tr)
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -499,7 +527,7 @@ const (
 
 // fmCovers lets the next queued cover come forward as the current one leaves.
 func (a *app) fmCovers(tr func() *music.Track) {
-	const size = 232
+	size := now(a.fmCoverSize)
 	c := ui.Current()
 	// The covers there are, from the back of the stack to the front.
 	slots := ui.NewMemoFunc(now(func() []fmCoverSlot {
@@ -548,7 +576,7 @@ func (a *app) fmCovers(tr func() *music.Track) {
 	}), nil)
 	move := ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: fmCoverMove})
 	leave := ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: fmCoverLeave})
-	ui.Box().Style(s.Width(size+36), s.Height(size), s.Shrink(0)).Children(func() {
+	ui.Box().Style(s.Width(func() float32 { return size() + fmCoverBeside }), s.Height(size), s.Shrink(0)).Children(func() {
 		when(func() bool { return tr() == nil }, func() {
 			ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), square(size), s.Radius(14), s.Background(white.Alpha(0.12)), centered).Children(func() {
 				ui.Icon(iconRadio).Style(square(64), s.TextColor(white.Alpha(0.85)))
@@ -586,7 +614,7 @@ func (a *app) fmCovers(tr func() *music.Track) {
 			pose := now(func() s.Attr {
 				switch slot().role {
 				case fmCoverNext:
-					return s.Of(s.X(34), s.Y(0), s.Scale(float32(size-32)/size), s.Rotate(4), s.Opacity(1), move)
+					return s.Of(s.X(34), s.Y(0), s.Scale((size()-32)/size()), s.Rotate(4), s.Opacity(1), move)
 				case fmCoverCurrent:
 					scale := float32(1)
 					if !a.pl.Playing() {
