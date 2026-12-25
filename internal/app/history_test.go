@@ -17,6 +17,7 @@ func TestBackAndForward(t *testing.T) {
 	charts, list := route{page: pageCharts}, route{page: pagePlaylist, ref: neteaseRef(42)}
 	a.open(charts)
 	a.open(list)
+	a.redraw()
 	tt.Frame()
 
 	tt.Key(0, ui.KeyBack)
@@ -33,6 +34,7 @@ func TestBackAndForward(t *testing.T) {
 	// Back closes Now Playing before it leaves the page under it.
 	a.pl.Cue([]music.Track{namedSong(1, "一张相片")})
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	tt.Key(0, ui.KeyBack)
 	tt.Frame()
@@ -44,6 +46,7 @@ func TestBackAndForward(t *testing.T) {
 	tt.Key(0, ui.KeyBack)
 	tt.Frame()
 	a.open(route{page: pageHome})
+	a.redraw()
 	tt.Key(0, ui.KeyForward)
 	tt.Frame()
 	if a.route != (route{page: pageHome}) {

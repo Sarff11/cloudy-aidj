@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/download"
@@ -35,86 +36,98 @@ func (a *app) openLyricDownload(song music.Track) {
 	a.redraw()
 }
 
-func (a *app) lyricDownloadDialog(c *ui.Context) {
-	s := &a.lyricDownload
-	a.dialog(c, "download-lyrics", 0.25, &s.open, func(panel ui.Element) {
+func (a *app) lyricDownloadDialog() {
+	st := &a.lyricDownload
+	a.dialog("download-lyrics", 0.25, &st.open, func(panel ui.Element) {
 		ink := a.inkOn(a.nowPlaying)
-		panel.Width(480).Clip().TextColor(ink.text).Label("下载歌词")
-		// Animate layout heights directly: overlay layout runs again after
-		// Element.Transition and would otherwise snap the dialog to its new size.
-		reveal := func(key string, shown bool, height float32, build func() ui.Element) {
-			group := ui.Column(c.Key(key)).Shrink(0).Clip()
-			k := b2f(shown)
-			if a.motion > motionOff {
-				k = clamp01(group.AnimateTo("expanded", k, motionPane))
-			}
-			if shown || k > 0 {
-				group.Disabled(!shown).Children(func() {
-					content := build().Margin(18, 0, 0, 0).Shrink(0)
-					if measured := content.LayoutBounds().H; measured > 0 {
-						height = measured
-					}
-				})
-			}
-			group.Height((height + 18) * k).Opacity(k)
-		}
+		panel.Label("下载歌词").Style(s.Width(480), s.Overflow(s.Clip), s.TextColor(ink.text))
 		a.dialogPane(panel, 26, a.nowPlaying)
-		panel.Children(func() {
-			dialogHeader(c, ink, "下载歌词", s.song.Name, func() { s.open = false })
-			ui.Column(c.Key("options")).PaddingX(28).Children(func() {
-				ui.Row(c.Key("timestamp-row")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "包含时间戳").FontSize(14)
-					ui.Switch(c.Key("timestamps"), &s.timestamps).Label("切换歌词时间戳")
-				})
-				reveal("format-section", s.timestamps, 32, func() ui.Element {
-					return ui.Row(c.Key("format-row")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "时间戳格式").FontSize(14)
-						formats := []string{"LRC", "SRT"}
-						i := 0
-						if s.format == formats[1] {
-							i = 1
-						}
-						if a.segmentedNamed(c.Key("format"), "歌词文件格式", &i, formats...) {
-							s.format = formats[i]
-						}
-					})
-				})
-				hint := "LRC 保留歌词时间轴，适合音乐播放器。"
-				if !s.timestamps {
-					hint = "保存为 TXT 纯文本，不包含时间戳。"
-				} else if s.format == "SRT" {
-					hint = "SRT 包含字幕起止时间，适合导入 PR、达芬奇等剪辑软件。"
+		option := func(on *bool, label string) {
+			is := ui.NewSignal(*on)
+			ui.Watch(is.Get, func(v, _ bool) {
+				if *on != v {
+					*on = v
+					a.redraw()
 				}
-				ui.Text(c.Key("format-hint"), hint).Margin(18, 0, 0, 0).FontSize(12.5).LineHeight(1.5).TextColor(ink.muted)
-				ui.Row(c.Key("translation-row")).Margin(18, 0, 0, 0).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "包含翻译").FontSize(14)
-					ui.Switch(c.Key("translations"), &s.translations).Label("切换歌词翻译")
-				})
-				reveal("translation-section", s.translations, 20, func() ui.Element {
-					return ui.Row(c.Key("separate-row")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "分离翻译").FontSize(14)
-						ui.Switch(c.Key("separate"), &s.separate).Label("切换分离翻译")
-					})
-				})
-				reveal("separate-explanation", s.translations && s.separate, 20, func() ui.Element {
-					return ui.Text(c.Key("separate-hint"), "在所选文件夹中保存为“歌曲名-原词”和“歌曲名-翻译”两个文件。").FontSize(12.5).LineHeight(1.5).TextColor(ink.muted)
+			})
+			ui.Switch(is, "").Label(label)
+		}
+		row := func(label string, control func(), attrs ...s.Attr) ui.Element {
+			return ui.Row().Style(s.Justify(s.SpaceBetween), s.Align(s.Center), s.Of(attrs...)).Children(func() {
+				ui.Text(label).Style(s.FontSize(14))
+				control()
+			})
+		}
+		// The height itself grows and shrinks, the dialog with it.
+		reveal := func(shown func() bool, height float32, build func() ui.Element) {
+			shown = now(shown)
+			k := func() float32 { return b2f(shown()) }
+			if a.motion > motionOff {
+				eased := easedOn(shown, motionPane)
+				k = func() float32 { return clamp01(eased.Get()) }
+			}
+			ui.Show(func() bool { return shown() || k() > 0 }, func() {
+				group := ui.Column().Disabled(func() bool { return !shown() })
+				group.Children(func() {
+					content := build().Style(s.Margin(18, 0, 0, 0), s.Shrink(0))
+					group.Style(s.Shrink(0), s.Overflow(s.Clip), ui.LiveOpacity(k), s.Height(func() float32 {
+						if measured := content.Size().Get().Height; measured > 0 {
+							height = measured
+						}
+						return (height + 18) * k()
+					}))
 				})
 			})
-			dialogFooter(c, func() {
-				if settingButton(c.Key("cancel"), ink, "取消", nil, false, false).Clicked() {
-					s.open = false
-				}
-				if primaryButton(c.Key("save"), "选择保存位置", iconDownload, a.pal, false).Disabled(s.saving).Clicked() && !s.saving {
-					format := "txt"
-					if s.timestamps {
-						format = strings.ToLower(s.format)
+		}
+		panel.Children(func() {
+			close := func() { st.open = false }
+			dialogHeader(ink, "下载歌词", st.song.Name, close)
+			ui.Column().Style(s.PaddingX(28)).Children(func() {
+				row("包含时间戳", func() { option(&st.timestamps, "切换歌词时间戳") })
+				reveal(func() bool { return st.timestamps }, 32, func() ui.Element {
+					return row("时间戳格式", func() {
+						formats := []string{"LRC", "SRT"}
+						a.segmented(func() int {
+							if st.format == formats[1] {
+								return 1
+							}
+							return 0
+						}, func(i int) { st.format = formats[i] }, formats...).Label("歌词文件格式")
+					})
+				})
+				ui.Text(now(func() string {
+					switch {
+					case !st.timestamps:
+						return "保存为 TXT 纯文本，不包含时间戳。"
+					case st.format == "SRT":
+						return "SRT 包含字幕起止时间，适合导入 PR、达芬奇等剪辑软件。"
 					}
-					r := a.lyricDownloadRequest(s.song, format, s.translations)
-					s.open, s.saving = false, true
+					return "LRC 保留歌词时间轴，适合音乐播放器。"
+				})).Style(s.Margin(18, 0, 0, 0), s.FontSize(12.5), s.LineHeight(1.5), s.TextColor(ink.muted))
+				row("包含翻译", func() { option(&st.translations, "切换歌词翻译") }, s.Margin(18, 0, 0, 0))
+				reveal(func() bool { return st.translations }, 20, func() ui.Element {
+					return row("分离翻译", func() { option(&st.separate, "切换分离翻译") })
+				})
+				reveal(func() bool { return st.translations && st.separate }, 20, func() ui.Element {
+					return ui.Text("在所选文件夹中保存为“歌曲名-原词”和“歌曲名-翻译”两个文件。").Style(s.FontSize(12.5), s.LineHeight(1.5), s.TextColor(ink.muted))
+				})
+			})
+			dialogFooter(func() {
+				settingButton(ink, "取消", nil, false, false).OnClick(close)
+				primaryButton("选择保存位置", iconDownload).Disabled(now(func() bool { return st.saving })).OnClick(func() {
+					if st.saving {
+						return
+					}
+					format := "txt"
+					if st.timestamps {
+						format = strings.ToLower(st.format)
+					}
+					r := a.lyricDownloadRequest(st.song, format, st.translations)
+					st.open, st.saving = false, true
 					go func() {
 						path, err := r.save()
 						a.post(func() {
-							s.saving = false
+							st.saving = false
 							if err != nil {
 								a.toast = "下载歌词失败：" + err.Error()
 							} else if path != "" {
@@ -122,7 +135,7 @@ func (a *app) lyricDownloadDialog(c *ui.Context) {
 							}
 						})
 					}()
-				}
+				})
 			})
 		})
 	})

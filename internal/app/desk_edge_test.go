@@ -128,16 +128,12 @@ func TestDeskToolsOnEverySide(t *testing.T) {
 		}
 		body.Y = a.deskBodyTop()
 		a.desk.bodyAt = body
-		shown := false
-		tt := ui.NewTester(func(ctx *ui.Context) {
-			a.deskTools(ctx, a.deskLookOf(a.settings.DeskStyle), shown)
-		}, w, h)
+		shown := ui.NewSignal(false)
+		tt := ui.NewTester(func() { a.deskTools(newLive(), newLive(), shown.Get) }, float32(w), float32(h))
+		defer tt.Close()
 		tt.Frame()
-		shown = true
-		for range 30 {
-			tt.Advance(16 * time.Millisecond)
-			tt.Frame()
-		}
+		shown.Set(true)
+		tt.Advance(time.Second)
 		got := a.desk.toolsAt
 		if got.W == 0 {
 			t.Fatalf("%v: no tools laid out", c.side)
@@ -188,14 +184,12 @@ func TestDeskToolsTakeTheirClicks(t *testing.T) {
 		if vertical {
 			w, h = deskVW, deskVH
 		}
-		tt := ui.NewTester(a.deskView, w, h)
+		tt := ui.NewTester(a.deskView, float32(w), float32(h))
+		defer tt.Close()
 		tt.Frame()
-		body := a.desk.bodyAt
-		tt.Move(body.X+body.W/2, body.Y+body.H/2)
-		for range 5 {
-			tt.Advance(16 * time.Millisecond)
-			tt.Frame()
-		}
+		body := ui.Rect(a.desk.bodyAt)
+		tt.MoveTo(body.Center())
+		tt.Advance(100 * time.Millisecond)
 		if err := tt.Click("锁定桌面歌词"); err != nil {
 			t.Fatal(err)
 		}
@@ -205,7 +199,8 @@ func TestDeskToolsTakeTheirClicks(t *testing.T) {
 		}
 		// A press on the lyrics themselves is the drag's.
 		a.settings.DeskLock = false
-		tt.ClickAt(body.X+body.W/2, body.Y+body.H/2)
+		a.desk.live.changed()
+		tt.ClickAt(body.Center())
 		tt.Frame()
 		if a.settings.DeskLock {
 			t.Errorf("vertical %v: a click on the lyrics locked them", vertical)
@@ -219,17 +214,12 @@ func TestDeskToolsHoverAgain(t *testing.T) {
 	a.settings = defaultSettings()
 	a.settings.DeskLyrics = true
 	a.motion = motionFull
-	tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
-	settle := func() {
-		for range 32 {
-			tt.Advance(16 * time.Millisecond)
-			tt.Frame()
-		}
-	}
+	tt := ui.NewTester(a.deskView, deskW, float32(a.deskLieH()))
+	defer tt.Close()
+	settle := func() { tt.Advance(512 * time.Millisecond) }
 	settle()
 	for range 2 {
-		b := a.desk.bodyAt
-		tt.Move(b.X+b.W/2, b.Y+b.H/2)
+		tt.MoveTo(ui.Rect(a.desk.bodyAt).Center())
 		settle()
 		if a.desk.toolsAt.W <= 0 {
 			t.Fatal("tools missing on hover")
@@ -246,7 +236,7 @@ func TestDeskToolsHoverAgain(t *testing.T) {
 		if a.settings.DeskStyle == before {
 			t.Fatal("style did not change")
 		}
-		tt.Move(-10, -10)
+		tt.MoveTo(ui.Point{X: -10, Y: -10})
 		settle()
 		if tt.Image().RGBAAt(x, y) == painted {
 			t.Fatal("hover did not paint the toolbar over the empty margin")

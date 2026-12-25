@@ -46,23 +46,23 @@ func TestNowPlayingReleasesBackdrop(t *testing.T) {
 // An intermediate redraw must preserve the frame that settles the transition.
 func TestNowPlayingSettleSurvivesRedraw(t *testing.T) {
 	a := newTestApp()
+	a.settings = defaultSettings()
 	a.pl.Cue([]music.Track{fixtureSong(1)})
 	a.nowPlaying = true
-	closed := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		open, settled := a.npState(c)
-		closed = !open && settled
-	}, 160, 100)
+	tt := ui.NewTester(a.view, 900, 600)
 	tt.Advance(time.Second)
 	a.nowPlaying = false
+	a.redraw()
 	tt.Frame()
 	tt.Advance(100 * time.Millisecond)
+	a.redraw()
 	tt.Frame()
-	if closed {
+	if a.npAt() == 0 || !tt.HasText("待播清单") {
 		t.Fatal("the closing transition settled early")
 	}
-	tt.Advance(npSettle)
-	if !closed {
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.npAt() != 0 || tt.HasText("待播清单") {
 		t.Fatal("the closing transition lost its settle frame after a redraw")
 	}
 }

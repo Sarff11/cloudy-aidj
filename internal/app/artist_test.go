@@ -23,6 +23,7 @@ func TestArtistNameOpensTheirPage(t *testing.T) {
 	a.artists[neteaseRef(12)] = &artistData{page: new(music.ArtistPage{Artist: music.Artist{ID: "12", Name: "乙"}, Tracks: []music.Track{fixtureTrack(2, music.Track{Name: "起风了", Artists: []music.Artist{{ID: "13", Name: "丙"}}, Duration: 200000})}})}
 	tt := ui.NewTester(a.view, 1200, 800)
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -91,6 +92,7 @@ func TestArtistSongsByLatest(t *testing.T) {
 	}
 	// As the answer lands, which post drops without a window.
 	d.latest, d.latestLoading = []music.Track{song(2, "新歌"), song(3, "更新的歌")}, false
+	a.redraw()
 	tt.Frame()
 	if err := tt.Click("新歌"); err != nil {
 		t.Fatal(err)
@@ -150,6 +152,7 @@ func TestArtistLatestLoadsNextPage(t *testing.T) {
 	}
 	// No more to come, nothing more is asked.
 	d.latestPage = paged{loaded: true}
+	a.redraw()
 	tt.Frame()
 	tt.Frame()
 	select {
@@ -182,6 +185,7 @@ func TestArtistLatestCountsAll(t *testing.T) {
 	}
 
 	d.latestPage = paged{loaded: true}
+	a.redraw()
 	tt.Frame()
 	if !tt.HasText("共 3 首 · 10 分钟") {
 		t.Fatalf("with all loaded, the count reads %q", tt.Texts())

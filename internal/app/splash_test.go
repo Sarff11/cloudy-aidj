@@ -16,14 +16,12 @@ import (
 func TestSplashPaintsOnlyAndEnds(t *testing.T) {
 	a := playerBarLayoutApp()
 	a.splashed, a.motion = false, motionFull
-	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) { builds++; a.view(c) }, 1200, 780)
+	tt := ui.NewTester(a.view, 1200, 780)
 	tt.Frame()
-	before := builds
 	var shots []image.Image
 	for ms := 0; ms <= 2600; ms += 16 {
 		tt.Advance(16 * time.Millisecond)
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			tt.Frame()
 		}
 		if os.Getenv("SPLASH_SHOTS") != "" && (ms%200 == 0 && ms <= 1100) {
@@ -33,7 +31,6 @@ func TestSplashPaintsOnlyAndEnds(t *testing.T) {
 	if !a.splashed {
 		t.Fatal("the start never went")
 	}
-	_, _ = builds, before // the Tester builds each frame it runs, painted only or not
 	if out := os.Getenv("SPLASH_SHOTS"); out != "" && len(shots) > 0 {
 		b := shots[0].Bounds()
 		sheet := image.NewRGBA(image.Rect(0, 0, b.Dx()/2*3, b.Dy()/2*2))
@@ -68,11 +65,9 @@ func TestSplashTakesItsTime(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 780)
 	tt.Frame()
 	run := func(ms int) {
+		// A Tester's frame is 16 ms on its clock.
 		for ; ms > 0; ms -= 16 {
-			tt.Advance(16 * time.Millisecond)
-			if tt.FramePending() {
-				tt.Frame()
-			}
+			tt.Frame()
 		}
 	}
 	run(2300)

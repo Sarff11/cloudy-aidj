@@ -32,6 +32,7 @@ func TestPrivateMessagesLetGoOfStickers(t *testing.T) {
 
 	a.requestPrivateClose()
 	for range 30 { // the exit animation, frame by frame
+		a.redraw()
 		tt.Advance(100 * time.Millisecond)
 		tt.Frame()
 	}

@@ -2,9 +2,11 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -23,11 +25,9 @@ const (
 
 // miniMore is the panel's own state.
 type miniMore struct {
-	win    *mygo.Window
-	shut   time.Time // when it last closed
-	frames int
-	list   ui.ListState
-	at     int // the queue's row brought into view, -1 as it opens
+	win  *mygo.Window
+	shut time.Time // when it last closed
+	live *live
 }
 
 // toggleMiniMore opens the panel, or closes it.
@@ -70,7 +70,7 @@ func (a *app) openMiniMore() {
 		}
 	})
 	m := &a.more.miniMore
-	m.win, m.frames, m.at = win, 0, -1
+	m.win = win
 	// A flyout goes back by its anchor as the app's windows move: put
 	// back beside the mini window then.
 	win.OnMove(func() {
@@ -78,7 +78,7 @@ func (a *app) openMiniMore() {
 			a.post(a.placeMiniMore)
 		}
 	})
-	win.Show()
+	showPanel(win)
 	a.placeMiniMore()
 	win.SetAlwaysOnTop(true)
 }
@@ -115,13 +115,13 @@ func miniMoreSpot(b, wa mygo.Rectangle, w, h int) (int, int) {
 	clampX := func(x int) int { return max(wa.X, min(x, wa.X+wa.Width-w)) }
 	clampY := func(y int) int { return max(wa.Y, min(y, wa.Y+wa.Height-h)) }
 	best, bestIn := spots[0], -1
-	for _, s := range spots {
-		in := max(0, min(s[0]+w, wa.X+wa.Width)-max(s[0], wa.X)) * max(0, min(s[1]+h, wa.Y+wa.Height)-max(s[1], wa.Y))
+	for _, at := range spots {
+		in := max(0, min(at[0]+w, wa.X+wa.Width)-max(at[0], wa.X)) * max(0, min(at[1]+h, wa.Y+wa.Height)-max(at[1], wa.Y))
 		if in == w*h {
-			return s[0], s[1]
+			return at[0], at[1]
 		}
 		if in > bestIn {
-			best, bestIn = s, in
+			best, bestIn = at, in
 		}
 	}
 	return clampX(best[0]), clampY(best[1])
@@ -136,7 +136,7 @@ func (a *app) closeMiniMore() {
 	m.shut = time.Now()
 	a.dropFloat(&m.win)
 	if a.miniWin != nil {
-		a.miniWin.Invalidate()
+		a.mini.changed()
 	}
 }
 
@@ -145,156 +145,141 @@ func (a *app) miniMoreSet() {
 	a.settings.save()
 	a.applyMiniLayer()
 	if a.miniWin != nil {
-		a.miniWin.Invalidate()
+		a.mini.changed()
 	}
+	a.more.miniMore.live.changed()
 }
 
 // miniMoreView is the panel: its head, what the mini window is, and the
 // queue under it, which takes the room left.
-func (a *app) miniMoreView(c *ui.Context) {
-	a.floatTheme(c)
-	s, m := &a.settings, &a.more.miniMore
-	lamp := a.pal.accent
-	// It comes in from a little lower and smaller, once.
-	m.frames++
-	pose := ui.Pose{}
-	if m.frames <= 1 && a.motion != motionOff {
-		pose = ui.Pose{Y: 10, Scale: 0.97, Fade: 1}
-		if a.motion == motionLite {
-			pose = ui.Pose{Fade: 1}
-		}
-		c.AnimationFrame()
-	}
-	ui.Box(c.Key("edge")).Fill().Padding(deskMoreEdge).Children(func() {
-		card := ui.Column(c.Key("card")).Fill().Radius(26).Background(a.miniSurface().Alpha(0.97)).
-			Border(1, white.Alpha(0.12)).Shadow(0, 12, 32, -10, ui.RGBA(0, 0, 0, 0.6)).Clip()
-		card.AnimatePose(pose, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.14}})
-		card.Children(func() {
-			a.miniMoreHead(c)
-			ui.Column(c.Key("body")).Grow(1).MinHeight(0).Padding(0, 14, 14, 14).Children(func() {
-				a.deskGroup(c, "窗口", func(rule func()) {
-					a.miniToggle(c, "desk", "固定在桌面", &s.MiniDesk, false, lamp)
-					rule()
-					a.miniToggle(c, "spin", "唱片转动", &s.MiniStill, true, lamp)
+func (a *app) miniMoreView() {
+	l := newLive()
+	a.more.miniMore.live = l
+	st := &a.settings
+	lamp := func() s.Color { return a.pal.accent }
+	a.nFloatTheme(l, true)
+	a.nPane(l, deskMoreEdge, func() {
+		nPaneHead("迷你窗口", func() { a.post(a.closeMiniMore) })
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 14, 14, 14)).Children(func() {
+			nGroup("窗口", func() {
+				nToggle(l, "固定在桌面", nil, func() bool { return st.MiniDesk }, lamp, func() {
+					st.MiniDesk = !st.MiniDesk
+					a.miniMoreSet()
 				})
-				a.miniQueue(c, lamp)
+				nRule()
+				nToggle(l, "唱片转动", nil, func() bool { return !st.MiniStill }, lamp, func() {
+					st.MiniStill = !st.MiniStill
+					a.miniMoreSet()
+				})
 			})
+			a.miniQueue(l)
 		})
 	})
-}
-
-// miniMoreHead is the panel's head: what it is, and a button that closes it.
-func (a *app) miniMoreHead(c *ui.Context) {
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
-	ui.Row(c.Key("head")).Padding(16, 14, 6, 18).Gap(11).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "迷你窗口").FontSize(15).FontWeight(700).TextColor(white).Grow(1)
-		b := ui.ButtonBase(c.Key("close")).Size(28, 28).Radius(14).Center().FocusRing(false).Label("关闭")
-		bg, fg := white.Alpha(0.06), white.Alpha(0.7)
-		if b.Hovered() {
-			bg, fg = white.Alpha(0.14), white
-		}
-		b.Background(b.AnimateColor("bg", bg, fade)).TextColor(b.AnimateColor("fg", fg, fade)).Children(func() {
-			ui.Icon(c, iconX).Size(11, 11)
-		})
-		if b.Clicked() {
-			a.post(a.closeMiniMore)
-		}
-	})
-}
-
-// miniToggle is a row of the panel that turns a setting on or off: on
-// shows it on, or, inverted, off.
-func (a *app) miniToggle(c *ui.Context, key, label string, on *bool, inverted bool, lamp ui.Color) {
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
-	b := ui.ButtonBase(c.Key(key)).Height(44).PaddingX(10).Gap(12).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(label)
-	bg := ui.Transparent
-	if b.Hovered() {
-		bg = white.Alpha(0.05)
-	}
-	b.Background(b.AnimateColor("bg", bg, fade)).Children(func() {
-		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(white.Alpha(0.94)).Grow(1).PassThrough()
-		a.deskSwitch(c, *on != inverted, lamp)
-	})
-	if b.Clicked() {
-		*on = !*on
-		a.miniMoreSet()
-	}
 }
 
 // miniMoreRowH is how tall a song of the panel's queue is.
 const miniMoreRowH = 48
 
+// miniQueueSong is a song of the panel's queue, as its row shows it.
+type miniQueueSong struct {
+	key      music.TrackKey
+	name, by string
+	cover    string
+	grey     bool
+	at       int // which of the queue's songs it is
+}
+
+// miniQueueSongs is the queue in the order it plays, and which of it plays
+// now, -1 for none.
+func (a *app) miniQueueSongs() ([]miniQueueSong, int) {
+	order, cur := a.pl.PlayOrder()
+	queue := a.pl.Queue()
+	songs := make([]miniQueueSong, len(order))
+	for r, i := range order {
+		tr := &queue[i]
+		songs[r] = miniQueueSong{key: tr.Key(), name: tr.Name, by: tr.ArtistNames(), cover: tr.Album.ImageURL, grey: tr.Unavailable, at: i}
+	}
+	return songs, cur
+}
+
 // miniQueue is the queue, in the order it plays, the song playing lit and
 // in view as it opens: a click plays another.
-func (a *app) miniQueue(c *ui.Context, lamp ui.Color) {
-	pl, m := a.pl, &a.more.miniMore
-	order, cur := pl.PlayOrder()
-	queue := pl.Queue()
-	ui.Column(c.Key("queue")).Grow(1).MinHeight(0).Gap(7).Margin(14, 0, 0, 0).Children(func() {
-		head := "待播清单"
-		if len(order) > 0 {
-			head = fmt.Sprintf("待播清单 · %d 首", len(order))
-		}
-		ui.Text(c, head).FontSize(11.5).FontWeight(700).TextColor(white.Alpha(0.5)).Margin(0, 4, 0, 4)
-		card := ui.Column(c.Key("card")).Grow(1).MinHeight(0).Radius(14).Background(white.Alpha(0.045)).Border(1, white.Alpha(0.07)).Clip()
-		card.Children(func() {
-			if len(order) == 0 {
-				ui.Column(c).Grow(1).Center().Children(func() {
-					ui.Text(c, "待播清单是空的").FontSize(12.5).TextColor(white.Alpha(0.45))
+func (a *app) miniQueue(l *live) {
+	songs := ui.NewMemoFunc(from(l, func() []miniQueueSong {
+		songs, _ := a.miniQueueSongs()
+		return songs
+	}), slices.Equal)
+	cur := ui.NewMemo(from(l, func() int {
+		_, cur := a.pl.PlayOrder()
+		return cur
+	}))
+	some := func() bool { return len(songs.Get()) > 0 }
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(7), s.Margin(14, 0, 0, 0)).Children(func() {
+		ui.Text(func() string {
+			if n := len(songs.Get()); n > 0 {
+				return fmt.Sprintf("待播清单 · %d 首", n)
+			}
+			return "待播清单"
+		}).Style(nHeading)
+		ui.Column().Style(nGroupCard, s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+			ui.Show(some, func() {
+				list := ui.List(songs, func(t miniQueueSong) int { return t.at }, func(t miniQueueSong, r ui.ListRow) {
+					a.miniQueueRow(l, t, func() bool { return r.Index() == cur.Get() })
 				})
-				return
-			}
-			if cur >= 0 && cur != m.at {
-				if m.at < 0 {
-					m.list.ScrollTo(max(cur-1, 0), ui.Start)
-				} else {
-					m.list.ScrollIntoView(cur)
-				}
-				m.at = cur
-			}
-			m.list.Key = func(row int) any { return queue[order[row]].Key() }
-			ui.List(c.Key("list"), &m.list, len(order), func(r int) {
-				i := order[r]
-				a.miniQueueRow(c, &queue[i], i, r == cur, lamp)
-			}).Grow(1).Padding(4).Gap(2)
+				list.RowHeight(miniMoreRowH+2).Style(s.Grow(1), s.Padding(4))
+				seen := false
+				ui.Watch(cur.Get, func(at, _ int) {
+					if at < 0 {
+						return
+					}
+					if !seen {
+						list.ScrollTo(max(at-1, 0), s.Start)
+					} else if first, last := list.Visible(); at <= first || at >= last {
+						list.ScrollTo(at, s.Center, ui.Smooth)
+					}
+					seen = true
+				})
+			}, func() {
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text("待播清单是空的").Style(s.FontSize(12.5), s.TextColor(nWhite(0.45)))
+				})
+			})
 		})
 	})
 }
 
-// miniQueueRow is a song of the panel's queue, the i-th of the queue.
-func (a *app) miniQueueRow(c *ui.Context, tr *music.Track, i int, playing bool, lamp ui.Color) {
-	row := ui.ButtonBase(c.Key(tr.Key())).Height(miniMoreRowH).PaddingX(8).Gap(10).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
-	bg := white.Alpha(0)
-	switch {
-	case playing:
-		bg = white.Alpha(0.1)
-	case row.Hovered():
-		bg = white.Alpha(0.05)
-	}
-	row.Background(row.AnimateColor("bg", bg, motionHover))
-	a.pressPose(row, 0.99)
-	if tr.Unavailable {
-		row.Opacity(0.4)
+// miniQueueRow is a song of the panel's queue.
+func (a *app) miniQueueRow(l *live, t miniQueueSong, playing func() bool) {
+	row := ui.ButtonBase().Label(t.name).Checked(playing).OnClick(func() { a.miniQueuePlay(t, playing()) })
+	row.Style(
+		s.Width(s.Fill), s.Height(miniMoreRowH), s.MarginBottom(2), s.PaddingX(8), s.Gap(10), s.Radius(14),
+		s.Align(s.Center), s.Justify(s.Start), s.Background(nWhite(0)), ui.Animate(nCard),
+		s.Hover(s.Background(nWhite(0.05))), s.Checked(s.Background(nWhite(0.1))), a.nPress(0.99),
+	)
+	if t.grey {
+		row.Style(s.Opacity(0.4))
 	}
 	row.Children(func() {
-		a.cover(c, tr.Album.ImageURL, 96, 32, 8).Shrink(0)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).PassThrough().Children(func() {
-			name := white.Alpha(0.86)
-			if playing {
-				name = white
-			}
-			ui.Text(c, tr.Name).FontSize(13).FontWeight(600).TextColor(name).SingleLine()
-			ui.Text(c, tr.ArtistNames()).FontSize(11.5).TextColor(white.Alpha(0.5)).SingleLine()
+		a.nCover(l, t.cover, 96, 32, 8, nWhite(0.08), nWhite(0.3))
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(t.name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(nWhite(0.86)),
+				s.When(playing, s.TextColor(nWhite(1))))
+			ui.Text(t.by).Style(s.FontSize(11.5), s.SingleLine(true), s.TextColor(nWhite(0.5)))
 		})
-		if playing {
-			a.nowPlayingBars(c)
-		}
+		ui.Show(playing, func() { a.nPlayingBars(l) })
 	})
-	if row.Clicked() && !playing {
-		if !tr.Unavailable {
-			a.pl.Jump(i)
-		} else {
-			a.playGrey([]music.Track{*tr}, 0, func(music.Track) { a.pl.Jump(i) })
-		}
+}
+
+// miniQueuePlay plays t, a song of the queue clicked on, unless it plays.
+func (a *app) miniQueuePlay(t miniQueueSong, playing bool) {
+	queue := a.pl.Queue()
+	if playing || t.at >= len(queue) || queue[t.at].Key() != t.key {
+		return
 	}
+	if !t.grey {
+		a.pl.Jump(t.at)
+	} else {
+		a.playGrey([]music.Track{queue[t.at]}, 0, func(music.Track) { a.pl.Jump(t.at) })
+	}
+	a.redraw()
 }

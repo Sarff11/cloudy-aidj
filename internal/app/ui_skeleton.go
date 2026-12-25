@@ -3,6 +3,8 @@ package app
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,7 +14,7 @@ import (
 
 // shimmer is how the blocks of a skeleton look.
 type shimmer struct {
-	base, sheen ui.Color
+	base, sheen style.Color
 	span        float32 // the width the band crosses: the window's
 	still       bool    // the desktop asks for less motion: no band
 }
@@ -24,65 +26,65 @@ const (
 )
 
 // pageShimmer is the shimmer of the pages, on their background.
-func (a *app) pageShimmer(c *ui.Context) shimmer {
+func (a *app) pageShimmer() shimmer {
 	a.sawSkeleton()
-	s := shimmer{base: ui.RGBA(0, 0, 0, 0.06), sheen: ui.RGBA(0, 0, 0, 0.022)}
-	if a.pal.dark {
-		s.base, s.sheen = white.Alpha(0.07), white.Alpha(0.13)
-	}
-	return s.in(c)
+	return shimmer{
+		base:  s.LightDark(s.RGBA(0, 0, 0, 0.06), white.Alpha(0.07)),
+		sheen: s.LightDark(s.RGBA(0, 0, 0, 0.022), white.Alpha(0.13)),
+	}.in()
 }
 
 // npShimmer is the shimmer over the now playing view's backdrop.
-func npShimmer(c *ui.Context) shimmer {
-	return shimmer{base: white.Alpha(0.1), sheen: white.Alpha(0.2)}.in(c)
+func npShimmer() shimmer {
+	return shimmer{base: white.Alpha(0.1), sheen: white.Alpha(0.2)}.in()
 }
 
-func (s shimmer) in(c *ui.Context) shimmer {
-	s.span, _ = c.Size()
-	s.still = c.Preferences().ReduceMotion
-	return s
+func (m shimmer) in() shimmer {
+	c := ui.Current()
+	m.span = c.Size().Peek().Width
+	m.still = c.Preferences().ReduceMotion
+	return m
 }
 
 // paint fills r, its corners rounded by radius, as a block of the skeleton.
-func (s shimmer) paint(p *ui.Painter, r ui.Rect, radius float32) {
-	if s.still || r.W <= 0 {
-		p.Fill(r, s.base, radius)
+func (m shimmer) paint(p *ui.Painter, r ui.Rect, radius float32) {
+	if m.still || r.W <= 0 {
+		p.Fill(r, m.base, radius)
 		return
 	}
 	at := time.Duration(p.Now().UnixNano() % int64(shimmerPeriod))
 	if at >= shimmerSweep {
-		p.Fill(r, s.base, radius)
-		p.After(shimmerPeriod - at)
+		p.Fill(r, m.base, radius)
+		p.RepaintAfter(shimmerPeriod - at)
 		return
 	}
 	p.AnimationFrameRate(60)
 	t := float32(at) / float32(shimmerSweep)
-	x := -shimmerBand/2 + t*(s.span+shimmerBand)
+	x := -shimmerBand/2 + t*(m.span+shimmerBand)
 	if x+shimmerBand/2 < r.X || x-shimmerBand/2 > r.X+r.W {
-		p.Fill(r, s.base, radius)
+		p.Fill(r, m.base, radius)
 		return
 	}
 	// The band's place along the block, which it may lie partly beyond.
 	along := func(x float32) float32 { return (x - r.X) / r.W }
 	p.FillGradient(r, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-		{Color: s.base, At: along(x - shimmerBand/2)},
-		{Color: s.sheen, At: along(x)},
-		{Color: s.base, At: along(x + shimmerBand/2)},
+		{Color: m.base, At: along(x - shimmerBand/2)},
+		{Color: m.sheen, At: along(x)},
+		{Color: m.base, At: along(x + shimmerBand/2)},
 	}}, radius)
 }
 
 // bone is a block of the skeleton, as big as it is laid out.
-func (s shimmer) bone(c *ui.Context, radius float32) ui.Element {
-	return ui.Box(c).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { s.paint(p, r, radius) })
+func (m shimmer) bone(radius float32) ui.Element {
+	return ui.Box().Style(s.Shrink(0)).Draw(func(p *ui.Painter, r ui.Rect) { m.paint(p, r, radius) })
 }
 
 // text is a line of text at size, as tall as the line and as wide as it
 // is laid out, its block the height of the letters.
-func (s shimmer) text(c *ui.Context, size, lineHeight float32) ui.Element {
-	return ui.Box(c).Shrink(0).Height(size * lineHeight).Draw(func(p *ui.Painter, r ui.Rect) {
+func (m shimmer) text(size, lineHeight float32) ui.Element {
+	return ui.Box().Style(s.Shrink(0), s.Height(size*lineHeight)).Draw(func(p *ui.Painter, r ui.Rect) {
 		h := size * 0.78
-		s.paint(p, ui.Rect{X: r.X, Y: r.Y + (r.H-h)/2, W: r.W, H: h}, h*0.32)
+		m.paint(p, ui.Rect{X: r.X, Y: r.Y + (r.H-h)/2, W: r.W, H: h}, h*0.32)
 	})
 }
 
@@ -95,9 +97,8 @@ func boneWidth(i int) float32 { return boneWidths[i%len(boneWidths)] }
 // Skeletons of the pages, shaped as homePage, chartsPage, trackRows and
 // the cards they show.
 
-func (a *app) homeSkeleton(c *ui.Context, s shimmer) {
-	s.bone(c.Key("daily"), dailyRadius).Height(dailyHeight).Margin(0, 0, deckPeek+deckBoard, 0)
-	cards := a.columns(c, 168)
+func (a *app) homeSkeleton(m shimmer) {
+	m.bone(dailyRadius).Style(s.Height(dailyHeight), s.Margin(0, 0, deckPeek+deckBoard, 0))
 	// In the order of the page to come, those it hides left out (#228).
 	for _, id := range a.settings.homeOrder() {
 		if !a.settings.homeOn(id) {
@@ -106,28 +107,27 @@ func (a *app) homeSkeleton(c *ui.Context, s shimmer) {
 		switch id {
 		case "daily":
 			if a.profile != nil {
-				a.section(c, "今日为你推荐")
-				a.playlistCardsSkeleton(c.Key("rec"), s, cards, 168, false)
+				a.section("今日为你推荐")
+				a.playlistCardsSkeleton(m, 1, 168, false)
 			}
 		case "charts":
-			a.section(c, "官方榜单")
-			a.chartCardsSkeleton(c, s)
+			a.section("官方榜单")
+			a.chartCardsSkeleton(m)
 		case "playlists":
-			a.recommendedPlaylists(c)
+			a.recommendedPlaylists()
 		}
 	}
 }
 
-func (a *app) chartCardsSkeleton(c *ui.Context, s shimmer) {
-	cols := min(4, max(2, a.columns(c, 260)))
-	ui.Grid(c).Columns(cols).Gap(20).Children(func() {
+func (a *app) chartCardsSkeleton(m shimmer) {
+	grid(a.chartColumns()).Style(s.Gap(20)).Children(func() {
 		for i := range 4 {
-			ui.Row(c.Key(i)).Gap(14).Padding(12).Radius(14).AlignItems(ui.Center).Background(a.pal.hover).Children(func() {
-				s.bone(c, 8).Size(84, 84)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
-					s.text(c, 14, 1.3).WidthPercent(46)
+			ui.Row().Style(s.Gap(14), s.Padding(12), s.Radius(14), s.Align(s.Center), s.Background(pal.hover)).Children(func() {
+				m.bone(8).Style(square(84))
+				ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(5)).Children(func() {
+					m.text(14, 1.3).Style(s.Width(s.Percent(46)))
 					for j := range 3 {
-						s.text(c, 12, 1.3).WidthPercent(boneWidth(i*3 + j))
+						m.text(12, 1.3).Style(s.Width(s.Percent(boneWidth(i*3 + j))))
 					}
 				})
 			})
@@ -135,86 +135,83 @@ func (a *app) chartCardsSkeleton(c *ui.Context, s shimmer) {
 	})
 }
 
-// playlistCardsSkeleton is n of playlistCard's cards, in columns at least
-// min DIPs wide, with a line for how often they update if freq.
-func (a *app) playlistCardsSkeleton(c *ui.Context, s shimmer, n int, min float32, freq bool) {
-	ui.Grid(c).Columns(a.columns(c, min)).GapX(20).GapY(28).Children(func() {
-		for i := range n {
-			ui.Column(c.Key(i)).Gap(10).AlignItems(ui.Stretch).Children(func() {
-				s.bone(c, 14).AspectRatio(1)
-				ui.Column(c).Gap(0).Children(func() {
-					s.text(c, 13, 1.35).WidthPercent(92)
-					s.text(c, 13, 1.35).WidthPercent(boneWidth(i))
+// playlistCardsSkeleton is lines lines of playlistCard's cards, in columns
+// at least min DIPs wide, with a line for how often they update if freq.
+func (a *app) playlistCardsSkeleton(m shimmer, lines int, min float32, freq bool) {
+	cols := a.columns(min)
+	grid(cols).Style(s.GapX(20), s.GapY(28)).Children(func() {
+		ui.DynamicOn(cols, func(n int) {
+			for i := range n * lines {
+				ui.Column().Style(s.Gap(10), s.Align(s.Stretch)).Children(func() {
+					m.bone(14).Style(s.AspectRatio(1))
+					ui.Column().Style(s.Gap(0)).Children(func() {
+						m.text(13, 1.35).Style(s.Width(s.Percent(92)))
+						m.text(13, 1.35).Style(s.Width(s.Percent(boneWidth(i))))
+					})
+					if freq {
+						m.text(12, 1.3).Style(s.Width(s.Percent(40)), s.Margin(-6, 0, 0, 0))
+					}
 				})
-				if freq {
-					s.text(c, 12, 1.3).WidthPercent(40).Margin(-6, 0, 0, 0)
-				}
-			})
-		}
+			}
+		})
 	})
 }
 
 // trackSkeleton is trackRows while its tracks load: rows of blocks under
 // the header, which may hold blocks of its own.
-func (a *app) trackSkeleton(c *ui.Context, s shimmer, covers bool, header func(c *ui.Context)) {
-	_, h := c.Size()
-	wide := a.pageWidth(c) > 820
-	top, bottom := a.insets(c)
-	a.underTop, a.underBottom = false, true
-	sk := ui.Column(c.Key("skeleton")).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12)
+func (a *app) trackSkeleton(m shimmer, covers bool, header func()) {
+	h := ui.Current().Size().Peek().Height
+	wide := func() bool { return a.pageWidth() > 820 }
+	top, bottom := a.insets()
+	sk := ui.Column().Style(fills, s.Overflow(s.Clip), s.Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12))
 	if a.motion != motionOff {
 		// It fades as the content comes in over it, rather than go at once.
-		sk.Transition(ui.ElementTransition{Animation: &motionLeave, Exit: &ui.Motion{}})
+		sk.Style(s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: motionLeave}))
 	}
 	sk.Children(func() {
-		a.startMark(c)
-		header(c)
-		for i := range max(8, int(h/54)) {
-			ui.Row(c.Key(i)).Height(54).Shrink(0).PaddingX(12).Gap(14).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Width(26).Center().Children(func() { s.text(c, 13, 1.3).Width(12) })
+		header()
+		for i := range max(8, int(h/songRowH)) {
+			ui.Row().Style(s.Height(songRowH), s.Shrink(0), s.PaddingX(12), s.Gap(14), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(26), centered).Children(func() { m.text(13, 1.3).Style(s.Width(12)) })
 				if covers {
-					s.bone(c, 8).Size(38, 38)
+					m.bone(8).Style(square(38))
 				}
-				ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
-					s.text(c, 14, 1.3).WidthPercent(boneWidth(i) * 0.8)
-					s.text(c, 12.5, 1.3).WidthPercent(boneWidth(i+5) * 0.55)
+				ui.Column().Style(s.Grow(3), s.Basis(0), s.MinWidth(0), s.Gap(3)).Children(func() {
+					m.text(14, 1.3).Style(s.Width(s.Percent(boneWidth(i) * 0.8)))
+					m.text(12.5, 1.3).Style(s.Width(s.Percent(boneWidth(i+5) * 0.55)))
 				})
-				if wide {
-					ui.Box(c).Grow(2).Basis(0).MinWidth(0).Children(func() {
-						s.text(c, 12.5, 1.3).WidthPercent(boneWidth(i+3) * 0.8)
+				when(wide, func() {
+					ui.Box().Style(s.Grow(2), s.Basis(0), s.MinWidth(0)).Children(func() {
+						m.text(12.5, 1.3).Style(s.Width(s.Percent(boneWidth(i+3) * 0.8)))
 					})
-				}
-				ui.Box(c).Size(32, 32)
-				ui.Row(c).Width(44).Justify(ui.End).Children(func() { s.text(c, 12.5, 1.3).Width(30) })
+				})
+				ui.Box().Style(square(32))
+				ui.Row().Style(s.Width(44), s.Justify(s.End)).Children(func() { m.text(12.5, 1.3).Style(s.Width(30)) })
 			})
 		}
 	})
 }
 
 // playlistHeaderSkeleton is playlistHeader while the playlist loads.
-func (a *app) playlistHeaderSkeleton(c *ui.Context, s shimmer) {
-	head := ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 68, 0)
-	url := a.heldCover()
-	head.Children(func() {
+func (a *app) playlistHeaderSkeleton(m shimmer) {
+	ui.Row().Style(s.Gap(28), s.Align(s.End), s.Padding(0, 0, 68, 0)).Children(func() {
 		// The card opened gave its cover: it needs no skeleton.
-		if url != "" {
-			cover := ui.Box(c).Size(212, 212).Radius(14).Shadow(0, 18, 40, -10, a.pal.cardShade).AlignSelf(ui.Start)
-			a.landCover(c, cover)
-			cover.Children(func() { a.pageCover(c, url) })
+		if url := a.heldCover(); url != "" {
+			a.headCover(just(url))
 		} else {
-			s.bone(c, 14).Size(212, 212)
+			m.bone(14).Style(square(212))
 		}
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			s.text(c, 12, 1.3).Width(36)
-			s.text(c, 30, 1.2).WidthPercent(48)
-			s.text(c, 13, 1.3).Width(180)
-			ui.Column(c).Margin(2, 0, 0, 0).Children(func() {
-				s.text(c, 12.5, 1.45).WidthPercent(78)
-				s.text(c, 12.5, 1.45).WidthPercent(52)
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+			m.text(12, 1.3).Style(s.Width(36))
+			m.text(30, 1.2).Style(s.Width(s.Percent(48)))
+			m.text(13, 1.3).Style(s.Width(180))
+			ui.Column().Style(s.Margin(2, 0, 0, 0)).Children(func() {
+				m.text(12.5, 1.45).Style(s.Width(s.Percent(78)))
+				m.text(12.5, 1.45).Style(s.Width(s.Percent(52)))
 			})
-			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
-				s.bone(c, 18).Size(92, 36)
-				s.bone(c, 18).Size(120, 36)
+			ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0)).Children(func() {
+				m.bone(18).Style(s.Width(92), s.Height(36))
+				m.bone(18).Style(s.Width(120), s.Height(36))
 			})
 		})
 	})
@@ -223,48 +220,49 @@ func (a *app) playlistHeaderSkeleton(c *ui.Context, s shimmer) {
 // Skeletons of the now playing view.
 
 // commentSkeleton is n of commentRow's comments.
-func commentSkeleton(c *ui.Context, s shimmer, n int) {
+func commentSkeleton(m shimmer, n int) {
 	for i := range n {
-		ui.Row(c.Key(i)).Padding(12).Gap(12).AlignItems(ui.Start).Children(func() {
-			s.bone(c, 17).Size(34, 34)
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
-				s.text(c, 13, 1.3).Width(60 + boneWidth(i))
-				ui.Column(c).Children(func() {
-					s.text(c, 15, 1.55).WidthPercent(94)
+		ui.Row().Style(s.Padding(12), s.Gap(12), s.Align(s.Start)).Children(func() {
+			m.bone(17).Style(square(34))
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(6)).Children(func() {
+				m.text(13, 1.3).Style(s.Width(60 + boneWidth(i)))
+				ui.Column().Children(func() {
+					m.text(15, 1.55).Style(s.Width(s.Percent(94)))
 					if i%3 != 2 {
-						s.text(c, 15, 1.55).WidthPercent(boneWidth(i + 2))
+						m.text(15, 1.55).Style(s.Width(s.Percent(boneWidth(i + 2))))
 					}
 				})
-				s.text(c, 11.5, 1.3).Width(96)
+				m.text(11.5, 1.3).Style(s.Width(96))
 			})
 		})
 	}
 }
 
 // lyricsSkeleton is lyricsPane's lines while they load.
-func lyricsSkeleton(c *ui.Context, s shimmer) {
-	ui.Column(c).Gap(6).Padding(0, 8, 0, 0).Children(func() {
+func lyricsSkeleton(m shimmer) {
+	ui.Column().Style(s.Gap(6), s.Padding(0, 8, 0, 0)).Children(func() {
 		for i := range 7 {
-			ui.Box(c.Key(i)).Padding(10, 12).Children(func() {
-				s.text(c, 30, 1.25).WidthPercent(boneWidth(i+1) * 0.9)
+			ui.Box().Style(s.Padding(10, 12)).Children(func() {
+				m.text(30, 1.25).Style(s.Width(s.Percent(boneWidth(i+1) * 0.9)))
 			})
 		}
 	})
 }
 
-// stageSkeleton is stageLine's words while the lyrics load.
-func stageSkeleton(c *ui.Context, s shimmer, f, w float32) {
-	ui.Row(c).Wrap().Justify(ui.Center).AlignItems(ui.Center).Padding(0, w*0.1).Gap(f * 0.35).Children(func() {
-		for i, n := range []float32{2.2, 1.3, 3.1, 1.8} {
-			s.bone(c.Key(i), f*0.22).Size(f*n, f*0.85)
+// stageSkeleton is stageLine's words while the lyrics load, f the size of
+// the letters and w the stage's width.
+func stageSkeleton(m shimmer, f, w func() float32) {
+	ui.Row().Style(s.Wrap(true), centered, s.Padding(func() s.Edges { return s.Pad(0, w()*0.1) }), s.Gap(func() float32 { return f() * 0.35 })).Children(func() {
+		for _, n := range []float32{2.2, 1.3, 3.1, 1.8} {
+			m.bone(16).Style(s.Width(func() float32 { return f() * n }), s.Height(func() float32 { return f() * 0.85 }))
 		}
 	})
 }
 
 // qrSkeleton fills a QR code's room with what looks like one, at its
 // size, its quiet zone pad: three finders, and modules between them.
-func qrSkeleton(c *ui.Context, s shimmer, pad float32) ui.Element {
-	return ui.Box(c).Draw(func(p *ui.Painter, r ui.Rect) {
+func qrSkeleton(m shimmer, pad float32) ui.Element {
+	return ui.Box().Draw(func(p *ui.Painter, r ui.Rect) {
 		const n = 25
 		cell := (min(r.W, r.H) - 2*pad) / n
 		x0, y0 := r.X+(r.W-cell*n)/2, r.Y+(r.H-cell*n)/2
@@ -275,9 +273,9 @@ func qrSkeleton(c *ui.Context, s shimmer, pad float32) ui.Element {
 		for _, f := range [][2]int{{0, 0}, {n - 7, 0}, {0, n - 7}} {
 			x, y := f[0], f[1]
 			for _, e := range []ui.Rect{at(x, y, 7, 1), at(x, y+6, 7, 1), at(x, y+1, 1, 5), at(x+6, y+1, 1, 5)} {
-				s.paint(p, e, 0)
+				m.paint(p, e, 0)
 			}
-			s.paint(p, at(x+2, y+2, 3, 3), cell*0.4)
+			m.paint(p, at(x+2, y+2, 3, 3), cell*0.4)
 		}
 		// Modules, a run of them at a time, in a fixed pattern.
 		for y := range n {
@@ -289,7 +287,7 @@ func qrSkeleton(c *ui.Context, s shimmer, pad float32) ui.Element {
 				case on && run < 0:
 					run = x
 				case !on && run >= 0:
-					s.paint(p, at(run, y, x-run, 1), cell*0.3)
+					m.paint(p, at(run, y, x-run, 1), cell*0.3)
 					run = -1
 				}
 			}

@@ -15,10 +15,9 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/egoist/mygo"
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/sys/windows"
-
-	"github.com/egoist/mygo"
 )
 
 // On Windows the taskbar does not show the icon a window gives itself
@@ -213,6 +212,11 @@ const (
 	persistSave       = 6
 )
 
+// call calls a method. What a uintptr in the call points at stays where it is
+// until it returns: the stack may move as it grows, and what COM wrote to a
+// variable's old place was lost, the variable nil.
+//
+//go:uintptrescapes
 func (o *comObject) call(method int, args ...uintptr) error {
 	hr, _, _ := syscall.SyscallN(o.vtable[method], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	if int32(hr) < 0 {

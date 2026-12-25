@@ -45,10 +45,10 @@ func TestEffectsPane(t *testing.T) {
 	if !ok {
 		t.Fatal("no 1 kHz band")
 	}
-	tt.Press(r.X+r.W/2, r.Y+r.H/2)
-	tt.Move(r.X+r.W/2, r.Y+10)
+	tt.Press(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + 10})
 	tt.Frame()
-	tt.Release(r.X+r.W/2, r.Y+10)
+	tt.Release(ui.Point{X: r.X + r.W/2, Y: r.Y + 10})
 	tt.Frame()
 	if a.settings.EffectsPreset != customPreset || a.settings.Effects.Bands[5] <= 0 {
 		t.Errorf("after moving 1 kHz up: preset %q, gain %v", a.settings.EffectsPreset, a.settings.Effects.Bands[5])

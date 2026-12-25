@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -157,7 +158,7 @@ func (a *app) deckCover(pg deckPage) string {
 }
 
 // deckTint is a page's color, for its bookmark: as its card's.
-func (a *app) deckTint(pg deckPage) ui.Color {
+func (a *app) deckTint(pg deckPage) s.Color {
 	var art *artwork
 	if url := a.deckCover(pg); url != "" {
 		art = a.art.get(sizedImage(url, 600), true)
@@ -167,92 +168,117 @@ func (a *app) deckTint(pg deckPage) ui.Color {
 }
 
 // deckInner is how wide the calendar's pages are.
-func (a *app) deckInner(c *ui.Context) float32 {
-	w, _ := c.Size()
-	return w - a.sideWidth(w) - 2*pagePad - deckTabW
-}
+func (a *app) deckInner() float32 { return a.pageWidth() - 2*pagePad - deckTabW }
 
 // deckSheet is a page of the calendar laid out as the daily card is: a
 // card as tall, in the colors of cover, words at the left and side at the
 // right; clicked, it opens what open opens, if anything. Lying under
 // another page (back), it keeps still and takes no pointer.
-func (a *app) deckSheet(c *ui.Context, pg deckPage, back bool, cover string, open func(), words func(), side func(hovered bool)) {
+func (a *app) deckSheet(pg deckPage, back func() bool, cover func() string, open func(), words func(), side func(hovered func() bool)) {
 	// The glow is behind the cover at the right; 听歌周报's page, with bars
 	// there and covers beside them, has none.
 	glows := pg != deckWeek
 	// Its middle, from the right: the large cover's, or the small one's on
 	// narrow pages.
-	glowAt := float32(dailyPadX + 12 + 75)
-	if a.deckInner(c) < 620 {
-		glowAt = dailyPadX + 12 + deckSmallCover/2
-	}
-	var art *artwork
-	if cover != "" {
-		art = a.art.get(sizedImage(cover, 600), true)
-	}
-	still := c.Preferences().ReduceMotion
-	card := ui.ButtonBase(c.Key(deckID(pg))).Height(dailyHeight).Radius(dailyRadius).FocusRing(false).Label(deckName(pg)).TextColor(white)
-	hovered := card.Hovered() && !back
+	glowAt := now(func() float32 {
+		if a.deckInner() < 620 {
+			return dailyPadX + 12 + deckSmallCover/2
+		}
+		return dailyPadX + 12 + 75
+	})
+	art := now(func() *artwork {
+		if url := cover(); url != "" {
+			return a.art.get(sizedImage(url, 600), true)
+		}
+		return nil
+	})
+	c := ui.Current()
+	card := ui.ButtonBase().Style(s.Height(dailyHeight), s.Radius(dailyRadius), s.TextColor(white)).FocusRing(false).Label(deckName(pg))
+	over := hovering(card)
+	hovered := now(func() bool { return over.Get() && !back() })
 	a.deckGrip(card, pg)
-	deep, rich, glow := deckColors(art, a.pageTone())
 	fade := ui.Animation{Duration: 600 * time.Millisecond}
-	deep, rich, glow = card.AnimateColor("deep", deep, fade), card.AnimateColor("rich", rich, fade), card.AnimateColor("glow", glow, fade)
-	card.Background(deep)
-	lift := card.AnimateTo("lift", b2f(hovered), ui.Snappy)
-	if a.deckFlat(pg) {
-		a.deckCardShadow(card, lift)
+	shade := func(i int) *ui.AnimatedColor {
+		return inkTo(func() s.Color {
+			var three [3]s.Color
+			three[0], three[1], three[2] = deckColors(art(), a.pageTone())
+			return three[i]
+		}, fade)
 	}
-	sweep := float32(0)
-	if hovered && !still {
-		sweep = card.AnimateTo("sweep", 1, ui.Animation{Duration: 1100 * time.Millisecond, Ease: ui.EaseInOut})
-	} else {
-		card.Jump("sweep", 0)
-	}
-	blurred := backdrop(art)
+	deep, rich, glow := shade(0), shade(1), shade(2)
+	card.Style(s.Background(deep.Get))
+	lift := easedOn(hovered, ui.Snappy)
+	a.deckCardShadow(card, pg, lift.Get)
+	sweep := a.deckSweep(func() bool { return hovered() && !c.Preferences().ReduceMotion })
 	card.Draw(func(p *ui.Painter, r ui.Rect) {
-		drawStyleBackdrop(p, r, blurred, deep, rich, glow, glows, r.X+r.W-glowAt, r.Y+r.H/2, lift, sweep)
+		drawStyleBackdrop(p, r, backdrop(art()), deep.Get(), rich.Get(), glow.Get(), glows, r.X+r.W-glowAt(), r.Y+r.H/2, lift.Get(), sweep.Get())
+	})
+	redrawn(card, func() {
+		backdrop(art())
+		glowAt()
+		deep.Get()
+		rich.Get()
+		glow.Get()
+		lift.Get()
+		sweep.Get()
 	})
 	card.Children(func() {
-		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, dailyPadX).Gap(28).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(words)
-			side(hovered && !still)
+		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Padding(0, dailyPadX), s.Gap(28), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(6)).Children(words)
+			side(func() bool { return hovered() && !c.Preferences().ReduceMotion })
 		})
 	})
-	if open != nil && a.deckClicked(card.Clicked()) {
-		open()
+	if open != nil {
+		card.OnClick(func() {
+			if a.deckClicked(true) {
+				open()
+			}
+		})
 	}
 }
 
+// deckSweep is the sheen that sweeps once across a card of the calendar as
+// the pointer comes in: how far it has gone while on holds.
+func (a *app) deckSweep(on func() bool) *ui.Animated {
+	sweep := ui.NewAnimated(0, ui.Animation{Duration: 1100 * time.Millisecond, Ease: ui.EaseInOut})
+	follow(on, func(on, _ bool) {
+		if on {
+			sweep.Set(1)
+		} else {
+			sweep.Jump(0)
+		}
+	})
+	return sweep
+}
+
 // deckLabel is the small line over a page's title: an icon and words.
-func deckLabel(c *ui.Context, icon *ui.SVG, words string) {
-	ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(white.Alpha(0.66)).Children(func() {
-		ui.Icon(c, icon).Size(13, 13)
-		ui.Text(c, words).FontSize(12).FontWeight(600).LetterSpacing(0.3).MaxLines(1)
+func deckLabel[L ui.StringValue](icon *ui.SVG, words L) {
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.TextColor(white.Alpha(0.66))).Children(func() {
+		ui.Icon(icon).Style(square(13))
+		ui.Text(words).Style(s.FontSize(12), s.FontWeight(600), s.LetterSpacing(0.3), s.MaxLines(1))
 	})
 }
 
 // deckTitle is a page's title, as large as the daily card's.
-func deckTitle(c *ui.Context, words string) {
-	ui.Text(c, words).FontSize(32).FontWeight(800).LetterSpacing(-0.8).LineHeight(1.15).MaxLines(1)
+func deckTitle[L ui.StringValue](words L) {
+	ui.Text(words).Style(s.FontSize(32), s.FontWeight(800), s.LetterSpacing(-0.8), s.LineHeight(1.15), s.MaxLines(1))
 }
 
 // deckCoverArt is a cover at the right of a page, large, or an icon in its
 // place while there is none.
-func (a *app) deckCoverArt(c *ui.Context, key, url string, icon *ui.SVG, hovered bool, size float32) {
-	box := ui.Box(c.Key(key)).Size(size, size).Shrink(0).Radius(14).Shadow(0, 10, 24, -6, ui.RGBA(0, 0, 0, 0.45)).Margin(0, 12, 0, 0)
-	pose := ui.Pose{}
-	if hovered {
-		pose = ui.Pose{Y: -3, Scale: 1.03, Rotate: -1.5}
-	}
-	box.AnimatePose(pose, ui.Animation{Spring: ui.SpringOptions{Duration: 600 * time.Millisecond, Bounce: 0.3}})
+func (a *app) deckCoverArt(key string, url func() string, icon *ui.SVG, hovered func() bool, size float32) {
+	box := ui.Box().Key(key).Style(square(size), s.Shrink(0), s.Radius(14), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Spread: -6, Color: s.RGBA(0, 0, 0, 0.45)}), s.Margin(0, 12, 0, 0))
+	k := easedOn(hovered, ui.Animation{Spring: ui.SpringOptions{Duration: 600 * time.Millisecond, Bounce: 0.3}})
+	box.Style(ui.LivePose(func() s.Transform {
+		k := k.Get()
+		return s.Transform{Y: -3 * k, Scale: 1 + 0.03*k, Rotate: -1.5 * k}
+	}))
 	box.Children(func() {
-		if url == "" {
-			ui.Box(c).Fill().Radius(14).Background(white.Alpha(0.12)).Center().Children(func() {
-				ui.Icon(c, icon).Size(56, 56).TextColor(white.Alpha(0.8))
+		when(func() bool { return url() == "" }, func() {
+			ui.Box().Style(fills, s.Radius(14), s.Background(white.Alpha(0.12)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(icon).Style(square(56), s.TextColor(white.Alpha(0.8)))
 			})
-			return
-		}
-		a.coverFill(c, url, 400, 14)
+		}, func() { a.coverFill(url, 400, 14) })
 	})
 }
 
@@ -267,105 +293,134 @@ func (a *app) fmPlaying() *music.Track {
 
 // fmSheet is the personal FM's page: what it plays, with its controls, or
 // a button that starts it. The rest of it opens the FM's page.
-func (a *app) fmSheet(c *ui.Context, back bool) {
-	pl := a.pl
-	tr := a.fmPlaying()
-	cover := ""
-	if tr != nil {
-		cover = tr.Album.ImageURL
+func (a *app) fmSheet(back func() bool) {
+	cover := func() string {
+		if tr := a.fmPlaying(); tr != nil {
+			return tr.Album.ImageURL
+		}
+		return ""
 	}
-	wide := a.deckInner(c) >= 620
-	a.deckSheet(c, deckFM, back, cover, func() { a.open(route{page: pageFM}) }, func() {
-		a.fmModeRow(c)
-		if tr == nil {
-			deckTitle(c, "听见更多好音乐")
-			ui.Text(c, "根据你的口味，一首接一首，不停推荐").FontSize(13).TextColor(white.Alpha(0.8)).MaxLines(1)
-			ui.Row(c).Gap(10).Margin(12, 0, 0, 0).Children(func() {
-				label := "开始收听"
-				if strings.HasPrefix(a.radioStarting, "fm:") {
-					label = "正在调频…"
-				}
-				if pillButton(c.Key("start"), iconPlay, label, white, ui.Hex("#1d1d1f")).Clicked() {
-					a.playFM()
-				}
+	dark := s.Hex("#1d1d1f")
+	a.deckSheet(deckFM, back, cover, func() { a.open(route{page: pageFM}) }, func() {
+		a.fmModeRow()
+		when(func() bool { return a.fmPlaying() == nil }, func() {
+			deckTitle("听见更多好音乐")
+			ui.Text("根据你的口味，一首接一首，不停推荐").Style(s.FontSize(13), s.TextColor(white.Alpha(0.8)), s.MaxLines(1))
+			ui.Row().Style(s.Gap(10), s.Margin(12, 0, 0, 0)).Children(func() {
+				label := now(func() string {
+					if strings.HasPrefix(a.radioStarting, "fm:") {
+						return "正在调频…"
+					}
+					return "开始收听"
+				})
+				pillButton(iconPlay, label, white, dark).OnClick(a.playFM)
 			})
-			return
-		}
-		deckTitle(c, tr.Name)
-		a.artistLinks(c, tr, white.Alpha(0.8), white).FontSize(13).MaxLines(1)
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Margin(12, 0, 0, 0).Children(func() {
-			icon, label := iconPlay, "播放"
-			if pl.Playing() {
-				icon, label = iconPause, "暂停"
-			}
-			if pillButton(c.Key("play"), icon, label, white, ui.Hex("#1d1d1f")).Clicked() {
-				pl.TogglePlay()
-			}
-			if iconButton(c.Key("next"), iconNext, 20, white.Alpha(0.85), "下一首").Clicked() {
-				pl.Next()
-			}
-			if a.profile != nil && iconButton(c.Key("trash"), iconTrash, 19, white.Alpha(0.85), "不喜欢").Clicked() {
-				a.trashFM()
-			}
-			a.likeButton(c.Key("like"), tr, 20, white.Alpha(0.85))
+		}, func() {
+			track := func() *music.Track { return a.fmPlaying() }
+			deckTitle(now(func() string {
+				if tr := track(); tr != nil {
+					return tr.Name
+				}
+				return ""
+			}))
+			a.artistLinks(track, white.Alpha(0.8), white).Style(s.FontSize(13), s.MaxLines(1))
+			ui.Row().Style(s.Gap(12), s.Align(s.Center), s.Margin(12, 0, 0, 0)).Children(func() {
+				playing := now(func() bool { return a.pl.Playing() })
+				pillBase(white, dark).Label(now(func() string {
+					if playing() {
+						return "暂停"
+					}
+					return "播放"
+				})).OnClick(a.pl.TogglePlay).Children(func() {
+					ui.Icon(func() *ui.SVG {
+						if playing() {
+							return iconPause
+						}
+						return iconPlay
+					}).Style(square(14))
+					ui.Text(func() string {
+						if playing() {
+							return "暂停"
+						}
+						return "播放"
+					}).Style(s.FontSize(14), s.FontWeight(600), s.SingleLine(true))
+				})
+				iconButton(iconNext, 20, white.Alpha(0.85), "下一首").OnClick(a.pl.Next)
+				when(func() bool { return a.profile != nil }, func() {
+					iconButton(iconTrash, 19, white.Alpha(0.85), "不喜欢").OnClick(a.trashFM)
+				})
+				a.likeButton(track, 20, white.Alpha(0.85))
+			})
 		})
-	}, func(hovered bool) {
-		if wide {
-			a.deckCoverArt(c, "fm-cover", cover, iconRadio, hovered, 150)
-		} else if a.deckInner(c) >= deckSmallMin {
-			a.deckCoverArt(c, "fm-cover", cover, iconRadio, hovered, deckSmallCover)
-		}
+	}, func(hovered func() bool) {
+		by(func() float32 {
+			switch inner := a.deckInner(); {
+			case inner >= 620:
+				return 150
+			case inner >= deckSmallMin:
+				return deckSmallCover
+			}
+			return 0
+		}, func(size float32) {
+			if size > 0 {
+				a.deckCoverArt("fm-cover", cover, iconRadio, hovered, size)
+			}
+		})
 	})
 }
 
 // radarSheet is 私人雷达's page: the day's title NetEase gave it and a
 // button that plays it, the other radars beside it on wide pages, each
 // opening its playlist. The rest of it opens 私人雷达's playlist.
-func (a *app) radarSheet(c *ui.Context, back bool) {
+func (a *app) radarSheet(back func() bool) {
 	r := radars[0]
-	pl, ref, cover := a.radar.lists[r.id], accountRef(r.id), a.radarCover(r)
-	inner := a.deckInner(c)
-	a.deckSheet(c, deckRadar, back, cover, func() { a.open(route{page: pagePlaylist, ref: ref}) }, func() {
-		deckLabel(c, iconRadar, "私人雷达 · 每天更新")
-		title, sub := radarTitle(r, pl), r.desc
-		if title == sub {
-			sub = "根据你的听歌口味，每天更新"
-		}
-		deckTitle(c, title)
-		ui.Text(c, sub).FontSize(13).TextColor(white.Alpha(0.8)).MaxLines(1)
-		ui.Row(c).Gap(10).Margin(12, 0, 0, 0).Children(func() {
-			if pillButton(c.Key("play"), iconPlay, "播放", white, ui.Hex("#1d1d1f")).Clicked() {
-				a.loadPlaylist(ref, true)
+	cover := func() string { return a.radarCover(r) }
+	a.deckSheet(deckRadar, back, cover, func() { a.open(route{page: pagePlaylist, ref: accountRef(r.id)}) }, func() {
+		deckLabel(iconRadar, "私人雷达 · 每天更新")
+		deckTitle(now(func() string { return radarTitle(r, a.radar.lists[r.id]) }))
+		ui.Text(now(func() string {
+			if radarTitle(r, a.radar.lists[r.id]) == r.desc {
+				return "根据你的听歌口味，每天更新"
 			}
+			return r.desc
+		})).Style(s.FontSize(13), s.TextColor(white.Alpha(0.8)), s.MaxLines(1))
+		ui.Row().Style(s.Gap(10), s.Margin(12, 0, 0, 0)).Children(func() {
+			pillButton(iconPlay, "播放", white, s.Hex("#1d1d1f")).OnClick(func() { a.loadPlaylist(accountRef(r.id), true) })
 		})
-	}, func(hovered bool) {
-		if inner >= 1040 {
-			ui.Row(c.Key("more")).Gap(14).Shrink(0).Children(func() {
+	}, func(hovered func() bool) {
+		when(func() bool { return a.deckInner() >= 1040 }, func() {
+			ui.Row().Style(s.Gap(14), s.Shrink(0)).Children(func() {
 				for _, o := range radars[1:5] {
-					b := ui.ButtonBase(c.Key(o.id)).Column().Width(72).Gap(6).AlignItems(ui.Center).FocusRing(false).Label(o.name)
-					up := b.AnimateTo("up", b2f(b.Hovered()), ui.Snappy)
+					b := ui.ButtonBase().Style(s.Direction(s.Vertical), s.Width(72), s.Gap(6), s.Align(s.Center)).FocusRing(false).Label(o.name)
+					up := easedOn(hovering(b).Get, ui.Snappy)
+					url := func() string { return a.radarCover(o) }
+					b.OnClick(func() { a.open(route{page: pagePlaylist, ref: accountRef(o.id)}) })
 					b.Children(func() {
-						ui.Box(c).Size(72, 72).Radius(14).Shadow(0, 8, 18, -6, ui.RGBA(0, 0, 0, 0.4)).Translate(0, -3*up).Children(func() {
-							if url := a.radarCover(o); url != "" {
-								a.coverFill(c, url, 200, 14)
-							} else {
-								ui.Box(c).Fill().Radius(14).Background(white.Alpha(0.12))
-							}
+						ui.Box().Style(square(72), s.Radius(14), s.Shadow(s.BoxShadow{Y: 8, Blur: 18, Spread: -6, Color: s.RGBA(0, 0, 0, 0.4)}),
+							ui.LivePose(func() s.Transform { return s.Transform{Y: -3 * up.Get()} })).Children(func() {
+							when(func() bool { return url() != "" }, func() { a.coverFill(url, 200, 14) }, func() {
+								ui.Box().Style(fills, s.Radius(14), s.Background(white.Alpha(0.12)))
+							})
 						})
-						ui.Text(c, strings.TrimSuffix(o.name, "雷达")+"雷达").FontSize(11.5).FontWeight(600).TextColor(white.Alpha(0.7 + 0.3*up)).SingleLine()
+						ui.Text(strings.TrimSuffix(o.name, "雷达")+"雷达").Style(s.FontSize(11.5), s.FontWeight(600),
+							s.TextColor(func() s.Color { return white.Alpha(0.7 + 0.3*up.Get()) }), s.SingleLine(true))
 					})
-					if b.Clicked() {
-						a.open(route{page: pagePlaylist, ref: accountRef(o.id)})
-					}
 				}
 			})
-		}
-		switch {
-		case inner >= 620:
-			a.deckCoverArt(c, "radar-cover", cover, iconRadar, hovered, 150)
-		case inner >= deckSmallMin:
-			a.deckCoverArt(c, "radar-cover", cover, iconRadar, hovered, deckSmallCover)
-		}
+		})
+		by(func() float32 {
+			switch inner := a.deckInner(); {
+			case inner >= 620:
+				return 150
+			case inner >= deckSmallMin:
+				return deckSmallCover
+			}
+			return 0
+		}, func(size float32) {
+			if size > 0 {
+				a.deckCoverArt("radar-cover", cover, iconRadar, hovered, size)
+			}
+		})
 	})
 }
 
@@ -373,64 +428,74 @@ func (a *app) radarSheet(c *ui.Context, back bool) {
 // front page's out the farthest and lit, each flipping to its page when
 // clicked, the pages before it flipping by in turn; and one under them
 // that opens what the calendar holds.
-func (a *app) deckTabs(c *ui.Context, pages []deckPage) {
+func (a *app) deckTabs(pages []deckPage) {
 	d := &a.deck
 	// All of them, the one that edits too, beside the front page, which is
 	// all of the calendar at rest: shorter, as many as there are need.
 	tall := min(deckTabH, (dailyHeight-2*deckTabTop-deckEditH)/float32(max(len(pages), 1))-deckTabGap)
-	ui.Column(c.Key("tabs")).Absolute().Top(deckTabTop).Right(0).Width(deckTabW + dailyRadius).Gap(deckTabGap).Children(func() {
+	// The strip of a bookmark standing out as far as out, colored by look.
+	face := func(out *ui.Animated, look ...s.Attr) ui.Element {
+		return ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(func() float32 { return 4 - out.Get() }), s.Width(deckTabW+dailyRadius-4),
+			s.Radius(8), s.Padding(0, 0, 0, dailyRadius), s.Align(s.Center), s.Justify(s.Center)).Style(look...)
+	}
+	size := s.Width(deckTabW + dailyRadius)
+	ui.Column().Style(s.Position(s.Absolute), s.Top(deckTabTop), s.Right(0), size, s.Gap(deckTabGap), s.ZIndex(1)).Children(func() {
 		for _, pg := range pages {
-			front := pg == d.front && !d.flipping || d.targeting && pg == d.target
-			tab := ui.ButtonBase(c.Key(pg)).Height(tall).Width(deckTabW + dailyRadius).FocusRing(false).Label("翻到" + deckName(pg))
-			hovered := tab.Hovered()
-			out := tab.AnimateTo("out", b2f(front)*4+b2f(hovered)*3, ui.Snappy)
-			lit := tab.AnimateTo("lit", 0.55+0.45*b2f(front || hovered), ui.Animation{Duration: 160 * time.Millisecond})
-			tint := tab.AnimateColor("tint", a.deckTint(pg), ui.Animation{Duration: 600 * time.Millisecond})
+			front := func() bool { return pg == d.front && !d.flipping || d.targeting && pg == d.target }
+			tab := ui.ButtonBase().Style(s.Height(tall), size).FocusRing(false).Label("翻到" + deckName(pg))
+			over := hovering(tab)
+			out := eased(func() float32 { return b2f(front())*4 + b2f(over.Get())*3 }, ui.Snappy)
+			lit := eased(func() float32 { return 0.55 + 0.45*b2f(front() || over.Get()) }, ui.Animation{Duration: 160 * time.Millisecond})
+			tint := inkTo(func() s.Color { return a.deckTint(pg) }, ui.Animation{Duration: 600 * time.Millisecond})
 			// The front page's, and one under the pointer, in the page's
 			// colors; the rest plain, as the one that edits.
-			k := clamp01((lit - 0.55) / 0.45)
+			k := now(func() float32 { return clamp01((lit.Get() - 0.55) / 0.45) })
+			tab.OnClick(func() {
+				if !(pg == d.front && !d.flipping) {
+					d.target, d.targeting = pg, true
+					a.deckLearned()
+				}
+			})
 			tab.Children(func() {
-				ui.Column(c).Absolute().Top(0).Bottom(0).Right(4-out).Width(deckTabW+dailyRadius-4).Radius(8).
-					Background(a.pal.faint.Alpha(0.6).Mix(tint, k)).Shadow(0, 4, 10, -4, ui.RGBA(0, 0, 0, 0.3*k)).
-					Padding(0, 0, 0, dailyRadius).AlignItems(ui.Center).Justify(ui.Center).TextColor(a.pal.muted.Mix(white, k)).Children(func() {
+				face(out, s.Background(now(func() s.Color { return a.pal.faint.Alpha(0.6).Mix(tint.Get(), k()) })),
+					s.Shadow(func() []s.BoxShadow {
+						return []s.BoxShadow{{Y: 4, Blur: 10, Spread: -4, Color: s.RGBA(0, 0, 0, 0.3*k())}}
+					}),
+					s.TextColor(now(func() s.Color { return a.pal.muted.Mix(white, k()) }))).Children(func() {
 					// Characters one over the other; Latin letters stay side by side.
 					if short := deckShort(pg); short == "FM" {
-						ui.Text(c, short).FontSize(10).FontWeight(800).SingleLine()
+						ui.Text(short).Style(s.FontSize(10), s.FontWeight(800), s.SingleLine(true))
 					} else {
 						// A half of the bookmark each, the character centered in
 						// it: the line a font's metrics ask for is taller than a
 						// half of the shortest bookmark, and would run out of it.
 						for _, ch := range short {
-							ui.Box(c).Height((tall - 2) / 2).Center().Children(func() {
-								ui.Text(c, string(ch)).FontSize(10.5).FontWeight(700).LineHeight(1)
+							ui.Box().Style(s.Height((tall-2)/2), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Text(string(ch)).Style(s.FontSize(10.5), s.FontWeight(700), s.LineHeight(1))
 							})
 						}
 					}
 				})
 			})
-			if tab.Clicked() && !(pg == d.front && !d.flipping) {
-				d.target, d.targeting = pg, true
-				a.deckLearned()
-			}
 		}
-		edit := ui.ButtonBase(c.Key("deck-edit")).Height(deckEditH).Width(deckTabW + dailyRadius).FocusRing(false).Label("编辑台历")
-		hovered := edit.Hovered()
-		out := edit.AnimateTo("out", b2f(hovered || d.editing)*3, ui.Snappy)
-		edit.Children(func() {
-			ui.Box(c).Absolute().Top(0).Bottom(0).Right(4-out).Width(deckTabW+dailyRadius-4).Radius(8).
-				Background(a.pal.faint.Alpha(0.6+0.4*b2f(hovered || d.editing))).Padding(0, 0, 0, dailyRadius).Center().Children(func() {
-				ui.Icon(c, iconSettings).Size(12, 12).TextColor(a.pal.text)
-			})
-		})
-		if edit.Clicked() {
+		edit := ui.ButtonBase().Style(s.Height(deckEditH), size).FocusRing(false).Label("编辑台历")
+		over := hovering(edit)
+		open := func() bool { return over.Get() || d.editing }
+		out := eased(func() float32 { return b2f(open()) * 3 }, ui.Snappy)
+		edit.OnClick(func() {
 			switch {
 			case d.editing:
 				d.editing = false
 			case !a.growJustShut("deck-edit"):
 				d.editing = true
 			}
-		}
-		a.deckEditPane(c, edit)
+		})
+		edit.Children(func() {
+			face(out, s.Background(now(func() s.Color { return a.pal.faint.Alpha(0.6 + 0.4*b2f(open())) }))).Children(func() {
+				ui.Icon(iconSettings).Style(square(12), s.TextColor(pal.text))
+			})
+		})
+		a.deckEditPane(edit)
 	})
 }
 
@@ -441,20 +506,11 @@ func deckDesc(pg deckPage) string {
 
 // drawer builds fn under what comes before it while open, growing into
 // view as it opens and shrinking away as it closes, clipped.
-func drawer(c *ui.Context, key string, open bool, fn func()) {
-	box := ui.Column(c.Key(key)).Shrink(0)
-	p := box.AnimateTo("open", b2f(open), ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut})
-	if p < 0.001 {
-		return
-	}
-	var inner ui.Element
-	box.Children(func() {
-		inner = ui.Column(c).Shrink(0)
-		inner.Opacity(min(1, p*1.4)).Children(fn)
+func drawer(open func() bool, fn func()) {
+	when(open, func() {
+		ui.Column().Style(s.Shrink(0), s.Overflow(s.Clip), s.Enter(s.Opacity(0), s.Collapse(true)), s.Exit(s.Opacity(0), s.Collapse(true)),
+			ui.Animate(&ui.Transition{Opacity: true, Size: true, Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}})).Children(fn)
 	})
-	if p < 1 {
-		box.ClipY().Height(p * inner.Bounds().H)
-	}
 }
 
 // deckSort is a page of the calendar dragged to a new place in the
@@ -487,44 +543,32 @@ type deckSwap struct {
 // order, each dragged by its row to a new place, the others making room,
 // each with a button that takes it out, the last one staying; and the
 // pages taken out, each with a button that adds it back after the rest.
-func (a *app) deckManager(c *ui.Context, ink paneInk) {
-	kept := a.deckKept()
-	var out []deckPage
-	for _, pg := range a.settings.deckOrder() {
-		if !slices.Contains(kept, pg) {
-			out = append(out, pg)
+func (a *app) deckManager(ink paneInk) {
+	c := ui.Current()
+	out := func() []deckPage {
+		kept := a.deckKept()
+		var out []deckPage
+		for _, pg := range a.settings.deckOrder() {
+			if !slices.Contains(kept, pg) {
+				out = append(out, pg)
+			}
 		}
-	}
-	caption := func(words string) {
-		ui.Text(c, words).FontSize(12).FontWeight(600).TextColor(ink.muted).Margin(10, 0, 4, 4)
+		return out
 	}
 	words := func(pg deckPage) {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, deckName(pg)).FontSize(13.5).FontWeight(600).TextColor(ink.text).SingleLine()
-			ui.Text(c, deckDesc(pg)).FontSize(12).TextColor(ink.muted).SingleLine()
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(deckName(pg)).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(ink.text), s.SingleLine(true))
+			ui.Text(deckDesc(pg)).Style(s.FontSize(12), s.TextColor(ink.muted), s.SingleLine(true))
 		})
 	}
 	const step = deckRowH + deckRowGap
-	s := &a.deckSort
-	if s.dragging && !slices.Contains(kept, s.pg) {
-		s.dragging = false
-	}
-	// Where the dragged row would go, and so where each other row is.
-	from, to := -1, -1
-	if s.dragging {
-		from = slices.Index(kept, s.pg)
-		to = max(0, min(len(kept)-1, from+int(math.Round(float64(s.dy/step)))))
-	}
-	slot := func(i int) int {
-		switch {
-		case from < 0 || i == from:
-			return i
-		case from < i && i <= to:
-			return i - 1
-		case to <= i && i < from:
-			return i + 1
+	d := &a.deckSort
+	// Where the dragged row would go.
+	drag := func(kept []deckPage) (from, to int) {
+		if from = slices.Index(kept, d.pg); !d.dragging || from < 0 {
+			return -1, -1
 		}
-		return i
+		return from, max(0, min(len(kept)-1, from+int(math.Round(float64(d.dy/step)))))
 	}
 	glide := ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.15}}
 	if a.motion != motionFull {
@@ -533,15 +577,28 @@ func (a *app) deckManager(c *ui.Context, ink paneInk) {
 	}
 	// Where the rows of the pages taken out begin: under the kept, and the
 	// caption over them.
-	keptH := float32(len(kept))*step - deckRowGap
-	outTop := keptH + deckRowGap + deckCaptionH
+	keptH := now(func() float32 { return float32(len(a.deckKept()))*step - deckRowGap })
+	outTop := func() float32 { return keptH() + deckRowGap + deckCaptionH }
 	// A page is one row wherever it is: taken out, it glides down among
 	// those that may be added, the rows under it closing up; added, it
 	// glides back up after the last kept. What it offers fades in.
-	swapIn := func(el ui.Element) { a.enterAfterPaint(el, ui.Pose{Fade: 1}, motionFade) }
-	lifted := ui.Hex("#ffffff")
-	if a.pal.dark {
-		lifted = ui.Hex("#323238")
+	swapIn := func(el ui.Element) { a.enters(el, came{fade: true}, motionFade) }
+	lifted := func() s.Color {
+		if a.pal.dark {
+			return s.Hex("#323238")
+		}
+		return s.Hex("#ffffff")
+	}
+	// The row's own ground, as the theme has it, to mix with.
+	ground := func() s.Color {
+		light, dark, ok := ink.hover.Pair()
+		switch {
+		case !ok:
+			return ink.hover
+		case a.pal.dark:
+			return dark
+		}
+		return light
 	}
 	// The page on its way from one list to the other rides over the rows it
 	// passes, lifted as a dragged one is, until it lands.
@@ -549,139 +606,189 @@ func (a *app) deckManager(c *ui.Context, ink paneInk) {
 	moving := func(pg deckPage) bool {
 		return swap.pg == pg && c.Now().Sub(swap.at) < deckSwapRide && a.motion == motionFull
 	}
-	ride := func(r ui.Element, pg deckPage) {
+	swapped := func(pg deckPage) {
+		*swap = deckSwap{pg: pg, at: c.Now()}
+		c.After(deckSwapRide, a.redraw)
+	}
+	type place struct {
+		y, scale float32
+		dragged  bool
+	}
+	placeOf := func(pg deckPage) place {
+		kept := a.deckKept()
+		i := slices.Index(kept, pg)
+		if i < 0 {
+			return place{y: outTop() + float32(slices.Index(out(), pg))*step, scale: 1}
+		}
+		from, to := drag(kept)
+		switch {
+		case from < 0:
+		case i == from:
+			lo, hi := -float32(i)*step-6, float32(len(kept)-1-i)*step+6
+			return place{y: float32(i)*step + max(lo, min(hi, d.dy)), scale: 1.02, dragged: true}
+		case from < i && i <= to:
+			i--
+		case to <= i && i < from:
+			i++
+		}
+		return place{y: float32(i) * step, scale: 1}
+	}
+	row := func(pg deckPage) {
+		at := now(func() place { return placeOf(pg) })
+		kept := func() bool { return slices.Contains(a.deckKept(), pg) }
+		first := ui.Untrack(at)
+		y, scale := ui.NewAnimated(first.y, glide), ui.NewAnimated(first.scale, glide)
+		follow(at, func(p, _ place) {
+			anim := glide
+			if p.dragged {
+				anim = ui.Animation{Spring: ui.SpringOptions{Duration: 70 * time.Millisecond}}
+			}
+			y.Animate(p.y, anim)
+			scale.Animate(p.scale, anim)
+		})
 		// Lifted at once, so that what it passes never shows through it,
 		// and set down slowly as it lands.
-		var k float32
-		if moving(pg) {
-			k = r.Jump("lift", 1)
-			c.After(deckSwapRide - c.Now().Sub(swap.at))
-		} else {
-			k = r.AnimateTo("lift", 0, motionFade)
-		}
-		r.Background(ink.hover.Mix(lifted, k))
-		if k > 0.01 {
-			r.Shadow(0, 10, 24, -8, ui.RGBA(0, 0, 0, 0.3*k))
-		}
-	}
-	outRow := func(j int, pg deckPage) {
-		r := ui.Row(c.Key(pg)).Absolute().Top(0).Left(0).Right(0).Height(deckRowH).Gap(10).Padding(6, 8, 6, 8).Radius(14).
-			AlignItems(ui.Center)
-		ride(r, pg)
-		r.AnimatePose(ui.Pose{Y: outTop + float32(j)*step}, glide)
-		r.Children(func() {
-			swapIn(ui.Box(c.Key("plus")).Size(14, 20).Shrink(0).Center().Children(func() {
-				ui.Icon(c, iconPlus).Size(12, 12).TextColor(ink.faint)
-			}))
-			words(pg)
-			add := settingButton(c.Key("add"), ink, "添加", iconPlus, false, false).Label("添加 " + deckName(pg))
-			swapIn(add)
-			if add.Clicked() {
-				*swap = deckSwap{pg: pg, at: c.Now()}
-				a.deckAdd(pg)
+		k := ui.NewAnimated(0, motionFade)
+		follow(func() bool { return moving(pg) }, func(on, _ bool) {
+			if on {
+				k.Jump(1)
+			} else {
+				k.Animate(0, motionFade)
 			}
 		})
-	}
-	row := func(i int, pg deckPage) {
-		r := ui.Row(c.Key(pg)).Absolute().Top(0).Left(0).Right(0).Height(deckRowH).Gap(10).Padding(6, 8, 6, 8).Radius(14).
-			AlignItems(ui.Center).Label("拖动排序 " + deckName(pg)).Cursor(ui.CursorGrab)
-		ride(r, pg)
-		dragged := s.dragging && s.pg == pg
-		if _, dy, ok := r.Dragged(); ok {
-			if !s.dragging || s.pg != pg {
-				*s = deckSort{pg: pg, dragging: true}
+		r := ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(deckRowH), s.Gap(10), s.Padding(6, 8, 6, 8), s.Radius(14), s.Align(s.Center),
+			ui.LivePose(func() s.Transform { return s.Transform{Y: y.Get(), Scale: scale.Get()} }),
+			s.ZIndex(now(func() int {
+				switch {
+				case at().dragged:
+					return 3
+				case moving(pg):
+					return 2
+				}
+				return 1
+			})),
+			s.Background(now(func() s.Color {
+				if at().dragged {
+					return lifted()
+				}
+				return ground().Mix(lifted(), k.Get())
+			})),
+			s.Shadow(now(func() []s.BoxShadow {
+				dark := 0.3 * k.Get()
+				switch {
+				case at().dragged:
+					dark = 0.35
+				case k.Get() <= 0.01:
+					return nil
+				}
+				return []s.BoxShadow{{Y: 10, Blur: 24, Spread: -8, Color: s.RGBA(0, 0, 0, dark)}}
+			})),
+			s.Cursor(now(func() s.CursorShape {
+				switch {
+				case at().dragged:
+					return s.CursorGrabbing
+				case kept():
+					return s.CursorGrab
+				}
+				return s.CursorDefault
+			}))).Label(now(func() string {
+			if kept() {
+				return "拖动排序 " + deckName(pg)
 			}
-			s.dy += dy
-			dragged = true
-		}
-		if _, _, ok := r.DragEnded(); ok && s.dragging && s.pg == pg {
-			if from >= 0 && to != from {
-				moved := slices.Delete(slices.Clone(kept), from, from+1)
-				moved = slices.Insert(moved, to, pg)
-				a.deckReorder(moved)
+			return ""
+		}))
+		pressed, pressY := false, float32(0)
+		r.OnPointer(func(e ui.PointerEvent) {
+			switch e.Kind {
+			case ui.PointerPress:
+				pressed, pressY = e.Button == 0 && kept(), e.Window.Y
+			case ui.PointerMove:
+				dy := e.Window.Y - pressY
+				if pressed && (d.dragging && d.pg == pg || dy > 3 || dy < -3) {
+					*d = deckSort{pg: pg, dragging: true, dy: dy}
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				pressed = false
+				if !d.dragging || d.pg != pg {
+					return
+				}
+				list := a.deckKept()
+				if from, to := drag(list); from >= 0 && to != from {
+					moved := slices.Delete(slices.Clone(list), from, from+1)
+					a.deckReorder(slices.Insert(moved, to, pg))
+				}
+				d.dragging = false
 			}
-			s.dragging, dragged = false, false
-		}
-		pose := ui.Pose{Y: float32(slot(i)) * step}
-		if dragged {
-			lo, hi := -float32(i)*step-6, float32(len(kept)-1-i)*step+6
-			pose = ui.Pose{Y: float32(i)*step + max(lo, min(hi, s.dy)), Scale: 1.02}
-			r.Cursor(ui.CursorGrabbing).Shadow(0, 10, 24, -8, ui.RGBA(0, 0, 0, 0.35)).Background(lifted)
-			r.AnimatePose(pose, ui.Animation{Spring: ui.SpringOptions{Duration: 70 * time.Millisecond}})
-		} else {
-			r.AnimatePose(pose, glide)
-		}
+		})
+		type offer struct{ kept, removable bool }
 		r.Children(func() {
-			// The grip: two columns of dots.
-			grip := ui.Box(c.Key("grip")).Size(14, 20).Shrink(0)
-			swapIn(grip)
-			grip.Draw(func(p *ui.Painter, b ui.Rect) {
-				for x := range 2 {
-					for y := range 3 {
-						p.Fill(ui.Rect{X: b.X + 3 + float32(x)*6, Y: b.Y + 3 + float32(y)*6, W: 2.5, H: 2.5}, ink.faint, 1.25)
+			by(func() offer { return offer{kept(), len(a.deckKept()) > 1} }, func(o offer) {
+				if !o.kept {
+					plus := ui.Box().Style(s.Width(14), s.Height(20), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center))
+					plus.Children(func() { ui.Icon(iconPlus).Style(square(12), s.TextColor(ink.faint)) })
+					swapIn(plus)
+					words(pg)
+					add := settingButton(ink, "添加", iconPlus, false, false).Label("添加 " + deckName(pg))
+					swapIn(add)
+					add.OnClick(func() {
+						swapped(pg)
+						a.deckAdd(pg)
+					})
+					return
+				}
+				// The grip: two columns of dots.
+				grip := ui.Box().Style(s.Width(14), s.Height(20), s.Shrink(0))
+				swapIn(grip)
+				grip.Draw(func(p *ui.Painter, b ui.Rect) {
+					for x := range 2 {
+						for y := range 3 {
+							p.Fill(ui.Rect{X: b.X + 3 + float32(x)*6, Y: b.Y + 3 + float32(y)*6, W: 2.5, H: 2.5}, ink.faint, 1.25)
+						}
 					}
+				})
+				words(pg)
+				if o.removable {
+					remove := iconButton(iconTrash, 16, dangerColor, "删除 "+deckName(pg))
+					swapIn(remove)
+					remove.OnClick(func() {
+						swapped(pg)
+						a.deckRemove(pg)
+					})
 				}
 			})
-			words(pg)
-			if len(kept) > 1 {
-				remove := iconButton(c.Key("remove"), iconTrash, 16, dangerColor, "删除 "+deckName(pg))
-				swapIn(remove)
-				if remove.Clicked() {
-					*swap = deckSwap{pg: pg, at: c.Now()}
-					a.deckRemove(pg)
-				}
-			}
 		})
 	}
-	total := keptH
-	if len(out) > 0 {
-		total = outTop + float32(len(out))*step - deckRowGap
-	}
-	ui.Column(c).Gap(6).Children(func() {
-		caption("已添加 · 拖动调整顺序，从上到下就是台历的页序")
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Text("已添加 · 拖动调整顺序，从上到下就是台历的页序").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink.muted), s.Margin(10, 0, 4, 4))
 		// One box for both lists, its height easing as a page goes from
 		// one to the other, and the pane's with it.
-		box := ui.Box(c.Key("rows"))
-		box.Height(box.AnimateTo("height", total, glide)).Children(func() {
-			more := ui.Text(c.Key("more"), "可添加").FontSize(12).FontWeight(600).TextColor(ink.muted).
-				Absolute().Top(0).Left(4).PassThrough()
+		height := eased(func() float32 {
+			if n := len(out()); n > 0 {
+				return outTop() + float32(n)*step - deckRowGap
+			}
+			return keptH()
+		}, glide)
+		ui.Box().Style(s.Height(height.Get)).Children(func() {
 			// 可添加 comes once the page taken out has landed under it, and
 			// goes at once as the last is added back.
-			fade := motionFade
-			if len(out) > 0 {
-				fade.Delay = deckSwapRide / 2
-			} else {
-				fade = motionLeave
-			}
-			if a.motion == motionOff {
-				fade = ui.Animation{Duration: time.Millisecond}
-			}
-			more.AnimatePose(ui.Pose{Y: keptH + deckRowGap + 10}, glide)
-			more.Opacity(more.AnimateTo("shown", b2f(len(out) > 0), fade))
-			// The page on its way over the others, and the dragged row
-			// over all.
-			var last func()
-			for j, pg := range out {
-				if moving(pg) {
-					last = func() { outRow(j, pg) }
-					continue
+			some := func() bool { return len(out()) > 0 }
+			shown := ui.NewAnimated(b2f(ui.Untrack(some)), motionFade)
+			follow(some, func(some, _ bool) {
+				fade := motionLeave
+				if some {
+					fade = motionFade
+					fade.Delay = deckSwapRide / 2
 				}
-				outRow(j, pg)
-			}
-			for i, pg := range kept {
-				switch {
-				case s.dragging && s.pg == pg:
-				case moving(pg):
-					last = func() { row(i, pg) }
-				default:
-					row(i, pg)
+				if a.motion == motionOff {
+					fade = ui.Animation{Duration: time.Millisecond}
 				}
-			}
-			if last != nil {
-				last()
-			}
-			if from >= 0 {
-				row(from, s.pg)
+				shown.Animate(b2f(some), fade)
+			})
+			y := eased(func() float32 { return keptH() + deckRowGap + 10 }, glide)
+			ui.Text("可添加").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink.muted), s.Position(s.Absolute), s.Top(0), s.Left(4),
+				ui.LiveOpacity(shown), ui.LivePose(func() s.Transform { return s.Transform{Y: y.Get()} })).PassThrough(true)
+			for _, pg := range deckAll {
+				row(pg)
 			}
 		})
 	})
@@ -714,17 +821,14 @@ func (a *app) deckSummary() string {
 // deckSettings is the calendar's group in the settings: a row naming what
 // it holds, whose button opens a drawer under it to change that.
 func (a *app) deckSettings(k *settingsKit) {
-	c := k.c
 	k.group("首页", func() {
-		open := a.deckDrawer
-		label := "管理"
-		if open {
-			label = "收起"
-		}
-		k.opens("deck-manage", label+"台历内容", "台历内容", a.deckSummary(), open, func() { a.deckDrawer = !open })
+		open := func() bool { return a.deckDrawer }
+		settingsBy(k, a.deckSummary, func(k *settingsKit) {
+			k.opens("deck-manage", managing(open, "台历内容"), "台历内容", a.deckSummary(), open, func() { a.deckDrawer = !a.deckDrawer })
+		})
 		if !k.probe {
-			drawer(c, "deck-drawer", open, func() {
-				ui.Box(c).Padding(0, 20, 16, 20).Children(func() { a.deckManager(c, k.ink) })
+			drawer(open, func() {
+				ui.Column().Style(s.Padding(0, 20, 16, 20)).Children(func() { a.deckManager(k.ink) })
 			})
 		}
 		// The sections under the calendar, in the same group: a group of
@@ -738,46 +842,49 @@ func (a *app) deckSettings(k *settingsKit) {
 // right side: the bookmarks stay in view beside it, in the order its rows
 // are dragged to. It floats, as the queue does, rather than open a drawer
 // under the calendar that left the page empty to its left.
-func (a *app) deckEditPane(c *ui.Context, from ui.Element) {
+func (a *app) deckEditPane(from ui.Element) {
 	d := &a.deck
-	k := a.growK(c, "deck-edit", d.editing, growOpen)
-	if !d.editing && k <= growGone {
-		return
-	}
-	r := from.Bounds()
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	ink := a.inkOn(false)
-	const w = 400
-	h := a.growKeep("deck-edit").h
-	if h <= 0 {
-		h = 400
-	}
-	top, _ := a.insets(c)
-	// Its right edge a little inside the calendar's, left of the bookmarks
-	// that stand out past it; its foot on the bookmark's, or lower where
-	// the window is short.
-	right := r.X + dailyRadius - 12
-	full := ui.Rect{X: right - w, Y: max(top+8, r.Y+r.H-h), W: w}
-	ui.Overlay(c, func() {
-		spec := growSpec{key: "deck-edit", k: k, open: d.editing, from: r, fromRadius: 8, full: full, guess: h, radius: 20}
-		shape, _ := a.growPane(c, spec, func(panel ui.Element) {
-			panel.Padding(10, 8, 12, 8).TextColor(ink.text).Label("编辑台历")
-			panel.Children(func() {
-				ui.Row(c).PaddingX(10).Height(30).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "编辑台历").FontSize(15).FontWeight(700).Grow(1)
-					if iconButton(c.Key("deck-edit-close"), iconX, 12, ink.muted, "关闭").Size(26, 26).Clicked() {
-						d.editing = false
-					}
-				})
-				ui.Box(c).PaddingX(8).Children(func() { a.deckManager(c, ink) })
-			})
-		})
-		if d.editing && (shape.PressedOutside() || shape.OverlayShortcut(0, ui.KeyEscape)) {
-			d.editing = false
-			a.growShut("deck-edit")
+	l := here()
+	a.growing("deck-edit", func() bool { return d.editing }, growOpen, func(g *grown) {
+		if at := from.Bounds(); at.W > 0 {
+			g.from, g.radius, g.use = at, 8, true
 		}
+		ink := a.inkOn(false)
+		ui.Overlay(func() {
+			const w = 400
+			full := func() ui.Rect {
+				l.rev.Get()
+				r := from.LayoutBounds()
+				if r.W <= 0 {
+					r = g.from
+				}
+				h := g.h
+				if h <= 0 {
+					h = 400
+				}
+				top, _ := a.insets()
+				// Its right edge a little inside the calendar's, left of the
+				// bookmarks that stand out past it; its foot on the
+				// bookmark's, or lower where the window is short.
+				right := r.X + dailyRadius - 12
+				return ui.Rect{X: right - w, Y: max(top+8, r.Y+r.H-h), W: w}
+			}
+			shape := a.growPane(g, growSpec{full: full, guess: 400, radius: 20}, func(panel ui.Element) {
+				panel.Style(s.Padding(10, 8, 12, 8), s.TextColor(ink.text)).Label("编辑台历")
+				ui.Row().Style(s.PaddingX(10), s.Height(30), s.Align(s.Center)).Children(func() {
+					ui.Text("编辑台历").Style(s.FontSize(15), s.FontWeight(700), s.Grow(1))
+					iconButton(iconX, 12, ink.muted, "关闭").Style(square(26)).OnClick(func() { d.editing = false })
+				})
+				ui.Box().Style(s.PaddingX(8)).Children(func() { a.deckManager(ink) })
+			})
+			shut := func() {
+				if g.open() {
+					d.editing = false
+					a.growShut("deck-edit")
+				}
+			}
+			shape.OnPressOutside(shut).OverlayShortcut(0, ui.KeyEscape, shut)
+		})
 	})
 }
 
@@ -785,49 +892,57 @@ func (a *app) deckEditPane(c *ui.Context, from ui.Element) {
 // 探索, the one chosen lit, as the FM's page has them: choosing one while
 // the FM plays tunes it anew; else the next start plays it. While a style
 // roams in its place, none is lit.
-func (a *app) fmModeRow(c *ui.Context) {
-	chosen := a.radioStarting
-	if chosen == "" {
-		chosen = a.pl.Radio()
-	}
-	for i, m := range fmModes {
-		if chosen == fmRadio(m.mode) {
-			a.fmMode = i
+func (a *app) fmModeRow() {
+	chosen := now(func() string {
+		if a.radioStarting != "" {
+			return a.radioStarting
 		}
-	}
-	roaming := isRoam(chosen)
-	ui.Row(c.Key("fm-modes")).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(white.Alpha(0.66)).Children(func() {
-			ui.Icon(c, iconRadio).Size(13, 13)
-			ui.Text(c, "私人 FM").FontSize(12).FontWeight(600).LetterSpacing(0.3).SingleLine()
-		})
-		ui.Row(c).Height(24).Padding(2, 2, 2, 2).Gap(2).Radius(999).Background(white.Alpha(0.14)).AlignItems(ui.Center).Children(func() {
+		return a.pl.Radio()
+	})
+	follow(func() string { return chosen() }, func(chosen, _ string) {
+		for i, m := range fmModes {
+			if chosen == fmRadio(m.mode) && a.fmMode != i {
+				a.fmMode = i
+				a.redraw()
+			}
+		}
+	})
+	roaming := func() bool { return isRoam(chosen()) }
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		deckLabel(iconRadio, "私人 FM")
+		ui.Row().Style(s.Height(24), s.Padding(2), s.Gap(2), s.Radius(999), s.Background(white.Alpha(0.14)), s.Align(s.Center)).Children(func() {
 			for i, m := range fmModes {
-				on := i == a.fmMode && !roaming
-				b := ui.ButtonBase(c.Key(m.mode)).Height(20).PaddingX(10).Radius(999).Center().FocusRing(false).
+				on := now(func() bool { return i == a.fmMode && !roaming() })
+				b := ui.ButtonBase().Style(s.Height(20), s.PaddingX(10), s.Radius(999), s.Align(s.Center), s.Justify(s.Center)).FocusRing(false).
 					Role(ui.RoleRadio).Label("私人 FM " + m.label).Checked(on)
-				fill := white.Alpha(0)
-				switch {
-				case on:
-					fill = white
-				case b.Hovered():
-					fill = white.Alpha(0.14)
-				}
-				b.Background(b.AnimateColor("bg", fill, motionHover))
-				ink := white.Alpha(0.85)
-				if on {
-					ink = ui.Hex("#1d1d1f")
-				}
-				b.Children(func() {
-					ui.Text(c, m.label).FontSize(11.5).FontWeight(650).TextColor(ink).SingleLine()
+				over := hovering(b)
+				fill := inkTo(func() s.Color {
+					switch {
+					case on():
+						return white
+					case over.Get():
+						return white.Alpha(0.14)
+					}
+					return white.Alpha(0)
+				}, motionHover)
+				b.Style(s.Background(fill.Get))
+				b.OnClick(func() {
+					if !on() {
+						a.chooseFMMode(i)
+					}
 				})
-				if b.Clicked() && !on {
-					a.chooseFMMode(i)
-				}
+				b.Children(func() {
+					ui.Text(m.label).Style(s.FontSize(11.5), s.FontWeight(650), s.TextColor(func() s.Color {
+						if on() {
+							return s.Hex("#1d1d1f")
+						}
+						return white.Alpha(0.85)
+					}), s.SingleLine(true))
+				})
 			}
 		})
-		if roaming {
-			ui.Text(c, radioLabel(chosen)).FontSize(11.5).TextColor(white.Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
-		}
+		when(roaming, func() {
+			ui.Text(now(func() string { return radioLabel(chosen()) })).Style(s.FontSize(11.5), s.TextColor(white.Alpha(0.6)), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+		})
 	})
 }

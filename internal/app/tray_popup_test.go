@@ -17,15 +17,19 @@ import (
 
 type testTrayPopup struct {
 	visible, destroyed bool
-	invalidations      int
+	tt                 *ui.Tester // the menu it holds, once shown
+	view               func()
 	pending            []func()
 	close              func(*mygo.CloseEvent)
 }
 
-func (w *testTrayPopup) Show()            { w.visible = true }
+func (w *testTrayPopup) Show() {
+	w.visible = true
+	w.tt = ui.NewTester(w.view, trayPopupWidth, trayPopupHeight)
+	w.tt.Frame()
+}
 func (w *testTrayPopup) Hide()            { w.visible = false }
 func (w *testTrayPopup) Destroy()         { w.destroyed = true }
-func (w *testTrayPopup) Invalidate()      { w.invalidations++ }
 func (w *testTrayPopup) Update(fn func()) { w.pending = append(w.pending, fn) }
 func (w *testTrayPopup) flush() {
 	for _, fn := range w.pending {
@@ -34,12 +38,13 @@ func (w *testTrayPopup) flush() {
 	w.pending = nil
 }
 
-func trayPopupFixture(t *testing.T) (*app, *ui.Tester, *[]*testTrayPopup) {
+func trayPopupFixture(t *testing.T) (*app, *[]*testTrayPopup) {
 	t.Helper()
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.settings.DeskX, a.settings.DeskY = 1, 1
+	a.pal = paletteFor(ui.LightTheme())
 	a.tray = &mygo.Tray{}
 	all := []*testTrayPopup{}
 	realFactory, realGlass, realHost := newTrayPopupWindow, trayGlass, trayHost
@@ -49,23 +54,17 @@ func trayPopupFixture(t *testing.T) (*app, *ui.Tester, *[]*testTrayPopup) {
 		if opts.Tray != a.tray || opts.Parent != nil || !opts.Focusable || !opts.Hidden || opts.Shadow || opts.Content == nil {
 			t.Fatal("menu must be an independent focusable tray flyout with its own content")
 		}
-		w := &testTrayPopup{close: close}
+		w := &testTrayPopup{close: close, view: a.trayPopupView}
 		all = append(all, w)
 		return w
 	}
 	t.Cleanup(func() { newTrayPopupWindow, trayGlass, trayHost = realFactory, realGlass, realHost })
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.pal = paletteFor(c.Theme())
-		if a.trayPopup != nil {
-			a.trayPopupView(c)
-		}
-	}, trayPopupWidth, trayPopupHeight)
-	return a, tt, &all
+	return a, &all
 }
 
 // Tray clicks must close before dispatching playback, queue, like and lyrics actions.
 func TestTrayPopupCommands(t *testing.T) {
-	a, tt, windows := trayPopupFixture(t)
+	a, windows := trayPopupFixture(t)
 	a.pl.Cue([]music.Track{namedSong(7, "宝船")})
 	a.profile = &music.Account{ID: "1"}
 	out := audio.NewPlayer(&silence{})
@@ -76,12 +75,11 @@ func TestTrayPopupCommands(t *testing.T) {
 	click := func(label string) {
 		t.Helper()
 		a.toggleTrayPopup()
-		tt.Frame()
 		w := (*windows)[len(*windows)-1]
-		if err := tt.Click(label); err != nil {
+		if err := w.tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
+		w.tt.Frame()
 		if a.trayPopup != nil || w.visible || w.destroyed || len(w.pending) != 1 {
 			t.Fatal("click must hide now and defer destruction/action until after the frame")
 		}
@@ -89,6 +87,8 @@ func TestTrayPopupCommands(t *testing.T) {
 		if !w.destroyed {
 			t.Fatal("closed menu retained its renderer")
 		}
+
+		a.redraw()
 	}
 	// The player's buttons act and leave the menu open, for the next
 	// press (#212).
@@ -96,16 +96,18 @@ func TestTrayPopupCommands(t *testing.T) {
 		t.Helper()
 		if a.trayPopup == nil {
 			a.toggleTrayPopup()
-			tt.Frame()
 		}
 		w := (*windows)[len(*windows)-1]
-		if err := tt.Click(label); err != nil {
+		w.tt.Frame()
+		if err := w.tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
+		w.tt.Frame()
 		if a.trayPopup == nil || !w.visible || w.destroyed {
 			t.Fatalf("%s closed the menu", label)
 		}
+
+		a.redraw()
 	}
 	press("暂停")
 	if a.pl.Playing() {
@@ -117,9 +119,8 @@ func TestTrayPopupCommands(t *testing.T) {
 	}
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
-	tt.Frame()
 	a.toggleTrayPopup()
-	tt.Frame()
+	tt := (*windows)[len(*windows)-1].tt
 	if !tt.Focused("打开Cloudy") {
 		t.Fatal("menu has no initial keyboard focus")
 	}
@@ -136,7 +137,6 @@ func TestTrayPopupCommands(t *testing.T) {
 	}
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
-	tt.Frame()
 
 	realLike := likeSong
 	requests := make(chan bool, 2)
@@ -149,12 +149,14 @@ func TestTrayPopupCommands(t *testing.T) {
 		return nil
 	}
 	defer func() { likeSong = realLike }()
+	a.redraw()
 	press("喜欢")
 	flushTestLike(a, 7)
 	if !<-requests || !a.isLiked(a.pl.Current()) {
 		t.Fatal("tray did not like the song")
 	}
 	a.likeAnswered(a.accountGen, neteaseRef(7), true, nil)
+	a.redraw()
 	press("取消喜欢")
 	flushTestLike(a, 7)
 	if <-requests || a.isLiked(a.pl.Current()) {
@@ -163,8 +165,8 @@ func TestTrayPopupCommands(t *testing.T) {
 	a.likeAnswered(a.accountGen, neteaseRef(7), false, nil)
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
-	tt.Frame()
 	before := a.settings.DeskLyrics
+	a.redraw()
 	click("桌面歌词")
 	if a.settings.DeskLyrics == before {
 		t.Fatal("tray did not toggle desktop lyrics")
@@ -182,6 +184,7 @@ func TestTrayPopupCommands(t *testing.T) {
 	// changes synchronously before any decoder result is posted.
 	missing := filepath.Join(t.TempDir(), "absent.mp3")
 	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "first", LocalPath: missing}), fixtureTrack(2, music.Track{Name: "second", LocalPath: missing})})
+	a.redraw()
 	press("下一首")
 	if a.pl.Current().ID != "2" {
 		t.Fatal("tray did not advance the queue")
@@ -195,11 +198,16 @@ func TestTrayPopupCommands(t *testing.T) {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
 		}
-		if a.trayPopup == nil {
-			a.toggleTrayPopup()
-		}
 		for _, dark := range []bool{false, true} {
-			tt.SetDark(dark)
+			if a.trayPopup != nil {
+				a.closeTrayPopup()
+			}
+			a.pal = paletteFor(ui.LightTheme())
+			if dark {
+				a.pal = paletteFor(ui.DarkTheme())
+			}
+			a.toggleTrayPopup()
+			tt := (*windows)[len(*windows)-1].tt
 			name := "tray-light-100.png"
 			if dark {
 				tt.SetScale(1.25)
@@ -225,7 +233,7 @@ func TestTrayPopupCommands(t *testing.T) {
 
 // The mini window's tray row opens it while closed and closes it while open (#429).
 func TestTrayPopupMiniWindowToggle(t *testing.T) {
-	a, tt, windows := trayPopupFixture(t)
+	a, windows := trayPopupFixture(t)
 	origShow, origClose, origOpen := onShowMini, onCloseMini, onMiniOpen
 	t.Cleanup(func() { onShowMini, onCloseMini, onMiniOpen = origShow, origClose, origOpen })
 	shown, closed := 0, 0
@@ -236,16 +244,17 @@ func TestTrayPopupMiniWindowToggle(t *testing.T) {
 	click := func(label string) {
 		t.Helper()
 		a.toggleTrayPopup()
-		tt.Frame()
-		if err := tt.Click(label); err != nil {
+		w := (*windows)[len(*windows)-1]
+		if err := w.tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
-		w := (*windows)[len(*windows)-1]
+		w.tt.Frame()
 		w.flush()
 		if a.trayPopup != nil {
 			t.Fatal("the menu stayed open")
 		}
+
+		a.redraw()
 	}
 
 	click("迷你窗口")
@@ -261,7 +270,7 @@ func TestTrayPopupMiniWindowToggle(t *testing.T) {
 
 // Repeated right-click, outside dismissal and Escape must release only their own popup.
 func TestTrayPopupLifecycle(t *testing.T) {
-	a, tt, windows := trayPopupFixture(t)
+	a, windows := trayPopupFixture(t)
 	if a.win != nil {
 		t.Fatal("fixture must exercise a menu without a main window")
 	}
@@ -270,8 +279,10 @@ func TestTrayPopupLifecycle(t *testing.T) {
 	if !first.visible {
 		t.Fatal("right click did not show the menu independently")
 	}
+	a.settings.DeskLock = true
 	a.redraw()
-	if first.invalidations == 0 {
+	first.tt.Frame()
+	if !first.tt.HasText("解锁桌面歌词") {
 		t.Fatal("open menu did not follow state redraws")
 	}
 	a.toggleTrayPopup()
@@ -291,10 +302,9 @@ func TestTrayPopupLifecycle(t *testing.T) {
 	}
 	second.flush()
 	a.toggleTrayPopup()
-	tt.Frame()
 	third := (*windows)[2]
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
+	third.tt.Key(0, ui.KeyEscape)
+	third.tt.Frame()
 	if a.trayPopup != nil || third.visible {
 		t.Fatal("Escape did not hide the menu")
 	}
@@ -303,10 +313,9 @@ func TestTrayPopupLifecycle(t *testing.T) {
 		t.Fatal("popup windows leaked")
 	}
 	a.toggleTrayPopup()
-	tt.Frame()
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame() // Default "open Cloudy" is safe with no main window.
 	fourth := (*windows)[3]
+	fourth.tt.Key(0, ui.KeyEnter) // Default "open Cloudy" is safe with no main window.
+	fourth.tt.Frame()
 	fourth.flush()
 	if a.trayPopup != nil || !fourth.destroyed {
 		t.Fatal("Enter did not dispatch and close")
@@ -325,7 +334,9 @@ func TestTrayPopupGlass(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.tray = &mygo.Tray{}
+	a.pal = paletteFor(ui.LightTheme())
 	var got mygo.FlyoutOptions
+	var menu *testTrayPopup
 	realFactory, realGlass, realHost, realCapture := newTrayPopupWindow, trayGlass, trayHost, trayCaptureBehind
 	t.Cleanup(func() {
 		newTrayPopupWindow, trayGlass, trayHost, trayCaptureBehind = realFactory, realGlass, realHost, realCapture
@@ -337,7 +348,8 @@ func TestTrayPopupGlass(t *testing.T) {
 	}
 	newTrayPopupWindow = func(opts mygo.FlyoutOptions, close func(*mygo.CloseEvent)) trayPopupWindow {
 		got = opts
-		return &testTrayPopup{close: close}
+		menu = &testTrayPopup{close: close, view: a.trayPopupView}
+		return menu
 	}
 	a.toggleTrayPopup()
 	if !a.trayPopupGlass || got.Focusable || got.Shadow || got.Vibrancy != "" || a.trayBackdrop == nil {
@@ -346,14 +358,8 @@ func TestTrayPopupGlass(t *testing.T) {
 	if got.Gap != trayPopupGap-trayPopupMargin {
 		t.Fatalf("card is %d DIPs from the icon", got.Gap+trayPopupMargin)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.pal = paletteFor(c.Theme())
-		if a.trayPopup != nil {
-			a.trayPopupView(c)
-		}
-	}, trayPopupWidth, trayPopupHeight)
-	tt.Frame()
-	if _, ok := tt.Find("下一首"); !ok {
+	menu.tt.Frame()
+	if _, ok := menu.tt.AccessNamed("下一首"); !ok {
 		t.Fatal("glass menu lost its commands")
 	}
 	a.closeTrayPopup()
@@ -435,48 +441,26 @@ func TestTrayPopupPos(t *testing.T) {
 	}
 }
 
-// The tray popup animates its enter on both first open and reopen, settles to
-// zero pending frames after motionPane, and skips animation when motion is off.
+// The tray popup animates its enter every time it opens, comes to rest once
+// in, and skips the animation when motion is off.
 func TestTrayPopupEnterMotion(t *testing.T) {
-	a, tt, windows := trayPopupFixture(t)
-	openAndSettle := func(name string) {
-		t.Helper()
+	a, windows := trayPopupFixture(t)
+	for _, motion := range []string{"", "", "lite", "off"} {
+		a.settings.Motion = motion
 		a.toggleTrayPopup()
-		tt.Frame()
-		if !tt.FramePending() {
-			t.Fatalf("%s: enter animation did not start on frame 1", name)
+		w := (*windows)[len(*windows)-1]
+		w.tt.Advance(20 * time.Millisecond) // the enter starts a turn after the first frame
+		if moving := w.tt.Animating(); moving != (motion != "off") {
+			t.Fatalf("motion %q: moves %v as it opens", motion, moving)
 		}
-		tt.Advance(motionPane.Duration + 20*time.Millisecond)
-		tt.Frame()
-		if tt.FramePending() {
-			t.Fatalf("%s: enter animation kept requesting frames after %v", name, motionPane.Duration)
+		w.tt.Advance(nPop.Duration + 100*time.Millisecond)
+		w.tt.Frame()
+		if w.tt.Animating() || w.tt.FrameRequested() {
+			t.Fatalf("motion %q: still draws frames once in", motion)
 		}
+		a.closeTrayPopup()
+		w.flush()
 	}
-	openAndSettle("first full open")
-	a.closeTrayPopup()
-	(*windows)[len(*windows)-1].flush()
-	tt.Frame()
-
-	openAndSettle("reopen full")
-	a.closeTrayPopup()
-	(*windows)[len(*windows)-1].flush()
-	tt.Frame()
-
-	a.settings.Motion = "lite"
-	openAndSettle("lite open")
-	a.closeTrayPopup()
-	(*windows)[len(*windows)-1].flush()
-	tt.Frame()
-
-	a.settings.Motion = "off"
-	a.toggleTrayPopup()
-	tt.Frame()
-	if tt.FramePending() {
-		t.Fatal("motion off must not schedule enter frames")
-	}
-	a.closeTrayPopup()
-	(*windows)[len(*windows)-1].flush()
-	tt.Frame()
 
 	// Transform origin follows the click point relative to the placed card.
 	mon := mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1080}

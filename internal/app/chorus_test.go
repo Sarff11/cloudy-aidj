@@ -117,7 +117,7 @@ func TestChorusFrames(t *testing.T) {
 			if !ok {
 				t.Fatal("no progress bar")
 			}
-			tt.Move(r.X+r.W*0.66, r.Y+r.H/2)
+			tt.MoveTo(ui.Point{X: r.X + r.W*0.66, Y: r.Y + r.H/2})
 			for range 6 {
 				tt.Advance(50 * time.Millisecond)
 				tt.Frame()
@@ -233,6 +233,7 @@ func TestChorusFadeFrames(t *testing.T) {
 	}
 	a.pl.SetLyrics(lines)
 	for i := range 6 {
+		a.redraw()
 		tt.Frame()
 		f, _ := os.Create(filepath.Join(dir, "fade-"+string(rune('0'+i))+".png"))
 		png.Encode(f, tt.Image())
@@ -260,10 +261,11 @@ func TestChorusFliesWithNowPlaying(t *testing.T) {
 	run(10, 100*time.Millisecond)
 	for _, open := range []bool{true, false} {
 		a.nowPlaying = open
+		a.redraw()
 		flew := false
 		for range 40 {
-			run(1, 16*time.Millisecond)
-			if a.npFlying() && a.npK > 0.1 && a.npK < 0.9 {
+			tt.Frame()
+			if a.npFlying() && a.npK.Get() > 0.1 && a.npK.Get() < 0.9 {
 				if a.npScrub.flownChoruses == 0 {
 					t.Fatalf("open=%v: at %.2f of the way the progress flies without its choruses", open, a.npK)
 				}
@@ -324,6 +326,7 @@ func TestChorusNowPlayingFrames(t *testing.T) {
 			name = "np-open-"
 		}
 		for i := range 16 {
+			a.redraw()
 			tt.Frame()
 			f, _ := os.Create(filepath.Join(dir, fmt.Sprintf("%s%02d.png", name, i)))
 			png.Encode(f, tt.Image())

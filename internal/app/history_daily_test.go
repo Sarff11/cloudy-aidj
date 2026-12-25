@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -123,7 +124,7 @@ func TestHistoryDailyFrames(t *testing.T) {
 		a := newTestApp()
 		a.settings = defaultSettings()
 		a.profile = &music.Account{ID: "1", Name: "me"}
-		a.art.add(coverPath, &artwork{bmp: ui.NewBitmap(cover), tint: ui.RGB(70, 110, 150), used: time.Now(), size: 1})
+		a.art.add(coverPath, &artwork{bmp: ui.NewBitmap(cover), tint: s.RGB(70, 110, 150), used: time.Now(), size: 1})
 		a.hist = historyDaily{
 			forUser: 1, asked: true,
 			days:  []string{"2026-11-19", "2026-11-18", "2026-11-17", "2026-11-16", "2026-11-15"},

@@ -93,7 +93,6 @@ func (chat *privateChat) prepareHistoryRows() {
 	}
 	add(privateHistoryEnd, 0, privateMessageIdentity{})
 	chat.historyRows = rows
-	chat.history.FollowEnd = true
 }
 
 func (chat *privateChat) outgoingAliases() map[privateMessageIdentity]*privateOutgoing {

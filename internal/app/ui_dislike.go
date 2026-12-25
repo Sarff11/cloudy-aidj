@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -28,17 +29,17 @@ func (a *app) dislikeKind(tr *music.Track) (label string, do func()) {
 // npAddButton is, by the heart in Now Playing, 添加到歌单 for the song
 // playing (#403): where 不感兴趣 stood for the FM and the day's songs, which
 // the song's menu keeps.
-func (a *app) npAddButton(c *ui.Context, tr *music.Track, size float32, color ui.Color) {
-	if tr == nil || tr.IsEpisode() || tr.Source != music.NetEase {
+func (a *app) npAddButton(tr *music.Track, size float32, color s.Color) {
+	if tr == nil || !listable(tr) {
 		return
 	}
 	// In a slot as wide as the heart's and the comments', which it stands
 	// by, at the same steps.
-	ui.Box(c.Key("add-slot")).Width(countSlot(size, true)).Shrink(0).Children(func() {
-		b := iconButton(c.Key("add-to-playlist"), iconBarAdd, size, color, "添加到歌单").Size(size+16, size+16)
-		if b.Clicked() {
+	ui.Box().Key("add-slot").Style(s.Width(countSlot(size, true)), s.NoShrink(true)).Children(func() {
+		b := iconButton(iconBarAdd, size, color, "添加到歌单").Style(s.Width(size+16), s.Height(size+16))
+		b.OnClick(func() {
 			a.addToPlaylistMenu(b, tr)
-		}
+		})
 	})
 }
 

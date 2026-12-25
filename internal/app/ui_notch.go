@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -19,6 +20,8 @@ import (
 type notch struct {
 	a   *app
 	win *mygo.Window
+
+	live *live
 
 	w0, h0     float32 // the housing's size
 	real       bool    // the display has one: else the notch hides until wanted
@@ -116,9 +119,7 @@ func (n *notch) measure() {
 		// A notch of its own, as high as the menu bar it hangs over.
 		n.h0 = float32(h)
 	}
-	if n.win != nil {
-		n.win.Invalidate()
-	}
+	n.live.changed()
 }
 
 // place centers the window at the top of the display with the menu bar,
@@ -136,7 +137,7 @@ func (n *notch) setEnabled(on bool) {
 		return // as in tests
 	}
 	if on == n.win.IsVisible() {
-		n.win.Invalidate()
+		n.live.changed()
 		n.watch()
 		return
 	}
@@ -163,6 +164,7 @@ func (n *notch) greet() {
 	s.NotchGreeted = true
 	s.save()
 	n.hello = true
+	n.live.changed()
 	if n.win == nil {
 		return // as in tests
 	}
@@ -192,7 +194,7 @@ func (n *notch) byeSoon(d time.Duration) {
 // turned off, hides there.
 func (n *notch) bye() {
 	n.hello = false
-	n.win.Invalidate()
+	n.live.changed()
 	if n.a.settings.Notch {
 		return
 	}
@@ -212,6 +214,7 @@ func (n *notch) bye() {
 // keep turns the notch player on, from its greeting.
 func (n *notch) keep() {
 	n.hello = false
+	n.live.changed()
 	n.a.settings.Notch = true
 	n.a.settings.save()
 	n.setEnabled(true)
@@ -281,6 +284,7 @@ func (n *notch) poll() {
 	pass := !inside
 	if n.win == nil {
 		n.passing = pass
+		n.live.changed()
 		return // as in tests
 	}
 	if pass != n.passing {
@@ -288,7 +292,7 @@ func (n *notch) poll() {
 		n.win.SetIgnoreMouseEvents(pass)
 	}
 	if changed {
-		n.win.Invalidate()
+		n.live.changed()
 	}
 	n.pollAgain(inside)
 }
@@ -335,189 +339,184 @@ func shape(cx, w, h, flare, foot float32) *ui.Path {
 	return p
 }
 
-func (n *notch) view(c *ui.Context) {
-	a := n.a
-	pl := a.pl
-	tr := pl.Current()
-	c.Root().Background(ui.Transparent).Font(a.fontFamily())
-
-	tw, th := n.target()
-	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Millisecond, Bounce: 0.28}}
-	if !n.open {
-		spring.Spring.Bounce = 0.12
-	}
-	stage := ui.Box(c).Fill()
-	// A spring overshoots: never below nothing.
-	w := max(0, stage.AnimateTo("w", tw, spring))
-	h := max(0, stage.AnimateTo("h", th, spring))
-	opened := float32(0)
+// spring is how the shape goes to what it opens into, and back.
+func (n *notch) spring() ui.Animation {
+	bounce := 0.12
 	if n.open {
-		opened = 1
+		bounce = 0.28
 	}
-	open := stage.AnimateTo("open", opened, spring)
-	hello := stage.AnimateTo("hello", b2f(n.hello), spring)
-	foot := 10 + 18*open
-	flare := 6 + 8*open
-	cx := n.winW / 2
+	return ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Millisecond, Bounce: bounce}}
+}
 
-	stage.Draw(func(p *ui.Painter, r ui.Rect) {
+func (n *notch) view() {
+	a, l := n.a, newLive()
+	n.live = l
+	a.nFloatTheme(l, true)
+	to := func(v func() float32) *ui.Animated {
+		x := ui.NewAnimated(v(), n.spring())
+		ui.Watch(from(l, v), func(v, _ float32) { x.Animate(v, n.spring()) })
+		return x
+	}
+	// A spring overshoots: never below nothing.
+	size := func(x *ui.Animated) func() float32 { return func() float32 { return max(0, x.Get()) } }
+	w := size(to(func() float32 { w, _ := n.target(); return w }))
+	h := size(to(func() float32 { _, h := n.target(); return h }))
+	open, hello := to(func() float32 { return b2f(n.open) }), to(func() float32 { return b2f(n.hello) })
+	foot := func() float32 { return 10 + 18*open.Get() }
+
+	stage := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.TextColor(nWhite(1)))
+	stage.Draw(drawn(func(p painter, r ui.Rect) {
+		w, h, open, foot := w(), h(), open.Peek(), foot()
 		if w < 1 || h < 1 {
 			return
 		}
-		path := shape(r.X+cx, w, h, flare, foot)
+		cx := n.winW / 2
 		if open > 0.05 {
-			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, ui.RGBA(0, 0, 0, 0.45*open))
+			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, s.RGBA(0, 0, 0, 0.45*open))
 		}
-		p.FillPath(path, ui.RGB(0, 0, 0))
+		p.FillPath(shape(r.X+cx, w, h, 6+8*open, foot), s.RGB(0, 0, 0))
+	}))
+	ui.Effect(func() {
+		w()
+		h()
+		open.Get()
+		stage.Repaint()
 	})
 	stage.Children(func() {
-		body := ui.Box(c).Absolute().Top(0).Left(cx-w/2).Size(w, h).Radius(0, 0, foot, foot).Clip().TextColor(white)
-		body.Children(func() {
-			if tr == nil {
-				n.idle(c, open, (w-notchIdleW)/2)
-				return
+		// What the shape holds, clipped to it.
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+			return s.Of(s.Left(n.winW/2-w()/2), s.Width(w()), s.Height(h()), s.Radius(0, 0, foot(), foot()))
+		})).Children(func() {
+			// A part of it, wide across, in as shown says, from by above.
+			part := func(wide, top, by float32, shown func() float32) s.Attr {
+				return s.Of(s.Position(s.Absolute), s.Width(wide), s.Left(func() float32 { return (w() - wide) / 2 }), s.Top(from(l, func() float32 { return n.h0 + top })),
+					ui.LiveOpacity(func() float32 { return clamp01(shown()*1.4 - 0.4) }),
+					ui.LivePose(func() s.Transform { return s.Transform{Y: (1 - shown()) * by} }))
 			}
-			if a.settings.NotchActivity || !a.settings.Notch {
-				n.compact(c, tr, 1-open)
-			}
-			n.helloRow(c, hello*(1-open), (w-notchHelloW)/2)
-			if open > 0.02 {
-				n.expanded(c, tr, open, (w-notchOpenW)/2)
-			}
+			some := func(shown func() float32) func() bool { return func() bool { return shown() > 0.02 } }
+			ui.Show(from(l, func() bool { return a.pl.Current() == nil }), func() {
+				ui.Show(some(open.Get), func() { n.idle(part(notchIdleW, 4, 0, open.Get)) })
+			}, func() {
+				closed := func() float32 { return 1 - open.Get() }
+				activity := from(l, func() bool { return a.settings.NotchActivity || !a.settings.Notch })
+				ui.Show(func() bool { return activity() && closed() > 0.02 }, func() { n.compact(l, closed) })
+				greets := func() float32 { return hello.Get() * closed() }
+				ui.Show(some(greets), func() { n.helloRow(part(notchHelloW, 2, -8, greets)) })
+				ui.Show(some(open.Get), func() { n.expanded(l, part(notchOpenW, 6, -10, open.Get)) })
+			})
 		})
 	})
-	a.syncWindows()
+	ui.Effect(func() {
+		l.rev.Get()
+		ui.Current().Post(a.syncWindows)
+	})
+}
+
+// cover is the cover of what plays, size across.
+func (n *notch) cover(l *live, px int, size, radius float32) {
+	ui.DynamicOn(from(l, func() string {
+		if tr := n.a.pl.Current(); tr != nil {
+			return tr.Album.ImageURL
+		}
+		return ""
+	}), func(url string) { n.a.nCover(l, url, px, size, radius, nWhite(0.12), s.Transparent) })
 }
 
 // compact shows the cover on the housing's left and the levels on its right.
-func (n *notch) compact(c *ui.Context, tr *music.Track, shown float32) {
-	if shown < 0.02 {
-		return
-	}
-	art := n.a.art.get(sizedImage(tr.Album.ImageURL, 96), false)
-	s := n.h0 - 12
-	ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(n.h0).PaddingX(7).AlignItems(ui.Center).Opacity(shown).Children(func() {
-		cov := ui.Box(c).Size(s, s).Radius(s * 0.28)
-		in := artIn(cov, bitmap(art))
-		if in < 1 {
-			cov.Background(white.Alpha(0.12))
-		}
-		cov.Children(func() { artImage(c, bitmap(art), s*0.28, in) })
-		ui.Spacer(c)
-		n.levels(c, tr, 16, s*0.7, 4)
+func (n *notch) compact(l *live, shown func() float32) {
+	ui.DynamicOn(from(l, func() float32 { return n.h0 }), func(h0 float32) {
+		size := h0 - 12
+		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(h0), s.PaddingX(7), s.Align(s.Center),
+			s.Justify(s.SpaceBetween), ui.LiveOpacity(func() float32 { return clamp01(shown()) })).Children(func() {
+			n.cover(l, 96, size, size*0.28)
+			n.levels(l, 16, size*0.7, 4)
+		})
 	})
 }
 
 // levels draws the music's levels in the cover's color.
-func (n *notch) levels(c *ui.Context, tr *music.Track, w, h float32, count int) {
+func (n *notch) levels(l *live, w, h float32, count int) {
 	a := n.a
-	color := ui.RGB(255, 255, 255)
-	if art := a.art.get(sizedImage(tr.Album.ImageURL, 96), false); art != nil && !art.failed {
-		color = art.tint.Mix(white, 0.35)
-	}
-	ui.Box(c).Size(w, h).Draw(func(p *ui.Painter, r ui.Rect) {
-		lv, live := a.pl.Levels()
-		n.bars.step(p.Now(), lv, live)
-		drawBars(p, r, &n.bars, count, color, 2.5)
-		if live || n.bars.group(0, player.Bands) > 0.01 {
-			p.AnimationFrame()
+	a.nLevels(l, &n.bars, w, h, count, 2.5, func() s.Color {
+		if tr := a.pl.Current(); tr != nil {
+			if art := a.art.get(sizedImage(tr.Album.ImageURL, 96), false); art != nil && !art.failed {
+				return art.tint.Mix(white, 0.35)
+			}
 		}
+		return white
 	})
 }
 
-func (n *notch) expanded(c *ui.Context, tr *music.Track, open, left float32) {
+func (n *notch) expanded(l *live, place s.Attr) {
 	a := n.a
 	pl := a.pl
-	art := a.art.get(sizedImage(tr.Album.ImageURL, 200), false)
-	a.tickTimes(c, true)
-	col := ui.Column(c).Absolute().Top(n.h0+6).Left(left).Width(notchOpenW).Padding(8, 22, 16, 22).Gap(12).Opacity(max(0, open*1.4-0.4))
-	col.Translate(0, (1-open)*-10)
-	col.Children(func() {
-		ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
-			cov := ui.ButtonBase(c.Key("cover")).Size(60, 60).Radius(12).FocusRing(false).Label("打开正在播放")
-			lift := ui.Pose{}
-			if cov.Hovered() {
-				lift.Scale = 1.05
-			}
-			cov.AnimatePose(lift, ui.Snappy)
-			in := artIn(cov, bitmap(art))
-			if in < 1 {
-				cov.Background(white.Alpha(0.12))
-			}
-			cov.Children(func() { artImage(c, bitmap(art), 12, in) })
-			if cov.Clicked() {
+	ticks := a.nTicks(l, true)
+	quiet := nWhite(0.55)
+	ui.Column().Style(place, s.Padding(8, 22, 16, 22), s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Gap(14), s.Align(s.Center)).Children(func() {
+			ui.ButtonBase().Label("打开正在播放").FocusRing(false).OnClick(func() {
 				a.nowPlaying = true
 				a.showMain()
-				a.win.Invalidate()
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, tr.Name).FontSize(15).FontWeight(700).SingleLine()
-				if pl.Loading() {
-					ui.Text(c, "正在缓冲…").FontSize(12.5).TextColor(white.Alpha(0.55)).SingleLine()
-				} else {
-					a.artistLinks(c, tr, white.Alpha(0.55), white).FontSize(12.5).SingleLine()
-				}
+				a.redraw()
+			}).Style(s.Width(60), s.Height(60), s.Shrink(0), ui.Animate(nCard), s.Hover(s.Scale(1.05))).
+				Children(func() { n.cover(l, 200, 60, 12) })
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(from(l, func() string {
+					if tr := pl.Current(); tr != nil {
+						return tr.Name
+					}
+					return ""
+				})).Style(s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true))
+				ui.Show(from(l, pl.Loading), func() {
+					ui.Text("正在缓冲…").Style(s.FontSize(12.5), s.TextColor(quiet), s.SingleLine(true))
+				}, func() {
+					a.nArtistLinks(l, pl.Current, white.Alpha(0.55), white, s.Of(s.FontSize(12.5), s.SingleLine(true)))
+				})
 			})
-			a.likeButton(c.Key("like"), tr, 17, white.Alpha(0.6))
-			n.levels(c, tr, 26, 22, 5)
+			a.nLikeButton(l, pl.Current, just(float32(17)), just(white.Alpha(0.6)), func() s.Color { return a.pal.accent })
+			n.levels(l, 26, 22, 5)
 		})
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, clock(pl.Position())).FontSize(10.5).FontFeatures("tnum").TextColor(white.Alpha(0.5)).Width(30)
-			a.scrubber(c.Key("notch-scrub"), &n.scrub, white.Alpha(0.18), white.Alpha(0.9), 14, ui.Color{}).Grow(1)
-			ui.Text(c, "-"+clock(pl.Duration()-pl.Position())).FontSize(10.5).FontFeatures("tnum").TextColor(white.Alpha(0.5)).Width(34).TextAlign(ui.End)
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			tm := s.Of(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(nWhite(0.5)), s.Shrink(0))
+			ui.Text(func() string { ticks(); return clock(pl.Position()) }).Style(tm, s.Width(30))
+			a.nScrubber(l, &n.scrub, ticks, just(white.Alpha(0.18)), just(white.Alpha(0.9)), just(s.Color{}), 14).Style(s.Grow(1))
+			ui.Text(func() string { ticks(); return "-" + clock(pl.Duration()-pl.Position()) }).Style(tm, s.Width(34), s.TextAlign(s.End))
 		})
-		ui.Box(c).Margin(-6, 0, 0, 0).Children(func() {
-			a.transport(c, white, white.Alpha(0.4), white, 20)
-		})
+		a.nTransport(l, just(white), just(white.Alpha(0.4)), just(white), 20).Style(s.Margin(-6, 0, 0, 0))
 	})
 }
 
+// notchPill is the look of a button with a word in the notch.
+var notchPill = s.Of(s.Padding(6, 14), s.Radius(999), s.FontSize(12.5), s.FontWeight(s.Semibold), s.Shrink(0))
+
 // helloRow says, under the housing, what the notch is, while it greets.
-func (n *notch) helloRow(c *ui.Context, shown, left float32) {
-	if shown < 0.02 {
-		return
+func (n *notch) helloRow(place s.Attr) {
+	title, hint := "刘海里也能控制播放", "指针停在这里，即可暂停、切歌"
+	if !n.real {
+		title, hint = "屏幕顶部也能控制播放", "指针移到顶部中央，即可暂停、切歌"
 	}
-	a := n.a
-	row := ui.Row(c).Absolute().Top(n.h0+2).Left(left).Width(notchHelloW).Padding(6, 14, 14, 20).Gap(12).AlignItems(ui.Center).
-		Opacity(max(0, shown*1.4-0.4))
-	row.Translate(0, (1-shown)*-8)
-	row.Children(func() {
-		title, hint := "刘海里也能控制播放", "指针停在这里，即可暂停、切歌"
-		if !n.real {
-			title, hint = "屏幕顶部也能控制播放", "指针移到顶部中央，即可暂停、切歌"
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(13.5).FontWeight(700).SingleLine()
-			ui.Text(c, hint).FontSize(11.5).TextColor(white.Alpha(0.55)).SingleLine()
+	ui.Row().Style(place, s.Padding(6, 14, 14, 20), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.SingleLine(true))
+			ui.Text(hint).Style(s.FontSize(11.5), s.TextColor(nWhite(0.55)), s.SingleLine(true))
 		})
-		b := ui.ButtonBase(c.Key("keep")).Padding(6, 14).Radius(999).Background(a.pal.accent).FocusRing(false).Label("开启刘海播放器")
-		b.Children(func() { ui.Text(c, "开启").FontSize(12.5).FontWeight(600) })
-		if b.Clicked() {
-			n.keep()
-		}
+		ui.ButtonBase().Label("开启刘海播放器").FocusRing(false).OnClick(n.keep).
+			Style(notchPill, s.Background(n.a.pal.accent)).Children(func() { ui.Text("开启") })
 	})
 }
 
 // idle is the notch with nothing to play: it opens on a way to the app.
-func (n *notch) idle(c *ui.Context, open, left float32) {
-	if open < 0.02 {
-		return
-	}
+func (n *notch) idle(place s.Attr) {
 	a := n.a
-	ui.Row(c).Absolute().Top(n.h0+4).Left(left).Width(notchIdleW).Padding(10, 20, 14, 20).Gap(12).AlignItems(ui.Center).
-		Opacity(max(0, open*1.4-0.4)).Children(func() {
-		ui.Box(c).Size(36, 36).Radius(10).Background(a.pal.accent).Center().Children(func() {
-			ui.Icon(c, iconNote).Size(18, 18).TextColor(white)
+	ui.Row().Style(place, s.Padding(10, 20, 14, 20), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(36), s.Height(36), s.Radius(10), s.Shrink(0), s.Background(a.pal.accent), s.Align(s.Center), s.Justify(s.Center)).
+			Children(func() { ui.Icon(iconNote).Style(s.Width(18), s.Height(18)) })
+		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+			ui.Text(mygo.App.Name()).Style(s.FontSize(14), s.FontWeight(s.Bold))
+			ui.Text("未在播放").Style(s.FontSize(12), s.TextColor(nWhite(0.5)))
 		})
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, mygo.App.Name()).FontSize(14).FontWeight(700)
-			ui.Text(c, "未在播放").FontSize(12).TextColor(white.Alpha(0.5))
-		})
-		b := ui.ButtonBase(c.Key("open")).Padding(6, 14).Radius(999).Background(white.Alpha(0.14)).FocusRing(false)
-		b.Children(func() { ui.Text(c, "打开").FontSize(12.5).FontWeight(600) })
-		if b.Clicked() {
-			a.showMain()
-		}
+		ui.ButtonBase().Label("打开").FocusRing(false).OnClick(a.showMain).
+			Style(notchPill, s.Background(nWhite(0.14))).Children(func() { ui.Text("打开") })
 	})
 }
 

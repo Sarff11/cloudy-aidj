@@ -2,54 +2,43 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // The more panel's choices: the style, the color, a color of one's own,
 // and the font.
 
-// deskChoice is a capsule among choices, filled as fill has it, its label
-// in ink; chosen, ringed and checked.
-func (a *app) deskChoice(c *ui.Context, key, label string, chosen bool, fill func(ui.Element), ink ui.Color, do func()) {
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
-	b := ui.ButtonBase(c.Key(key)).Height(32).Grow(1).Basis(0).Radius(999).Center().Gap(5).FocusRing(false).Label(label)
-	fill(b)
-	ring, width := white.Alpha(0.1), float32(1)
-	switch {
-	case chosen:
-		ring, width = white, 2
-	case b.Hovered():
-		ring = white.Alpha(0.45)
-	}
-	press := ui.Pose{}
-	if b.Pressed() {
-		press.Scale = 0.95
-	}
-	b.Border(width, b.AnimateColor("ring", ring, fade)).AnimatePose(press, ui.Snappy).Children(func() {
-		if chosen {
-			ui.Icon(c, iconCheck).Size(11, 11).TextColor(ink)
-		}
-		ui.Text(c, label).FontSize(11.5).FontWeight(700).TextColor(ink).SingleLine()
+// nChoice is a capsule among choices, filled as fill has it, its label in
+// ink; chosen, ringed and checked.
+func (a *app) nChoice(l *live, label string, chosen func() bool, fill func() s.Attr, ink func() s.Color, do func()) {
+	chosen = from(l, chosen)
+	words := s.TextColor(from(l, func() s.Color { return ink() }))
+	ui.ButtonBase().Label(label).Role(ui.RoleRadio).Checked(chosen).OnClick(do).Style(
+		s.Height(32), s.Grow(1), s.Basis(0), s.PaddingX(0), s.Radius(999), s.Align(s.Center), s.Justify(s.Center), s.Gap(5),
+		s.Dynamic(from(l, fill)), s.BorderWidth(1), s.BorderColor(nWhite(0.1)), ui.Animate(nCard),
+		s.Hover(s.BorderColor(nWhite(0.45))), s.Checked(s.BorderWidth(2), s.BorderColor(nWhite(1))), a.nPress(0.95),
+	).Children(func() {
+		ui.Show(chosen, func() { ui.Icon(iconCheck).Style(s.Width(11), s.Height(11), words) })
+		ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.SingleLine(true), words)
 	})
-	if b.Clicked() {
-		do()
-	}
 }
 
-// deskChoiceRows lays n choices out three to a row, each as choice has it.
-func deskChoiceRows(c *ui.Context, key string, n int, choice func(i int)) {
-	ui.Column(c.Key(key)).Gap(7).Padding(8).Children(func() {
+// nChoiceRows lays n choices out three to a row, each as choice has it.
+func nChoiceRows(n int, choice func(i int)) {
+	ui.Column().Style(s.Gap(7), s.Padding(8)).Children(func() {
 		for row := 0; row < n; row += 3 {
-			ui.Row(c.Key(row)).Gap(7).Children(func() {
+			ui.Row().Style(s.Gap(7)).Children(func() {
 				for i := row; i < row+3; i++ {
 					if i < n {
 						choice(i)
 					} else {
-						ui.Box(c.Key(i)).Grow(1).Basis(0)
+						ui.Box().Style(s.Grow(1), s.Basis(0))
 					}
 				}
 			})
@@ -58,314 +47,293 @@ func deskChoiceRows(c *ui.Context, key string, n int, choice func(i int)) {
 }
 
 // deskStylePicks are the lyrics' styles, a capsule each.
-func (a *app) deskStylePicks(c *ui.Context, lamp ui.Color) {
-	s := &a.settings
-	deskChoiceRows(c, "styles", len(deskStyles), func(i int) {
+func (a *app) deskStylePicks(l *live) {
+	st := &a.settings
+	nChoiceRows(len(deskStyles), func(i int) {
 		d := deskStyles[i]
-		chosen := s.DeskStyle == d.id || (s.DeskStyle == "" && d.id == "glass")
-		a.deskChoice(c, "style-"+d.id, d.label, chosen, func(e ui.Element) {
-			if chosen {
-				e.Background(lamp.Alpha(0.2))
-			} else {
-				e.Background(white.Alpha(0.06))
-			}
-		}, white.Alpha(0.92), func() {
-			s.DeskStyle = d.id
+		chosen := func() bool { return st.DeskStyle == d.id || (st.DeskStyle == "" && d.id == "glass") }
+		a.nChoice(l, d.label, chosen, a.deskPickFill(chosen), deskPickInk, func() {
+			st.DeskStyle = d.id
 			a.deskMoreSet(false)
 		})
 	})
 }
 
 // inkOn returns the color words read in on c.
-func inkOn(c ui.Color) ui.Color {
+func inkOn(c s.Color) s.Color {
 	if luminance(c) > 0.5 {
-		return ui.RGBA(18, 18, 22, 0.88)
+		return s.RGBA(18, 18, 22, 0.88)
 	}
 	return white
 }
 
+// ownColor is the listener's own color, as the picker has it.
+func (m *deskMore) ownColor() s.Color { return deskHSV(m.h, m.sat, m.val) }
+
 // deskSwatches are the colors the lyrics can light in, each a capsule of
 // itself with its name in it, three to a row, and the picker of one's own
 // under them while it is open.
-func (a *app) deskSwatches(c *ui.Context, lamp ui.Color) {
-	s, m := &a.settings, &a.desk.more
-	cover := a.pal.accent
-	if accent, ok := a.coverAccent(); ok {
-		cover = accent
-	}
+func (a *app) deskSwatches(l *live) {
+	st, m := &a.settings, &a.desk.more
 	type swatch struct {
 		id, label string
-		color     ui.Color
+		color     func() s.Color
+		light     float32 // how much lighter its end is
 	}
-	all := []swatch{{"", "跟随封面", cover}, {"accent", "主题色", a.pal.accent}}
+	all := []swatch{
+		// The cover's, as it changes from song to song.
+		{"", "跟随封面", func() s.Color {
+			if accent, ok := a.coverAccent(); ok {
+				return accent
+			}
+			return a.pal.accent
+		}, 0.35},
+		{"accent", "主题色", func() s.Color { return a.pal.accent }, 0},
+	}
 	for _, d := range deskColors {
-		all = append(all, swatch{d.id, d.label, d.color})
+		all = append(all, swatch{d.id, d.label, func() s.Color { return d.color }, 0})
 	}
-	own := deskHSV(m.h, m.sat, m.val)
-	all = append(all, swatch{"custom", "自定义", own})
-	ui.Column(c.Key("colors")).Children(func() {
-		deskChoiceRows(c, "swatches", len(all), func(i int) {
-			sw := all[i]
-			if sw.id == "custom" {
-				a.deskChoice(c, "sw-custom", "自定义", strings.HasPrefix(s.DeskColor, "#"), func(e ui.Element) {
-					e.LinearGradient(ui.LinearGradient{From: own, To: own.Mix(white, 0.25), Angle: 90})
-				}, inkOn(own), func() {
-					m.pick = !m.pick
-					s.DeskColor = hexOf(own)
-					a.deskMoreSet(false)
-				})
-				return
+	all = append(all, swatch{"custom", "自定义", m.ownColor, 0.25})
+	nChoiceRows(len(all), func(i int) {
+		sw := all[i]
+		fill := func() s.Attr {
+			c := sw.color()
+			if sw.light == 0 {
+				return s.Background(c)
 			}
-			fill := func(e ui.Element) { e.Background(sw.color) }
-			if sw.id == "" {
-				// The cover's, as it changes from song to song.
-				fill = func(e ui.Element) {
-					e.LinearGradient(ui.LinearGradient{From: cover, To: cover.Mix(white, 0.35), Angle: 90})
-				}
-			}
-			a.deskChoice(c, "sw-"+sw.id, sw.label, s.DeskColor == sw.id, fill, inkOn(sw.color), func() {
-				s.DeskColor = sw.id
-				m.pick = false
+			return ui.GradientFill(ui.LinearGradient{From: c, To: c.Mix(white, sw.light), Angle: 90})
+		}
+		ink := func() s.Color { return inkOn(sw.color()) }
+		if sw.id == "custom" {
+			a.nChoice(l, sw.label, func() bool { return strings.HasPrefix(st.DeskColor, "#") }, fill, ink, func() {
+				m.pick = !m.pick
+				st.DeskColor = hexOf(m.ownColor())
 				a.deskMoreSet(false)
 			})
-		})
-		if m.pick {
-			a.deskColorPicker(c)
+			return
 		}
+		a.nChoice(l, sw.label, func() bool { return st.DeskColor == sw.id }, fill, ink, func() {
+			st.DeskColor = sw.id
+			m.pick = false
+			a.deskMoreSet(false)
+		})
 	})
+	ui.Show(from(l, func() bool { return m.pick }), func() { a.deskColorPicker(l) })
 }
 
 // deskColorPicker picks a color of one's own, as the pickers everyone knows
 // do: its saturation across and brightness up a square of its hue, its hue
 // on a rainbow under it, and the color with its hex and its red, green and
 // blue, each to type.
-func (a *app) deskColorPicker(c *ui.Context) {
-	s, m := &a.settings, &a.desk.more
-	color := deskHSV(m.h, m.sat, m.val)
-	pressed := false
-	set := func(save bool) {
-		s.DeskColor = hexOf(deskHSV(m.h, m.sat, m.val))
-		if save {
-			a.changed()
-		}
-		if a.deskWin != nil {
-			a.deskWin.Invalidate()
-		}
-	}
-	knob := func(p *ui.Painter, x, y, r float32, fill ui.Color) {
-		p.Fill(ui.Rect{X: x - r - 1, Y: y - r + 0.5, W: 2*r + 2, H: 2*r + 2}, ui.RGBA(0, 0, 0, 0.28), r+1)
+func (a *app) deskColorPicker(l *live) {
+	st, m := &a.settings, &a.desk.more
+	knob := func(p *ui.Painter, x, y, r float32, fill s.Color) {
+		p.Fill(ui.Rect{X: x - r - 1, Y: y - r + 0.5, W: 2*r + 2, H: 2*r + 2}, s.RGBA(0, 0, 0, 0.28), r+1)
 		k := ui.Rect{X: x - r, Y: y - r, W: 2 * r, H: 2 * r}
 		p.Fill(k, fill, r)
-		p.Stroke(k, white, r, 2.5)
+		p.Border(k, nWhite(1), 2.5, r)
 	}
-	ui.Column(c.Key("picker")).Gap(12).Margin(0, 8, 8, 8).Padding(12).Radius(14).Background(ui.RGBA(0, 0, 0, 0.2)).
-		Border(1, white.Alpha(0.06)).Children(func() {
-		// The square: white into the hue across, all into black down.
-		sq := ui.Box(c.Key("sv")).Height(150).Cursor(ui.CursorCrosshair)
-		if sq.Pressed() {
-			pressed = true
-			x, y, _ := sq.PointerPosition()
-			if r := sq.LayoutBounds(); r.W > 0 && r.H > 0 {
-				m.sat, m.val = clamp01(x/r.W), 1-clamp01(y/r.H)
-				set(false)
+	// drag has e set the color while the pointer is down on it: where it is
+	// across and down it, each 0 to 1.
+	drag := func(e ui.Element, set func(x, y float32)) {
+		e.OnPointer(func(ev ui.PointerEvent) {
+			a.deskDragged(ev)
+			r := e.LayoutBounds()
+			if !m.dragging || r.W <= 0 || r.H <= 0 {
+				return
 			}
-		}
+			set(clamp01(ev.X/r.W), clamp01(ev.Y/r.H))
+			st.DeskColor = hexOf(m.ownColor())
+			a.deskMoreShow()
+		})
+	}
+	ui.Column().Style(
+		s.Gap(12), s.Margin(0, 8, 8, 8), s.Padding(12), s.Radius(14), s.Background(s.RGBA(0, 0, 0, 0.2)),
+		s.BorderWidth(1), s.BorderColor(nWhite(0.06)),
+	).Children(func() {
+		// The square: white into the hue across, all into black down.
+		sq := ui.Box().Style(s.Height(150), s.Cursor(s.CursorCrosshair))
+		drag(sq, func(x, y float32) { m.sat, m.val = x, 1-y })
 		sq.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Fill(r, deskHSV(m.h, 1, 1), 10)
-			p.FillGradient(r, ui.LinearGradient{From: white, To: white.Alpha(0), Angle: 90}, 10)
-			p.FillGradient(r, ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGB(0, 0, 0), Angle: 180}, 10)
-			knob(p, r.X+m.sat*r.W, r.Y+(1-m.val)*r.H, 8, color)
+			p.FillGradient(r, ui.LinearGradient{From: nWhite(1), To: nWhite(0), Angle: 90}, 10)
+			p.FillGradient(r, ui.LinearGradient{From: s.RGBA(0, 0, 0, 0), To: s.RGBA(0, 0, 0, 1), Angle: 180}, 10)
+			knob(p, r.X+m.sat*r.W, r.Y+(1-m.val)*r.H, 8, m.ownColor())
 		})
 		// The hue, a rainbow around the wheel.
-		bar := ui.Box(c.Key("hue")).Height(18).Cursor(ui.CursorPointer)
-		if bar.Pressed() {
-			pressed = true
-			x, _, _ := bar.PointerPosition()
-			if w := bar.LayoutBounds().W; w > 0 {
-				m.h = min(clamp01(x/w), 0.999)
-				set(false)
-			}
+		bar := ui.Box().Style(s.Height(18), s.Cursor(s.CursorPointer))
+		drag(bar, func(x, _ float32) { m.h = min(x, 0.999) })
+		rainbow := make([]ui.GradientStop, 7)
+		for i := range rainbow {
+			rainbow[i] = ui.GradientStop{Color: deskHSV(float32(i)/6, 1, 1), At: float32(i) / 6}
 		}
 		bar.Draw(func(p *ui.Painter, r ui.Rect) {
 			strip := ui.Rect{X: r.X, Y: r.Y + 3, W: r.W, H: r.H - 6}
-			p.Clip(strip, strip.H/2, func() {
-				w := strip.W / 6
-				for i := range 6 {
-					seg := ui.Rect{X: strip.X + float32(i)*w - 0.5, Y: strip.Y, W: w + 1, H: strip.H}
-					p.FillGradient(seg, ui.LinearGradient{From: deskHSV(float32(i)/6, 1, 1), To: deskHSV(float32(i+1)/6, 1, 1), Angle: 90}, 0)
-				}
-			})
-			p.Stroke(strip, white.Alpha(0.12), strip.H/2, 1)
+			p.FillGradient(strip, ui.LinearGradient{Stops: rainbow, Angle: 90}, strip.H/2)
+			p.Border(strip, nWhite(0.12), 1, strip.H/2)
 			knob(p, r.X+m.h*r.W, r.Y+r.H/2, 9, deskHSV(m.h, 1, 1))
 		})
+		ui.Watch(from(l, func() [3]float32 { return [3]float32{m.h, m.sat, m.val} }), func(_, _ [3]float32) {
+			sq.Repaint()
+			bar.Repaint()
+		})
 		// The color, and its numbers to type.
-		ui.Row(c.Key("fields")).Gap(8).AlignItems(ui.End).Children(func() {
-			ui.Box(c.Key("chip")).Size(30, 30).Radius(8).Background(color).Border(1, white.Alpha(0.25)).Shrink(0)
-			typing := false
-			a.deskField(c, "hex", "HEX", &m.hex, 2.2, &typing, func(v string) {
-				if col, ok := deskColorOf("#" + strings.TrimPrefix(strings.TrimSpace(v), "#")); ok {
-					m.h, m.sat, m.val = toHSVKeep(col, m.h)
-					set(true)
-				}
-			})
-			for i, name := range []string{"R", "G", "B"} {
-				a.deskField(c, name, name, &m.rgb[i], 1, &typing, func(v string) {
-					n, err := strconv.Atoi(strings.TrimSpace(v))
-					if err != nil || n < 0 || n > 255 {
-						return
-					}
-					col := deskHSV(m.h, m.sat, m.val)
-					switch i {
-					case 0:
-						col.R = uint8(n)
-					case 1:
-						col.G = uint8(n)
-					default:
-						col.B = uint8(n)
-					}
-					m.h, m.sat, m.val = toHSVKeep(col, m.h)
-					set(true)
-				})
-			}
-			if !typing {
-				// Not typed in: the fields show the color, for the next frame.
-				m.syncFields(deskHSV(m.h, m.sat, m.val))
-			}
+		ui.Row().Style(s.Gap(8), s.Align(s.End)).Children(func() {
+			ui.Box().Style(
+				s.Width(30), s.Height(30), s.Radius(8), s.Shrink(0), s.BorderWidth(1), s.BorderColor(nWhite(0.25)),
+				s.Background(from(l, func() s.Color { return m.ownColor() })),
+			)
+			a.deskColorFields(l)
 		})
 	})
-	// Saved once it is let go, not at every step of a drag.
-	if pressed {
-		m.dragging = true
-	} else if m.dragging {
-		m.dragging = false
-		a.changed()
+}
+
+// deskColorFields are the picker's color to type: its hex, and its red,
+// green and blue. They show the color while none of them has the keyboard.
+func (a *app) deskColorFields(l *live) {
+	st, m := &a.settings, &a.desk.more
+	set := func(c s.Color) {
+		m.h, m.sat, m.val = toHSVKeep(c, m.h)
+		st.DeskColor = hexOf(m.ownColor())
+		a.deskMoreSet(false)
 	}
-}
-
-// syncFields shows color in the picker's fields.
-func (m *deskMore) syncFields(color ui.Color) {
-	m.hex = strings.TrimPrefix(hexOf(color), "#")
-	m.rgb = [3]string{strconv.Itoa(int(color.R)), strconv.Itoa(int(color.G)), strconv.Itoa(int(color.B))}
-}
-
-// deskField is a field of the color picker, its name over it, grow wide
-// among the others. While it has the keyboard it sets *typing, and what is
-// typed in it goes to typed.
-func (a *app) deskField(c *ui.Context, key, name string, value *string, grow float32, typing *bool, typed func(string)) {
-	ui.Column(c.Key("field-" + key)).Grow(grow).Basis(0).MinWidth(0).Gap(4).Children(func() {
-		ui.Text(c, name).FontSize(10).FontWeight(700).TextColor(white.Alpha(0.45)).TextAlign(ui.Center)
-		box := ui.Row(c.Key("box")).Height(30).Padding(0, 6).Radius(8).AlignItems(ui.Center).Background(white.Alpha(0.07))
-		box.Children(func() {
-			before := *value
-			in := ui.TextInputBase(c.Key("in"), value).Grow(1).MinWidth(0).FontSize(12.5).TextColor(white).
-				TextAlign(ui.Center).Label(name)
-			if in.Focused() {
-				*typing = true
-				box.Border(1, white.Alpha(0.5))
-				if *value != before {
-					typed(*value)
-				}
-			} else {
-				box.Border(1, white.Alpha(0.08))
+	fields := []struct {
+		name  string
+		grow  float32
+		show  func(c s.Color) string
+		typed func(v string)
+	}{
+		{"HEX", 2.2, func(c s.Color) string { return strings.TrimPrefix(hexOf(c), "#") }, func(v string) {
+			if c, ok := deskColorOf("#" + strings.TrimPrefix(v, "#")); ok {
+				set(c)
+			}
+		}},
+		{"R", 1, func(c s.Color) string { return strconv.Itoa(int(c.R)) }, func(v string) {
+			if n, err := strconv.ParseUint(v, 10, 8); err == nil {
+				c := m.ownColor()
+				c.R = uint8(n)
+				set(c)
+			}
+		}},
+		{"G", 1, func(c s.Color) string { return strconv.Itoa(int(c.G)) }, func(v string) {
+			if n, err := strconv.ParseUint(v, 10, 8); err == nil {
+				c := m.ownColor()
+				c.G = uint8(n)
+				set(c)
+			}
+		}},
+		{"B", 1, func(c s.Color) string { return strconv.Itoa(int(c.B)) }, func(v string) {
+			if n, err := strconv.ParseUint(v, 10, 8); err == nil {
+				c := m.ownColor()
+				c.B = uint8(n)
+				set(c)
+			}
+		}},
+	}
+	typing := ui.NewSignal(-1) // the field with the keyboard
+	for i, f := range fields {
+		text := ui.NewSignal("")
+		ui.Effect(func() {
+			if l.rev.Get(); typing.Get() < 0 {
+				text.Set(f.show(m.ownColor()))
 			}
 		})
-	})
+		ui.Column().Style(s.Grow(f.grow), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text(f.name).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(nWhite(0.45)), s.TextAlign(s.Center))
+			in := ui.TextInputBase(text).OnChange(func() { f.typed(strings.TrimSpace(text.Peek())) })
+			in.Label(f.name).OnFocus(func(on bool) {
+				if on {
+					typing.Set(i)
+				} else if typing.Peek() == i {
+					typing.Set(-1)
+				}
+			}).Style(
+				s.Height(30), s.PaddingX(6), s.Radius(8), s.MinWidth(0), s.FontSize(12.5), s.TextColor(nWhite(1)), s.TextAlign(s.Center),
+				s.Background(nWhite(0.07)), s.BorderWidth(1), s.BorderColor(nWhite(0.08)), s.Focused(s.BorderColor(nWhite(0.5))),
+			)
+		})
+	}
 }
 
 // deskFontSelect is the desktop lyrics' font: a select showing the font
 // chosen in itself, that opens a search and a list of the fonts on offer
 // and the system's, each in itself.
-func (a *app) deskFontSelect(c *ui.Context, lamp ui.Color) {
-	s, m := &a.settings, &a.desk.more
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
-	label, family := "跟随歌词字体", a.deskFamily()
-	switch {
-	case s.DeskFont == deskDefaultFont:
-		label = "默认"
-	case s.DeskFont != "":
-		label = fontOf(s.DeskFont).label
-	}
-	ui.Column(c.Key("font")).Padding(6).Gap(6).Children(func() {
-		b := ui.ButtonBase(c.Key("select")).Height(44).Padding(0, 14).Gap(10).Radius(14).AlignItems(ui.Center).FocusRing(false).Label("桌面歌词字体")
-		bg := white.Alpha(0.06)
-		if b.Hovered() || m.fonts {
-			bg = white.Alpha(0.1)
+func (a *app) deskFontSelect(l *live) {
+	st, m := &a.settings, &a.desk.more
+	open := from(l, func() bool { return m.fonts })
+	label := from(l, func() string {
+		switch st.DeskFont {
+		case "":
+			return "跟随歌词字体"
+		case deskDefaultFont:
+			return "默认"
 		}
-		b.Background(b.AnimateColor("bg", bg, fade)).Border(1, white.Alpha(0.08)).Children(func() {
-			ui.Text(c, "Aa").Font(family).FontSize(15).FontWeight(700).TextColor(lamp).Width(26)
-			ui.Text(c, label).Font(family).FontSize(13.5).FontWeight(600).TextColor(white).Grow(1).Shrink(1).MinWidth(0).SingleLine()
-			turn := float32(0)
-			if m.fonts {
-				turn = 180
-			}
-			ui.Icon(c, iconDown).Size(12, 12).TextColor(white.Alpha(0.6)).
-				AnimatePose(ui.Pose{Rotate: turn}, ui.Animation{Duration: 200 * time.Millisecond})
-		})
-		if b.Clicked() {
-			m.fonts = !m.fonts
-			m.query = ""
-			if m.fonts && m.names == nil {
+		return fontOf(st.DeskFont).label
+	})
+	family := s.Font(from(l, func() string {
+		if st.DeskFont != "" {
+			return familyOf(st.DeskFont)
+		}
+		return a.lyricFamily()
+	}))
+	turn := ui.AnimateTo(func() float32 {
+		if open() {
+			return 180
+		}
+		return 0
+	}, ui.Animation{Duration: 200 * time.Millisecond})
+	ui.Column().Style(s.Padding(6), s.Gap(6)).Children(func() {
+		ui.ButtonBase().Label("桌面歌词字体").Expanded(open).OnClick(func() {
+			if m.fonts = !m.fonts; m.fonts && m.names == nil {
 				m.names = systemFontNames()
 			}
-		}
-		if !m.fonts {
-			ui.Text(c, "只用于桌面歌词，不影响播放页").FontSize(11).TextColor(white.Alpha(0.42)).Margin(0, 4)
-			return
-		}
-		// The search, over the list.
-		field := ui.Row(c.Key("search")).Height(34).Padding(0, 10).Gap(7).Radius(8).AlignItems(ui.Center).Background(white.Alpha(0.07))
-		field.Children(func() {
-			ui.Icon(c, iconSearch).Size(13, 13).TextColor(white.Alpha(0.5))
-			in := ui.TextInputBase(c.Key("query"), &m.query).Grow(1).MinWidth(0).FontSize(12.5).TextColor(white).
-				Placeholder("搜索字体").Label("搜索字体").AutoFocus()
-			if in.Focused() {
-				field.Border(1, lamp.Alpha(0.7))
-			} else {
-				field.Border(1, white.Alpha(0.08))
-			}
-			if m.query != "" && iconButton(c.Key("clear"), iconX, 10, white.Alpha(0.6), "清除搜索").Size(20, 20).Clicked() {
-				m.query = ""
-			}
+			l.changed()
+		}).Style(
+			s.Height(44), s.PaddingX(14), s.Gap(10), s.Radius(14), s.Align(s.Center), s.Justify(s.Start),
+			s.Background(nWhite(0.06)), s.BorderWidth(1), s.BorderColor(nWhite(0.08)), ui.Animate(nHover),
+			s.Hover(s.Background(nWhite(0.1))), s.When(open, s.Background(nWhite(0.1))),
+		).Children(func() {
+			ui.Text("Aa").Style(family, s.FontSize(15), s.FontWeight(s.Bold), s.Width(26), s.Shrink(0),
+				s.TextColor(from(l, func() s.Color { return a.deskLamp() })))
+			ui.Text(label).Style(family, s.FontSize(13.5), s.FontWeight(s.Semibold), s.TextColor(nWhite(1)),
+				s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true))
+			ui.Icon(iconDown).Style(s.Width(12), s.Height(12), s.TextColor(nWhite(0.6)), ui.LivePose(ui.AnimatedPose{Rotate: turn}))
 		})
-		a.deskFontList(c, lamp)
+		ui.Show(open, func() { a.deskFontList(l) }, func() {
+			ui.Text("只用于桌面歌词，不影响播放页").Style(s.FontSize(11), s.TextColor(nWhite(0.42)), s.Margin(0, 4))
+		})
 	})
 }
 
 // A deskFontItem is a font of the list: a heading, or a font to choose.
 type deskFontItem struct {
 	id, label, family, heading string
+	note                       string // said after the label (fontNote)
 }
 
-// deskFontList is the list of fonts under the search: those on offer, then
-// the system's, those the search finds, only those in view laid out, each
-// drawn in its own font, which the system loads the first time.
-func (a *app) deskFontList(c *ui.Context, lamp ui.Color) {
-	s, m := &a.settings, &a.desk.more
-	query := strings.ToLower(strings.TrimSpace(m.query))
-	if query != m.seen {
-		m.seen, m.list.Y = query, 0
-	}
-	finds := func(label string) bool { return query == "" || strings.Contains(strings.ToLower(label), query) }
-	var offered []deskFontItem
+// deskFontItems are the fonts that query finds: those on offer, then the
+// system's, each under its heading.
+func (a *app) deskFontItems(query string) []deskFontItem {
+	query = strings.ToLower(strings.TrimSpace(query))
+	finds := func(label string) bool { return strings.Contains(strings.ToLower(label), query) }
+	var offered, system []deskFontItem
 	if finds("跟随歌词字体") {
-		offered = append(offered, deskFontItem{id: "", label: "跟随歌词字体", family: a.lyricFamily()})
+		offered = append(offered, deskFontItem{label: "跟随歌词字体", family: a.lyricFamily()})
 	}
 	for _, f := range a.fontChoices() {
-		id := f.id
-		if id == "" {
-			id = deskDefaultFont
-		}
 		if !finds(f.label) {
 			continue
 		}
-		family := ""
-		if f.id == "" || a.fontsLoaded[f.id] || (len(f.files) == 0 && f.imported == "") {
-			family = familyOf(f.id)
+		it := deskFontItem{id: f.id, label: f.label, note: a.fontNote(f)}
+		if f.id == "" {
+			it.id = deskDefaultFont
 		}
-		offered = append(offered, deskFontItem{id: id, label: f.label, family: family})
+		if f.id == "" || a.fontsLoaded[f.id] || (len(f.files) == 0 && f.imported == "") {
+			it.family = familyOf(f.id)
+		}
+		offered = append(offered, it)
 	}
-	var system []deskFontItem
-	for _, name := range m.names {
+	for _, name := range a.desk.more.names {
 		if finds(name) {
 			system = append(system, deskFontItem{id: systemFontPrefix + name, label: name, family: name})
 		}
@@ -377,60 +345,89 @@ func (a *app) deskFontList(c *ui.Context, lamp ui.Color) {
 	if len(system) > 0 {
 		items = append(append(items, deskFontItem{heading: fmt.Sprintf("本机字体（%d）", len(system))}), system...)
 	}
-	const listH = 240
-	first := max(0, int(m.list.Y/deskFontRow)-4)
-	last := min(len(items), int((m.list.Y+listH)/deskFontRow)+5)
-	first = min(first, last)
-	fade := ui.Animation{Duration: 120 * time.Millisecond}
-	ui.Scroll(c.Key("fonts")).Height(listH).TrackScroll(&m.list).Radius(14).Background(ui.RGBA(0, 0, 0, 0.16)).Padding(4).Children(func() {
-		if len(items) == 0 {
-			ui.Text(c, "没有找到匹配的字体").FontSize(12).TextColor(white.Alpha(0.45)).Margin(16, 12)
-			return
+	return items
+}
+
+// deskFontList is a search over the list of fonts it finds, only those in
+// view made, each drawn in its own font, which the system loads the first
+// time.
+func (a *app) deskFontList(l *live) {
+	query := ui.NewSignal("")
+	items := ui.NewMemoFunc(from(l, func() []deskFontItem { return a.deskFontItems(query.Get()) }), slices.Equal)
+	lamp := func(alpha float32) func() s.Color {
+		return from(l, func() s.Color { return a.deskLamp().Alpha(alpha) })
+	}
+	typing := ui.NewSignal(false)
+	ui.Row().Style(
+		s.Height(34), s.PaddingX(10), s.Gap(7), s.Radius(8), s.Align(s.Center), s.Background(nWhite(0.07)), s.BorderWidth(1),
+		s.BorderColor(func() s.Color {
+			if typing.Get() {
+				return lamp(0.7)()
+			}
+			return nWhite(0.08)
+		}),
+	).Children(func() {
+		ui.Icon(iconSearch).Style(s.Width(13), s.Height(13), s.TextColor(nWhite(0.5)))
+		ui.TextInputBase(query).Placeholder("搜索字体").Label("搜索字体").AutoFocus().OnFocus(typing.Set).
+			Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.TextColor(nWhite(1)))
+		ui.Show(func() bool { return query.Get() != "" }, func() {
+			ui.ButtonBase().Label("清除搜索").OnClick(func() { query.Set("") }).Style(
+				s.Width(20), s.Height(20), s.Radius(999), s.Align(s.Center), s.Justify(s.Center), s.TextColor(nWhite(0.6)),
+				ui.Animate(nHover), s.Background(nWhite(0)), s.Hover(s.Background(nWhite(0.1)), s.TextColor(nWhite(1))),
+			).Children(func() { ui.Icon(iconX).Style(s.Width(10), s.Height(10)) })
+		})
+	})
+	ui.Column().Style(s.Height(240), s.Shrink(0), s.Radius(14), s.Overflow(s.Clip), s.Background(s.RGBA(0, 0, 0, 0.16))).Children(func() {
+		ui.Show(func() bool { return len(items.Get()) > 0 }, func() {
+			key := func(it deskFontItem) string { return it.heading + "/" + it.id + "/" + it.label }
+			list := ui.List(items, key, func(it deskFontItem, _ ui.ListRow) { a.deskFontRowOf(l, it, lamp) })
+			list.RowHeight(deskFontRow).Style(s.Grow(1), s.Padding(4))
+			ui.Watch(query.Get, func(_, _ string) { list.ScrollTo(0, s.Start) })
+		}, func() {
+			ui.Text("没有找到匹配的字体").Style(s.FontSize(12), s.TextColor(nWhite(0.45)), s.Margin(20, 16))
+		})
+	})
+}
+
+// deskFontRowOf is a row of the list of fonts.
+func (a *app) deskFontRowOf(l *live, it deskFontItem, lamp func(float32) func() s.Color) {
+	st := &a.settings
+	if it.heading != "" {
+		ui.Row().Style(s.Height(deskFontRow), s.PaddingX(10), s.PaddingBottom(6), s.Align(s.End)).Children(func() {
+			ui.Text(it.heading).Style(s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(nWhite(0.42)))
+		})
+		return
+	}
+	chosen := from(l, func() bool { return st.DeskFont == it.id })
+	ui.ButtonBase().Label(it.label).Checked(chosen).OnClick(func() {
+		st.DeskFont = it.id
+		a.loadFont()
+		a.deskMoreSet(false)
+	}).Style(
+		s.Width(s.Fill), s.Height(deskFontRow), s.PaddingX(10), s.Gap(8), s.Radius(8), s.Align(s.Center), s.Justify(s.Start),
+		ui.Animate(nHover), s.Dynamic(from(l, func() s.Attr {
+			if chosen() {
+				return s.Background(lamp(0.18)())
+			}
+			return s.Of(s.Background(nWhite(0)), s.Hover(s.Background(nWhite(0.07))))
+		})),
+	).Children(func() {
+		name := ui.Text(it.label).Style(s.FontSize(13.5), s.TextColor(nWhite(0.92)), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true))
+		if it.family != "" {
+			name.Style(s.Font(it.family))
 		}
-		ui.Box(c.Key("before")).Height(float32(first * deskFontRow))
-		for i := first; i < last; i++ {
-			it := items[i]
-			if it.heading != "" {
-				ui.Row(c.Key(i)).Height(deskFontRow).Padding(0, 10).AlignItems(ui.End).Children(func() {
-					ui.Text(c, it.heading).FontSize(10.5).FontWeight(700).TextColor(white.Alpha(0.42)).Margin(0, 0, 6, 0)
-				})
-				continue
-			}
-			chosen := s.DeskFont == it.id
-			b := ui.ButtonBase(c.Key(i)).Height(deskFontRow).Padding(0, 10).Gap(8).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(it.label)
-			bg := ui.Transparent
-			switch {
-			case chosen:
-				bg = lamp.Alpha(0.18)
-			case b.Hovered():
-				bg = white.Alpha(0.07)
-			}
-			b.Background(b.AnimateColor("bg", bg, fade)).Children(func() {
-				t := ui.Text(c, it.label).FontSize(13.5).TextColor(white.Alpha(0.92)).Grow(1).Shrink(1).MinWidth(0).SingleLine()
-				if it.family != "" {
-					t.Font(it.family)
-				}
-				if chosen {
-					ui.Icon(c, iconCheck).Size(12, 12).TextColor(lamp)
-				}
-			})
-			if b.Clicked() {
-				if f := fontOf(it.id); f.id != "" {
-					a.loadFontOf(f.id)
-				}
-				s.DeskFont = it.id
-				a.deskMoreSet(false)
-			}
+		if it.note != "" {
+			ui.Text(it.note).Style(s.FontSize(11), s.TextColor(nWhite(0.45)), s.Shrink(0), s.SingleLine(true))
 		}
-		ui.Box(c.Key("after")).Height(float32((len(items) - last) * deskFontRow))
+		ui.Show(chosen, func() { ui.Icon(iconCheck).Style(s.Width(12), s.Height(12), s.TextColor(lamp(1))) })
 	})
 }
 
 // toHSVKeep is toHSV, keeping hue h where c is grey and has none.
-func toHSVKeep(c ui.Color, h float32) (float32, float32, float32) {
-	nh, s, v := toHSV(c)
-	if s == 0 {
+func toHSVKeep(c s.Color, h float32) (float32, float32, float32) {
+	nh, sat, v := toHSV(c)
+	if sat == 0 {
 		nh = h
 	}
-	return nh, s, v
+	return nh, sat, v
 }

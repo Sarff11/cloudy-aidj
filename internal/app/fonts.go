@@ -2,16 +2,21 @@ package app
 
 import (
 	"cmp"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/nya-owo/cloudy/internal/speech"
 )
 
 // appLanguage is the language the app is written in. Text is in it, and
@@ -28,9 +33,9 @@ type uiFont struct {
 	// family is the list of families text takes, the first one there is
 	// drawing it.
 	family string
-	// files are those of the font in the fonts directory of the app's
-	// resources, for a font the system doesn't have.
-	files []string
+	// files are those of the font, for one the system doesn't have: they
+	// download the first time it is chosen (fonts_download.go).
+	files []speech.GzipFile
 	// imported is the file of a font the listener brought, in the fonts
 	// directory of the app's data.
 	imported string
@@ -58,7 +63,7 @@ var uiFonts = []uiFont{
 	{id: "simhei", label: "黑体", family: "SimHei"},
 	{id: "noto-serif", label: "思源宋体", family: "Noto Serif SC"},
 	{id: "simsun", label: "宋体", family: "SimSun"},
-	{id: "wenkai", label: "霞鹜文楷", family: "LXGW WenKai", files: []string{"LXGWWenKai-Regular.ttf", "LXGWWenKai-Medium.ttf"}},
+	{id: "wenkai", label: "霞鹜文楷", family: "LXGW WenKai", files: wenkaiFiles},
 	{id: "kaiti", label: "楷体", family: "KaiTi"},
 	{id: "fangsong", label: "仿宋", family: "FangSong"},
 }
@@ -115,8 +120,8 @@ const (
 	langJapanese
 )
 
-// The families DefineFontFamily defines when another language than
-// Chinese has a font of its own.
+// The families scriptFamily defines when another language than Chinese has
+// a font of its own, a number after the name once the fonts changed.
 const (
 	uiScriptFamily    = "Cloudy UI Font"
 	lyricScriptFamily = "Cloudy Lyric Font"
@@ -182,8 +187,22 @@ func ownFamily(id string) string {
 	return familyOf(id)
 }
 
-// scriptFamily returns Base, when no language has a font apart, or else
-// name, defined to draw each script in its font.
+// scriptFamilies are the names scriptFamily gave, by the fonts they draw
+// with. Fonts chosen anew take another name, for the windows that lay text
+// out again only as its family changes; few are ever chosen.
+var scriptFamilies = struct {
+	sync.Mutex
+	names map[scriptFonts]string
+	count map[string]int
+}{names: map[scriptFonts]string{}, count: map[string]int{}}
+
+type scriptFonts struct {
+	name string
+	ui.ScriptFonts
+}
+
+// scriptFamily returns Base, when no language has a font apart, or else a
+// family named name that draws each script in its font.
 func scriptFamily(name string, f ui.ScriptFonts) string {
 	if f.Latin == f.Base {
 		f.Latin = ""
@@ -194,22 +213,40 @@ func scriptFamily(name string, f ui.ScriptFonts) string {
 	if f.Latin == "" && f.Kana == "" {
 		return f.Base
 	}
-	ui.DefineFontFamily(name, f)
-	return name
+	d := &scriptFamilies
+	d.Lock()
+	defer d.Unlock()
+	key := scriptFonts{name, f}
+	family, ok := d.names[key]
+	if !ok {
+		family = name
+		if n := d.count[name]; n > 0 {
+			family = fmt.Sprintf("%s %d", name, n+1)
+		}
+		d.count[name]++
+		d.names[key] = family
+		ui.DefineFontFamily(family, f)
+	}
+	return family
 }
 
 // lyricFace gives e, lyrics or what holds them, the lyrics' font, where
 // it is not the app's.
 func (a *app) lyricFace(e ui.Element) ui.Element {
-	if a.lyricsOwnFont() {
-		e.Font(a.lyricFamily())
-	}
-	return e
+	return e.Style(s.Dynamic(now(func() s.Attr {
+		if a.lyricsOwnFont() {
+			return s.Font(a.lyricFamily())
+		}
+		return s.Of()
+	})))
 }
 
-// familyOf returns the family list of the font of id.
+// familyOf returns the family list of the font of id: the default's while
+// its files are not in yet.
 func familyOf(id string) string {
-	if f := fontOf(id); f.custom() {
+	if f := fontOf(id); len(f.files) > 0 && !fontReady(f.id) {
+		return defaultFontFamily()
+	} else if f.custom() {
 		if def := defaultFontFamily(); def != "" {
 			return f.family + ", " + def
 		}
@@ -229,13 +266,15 @@ var readFontFile = os.ReadFile
 // A font that won't load leaves its family to the system's fallback.
 // The lyrics' font loads too.
 func (a *app) loadFont() {
-	s := &a.settings
-	for _, id := range []string{s.Font, s.FontLatin, s.FontJa, s.LyricFont, s.LyricFontLatin, s.LyricFontJa} {
+	for _, id := range a.fontsChosen() {
 		a.loadFontOf(id)
 	}
-	if a.settings.DeskFont != "" {
-		a.loadFontOf(a.settings.DeskFont)
-	}
+}
+
+// fontsChosen are the ids of the fonts text is drawn in.
+func (a *app) fontsChosen() []string {
+	s := &a.settings
+	return []string{s.Font, s.FontLatin, s.FontJa, s.LyricFont, s.LyricFontLatin, s.LyricFontJa, s.DeskFont}
 }
 
 func (a *app) loadFontOf(id string) {
@@ -251,31 +290,13 @@ func (a *app) loadFontOf(id string) {
 		a.fontsLoaded[f.id] = true
 		return
 	}
-	if len(f.files) == 0 || a.fontsLoaded[f.id] {
-		return
+	if len(f.files) > 0 && !a.fontsLoaded[f.id] {
+		a.loadDownloadedFont(f)
 	}
-	dir, err := mygo.App.Path(mygo.PathResources)
-	if err != nil {
-		log.Printf("font %s: %v", f.id, err)
-		return
-	}
-	for _, name := range f.files {
-		b, err := readFontFile(filepath.Join(dir, "fonts", name))
-		if err == nil {
-			err = ui.RegisterFont(b, "")
-		}
-		if err != nil {
-			log.Printf("font %s: %v", f.id, err)
-			return
-		}
-	}
-	if a.fontsLoaded == nil {
-		a.fontsLoaded = map[string]bool{}
-	}
-	a.fontsLoaded[f.id] = true
 }
 
-// fontChoices returns the fonts this computer can show, read once.
+// fontChoices returns the fonts this computer can show, and notes those
+// that would download first (fontsAway), read once.
 func (a *app) fontChoices() []uiFont {
 	if a.fontList != nil {
 		return a.fontList
@@ -284,19 +305,17 @@ func (a *app) fontChoices() []uiFont {
 	for _, f := range ui.FontFamilies() {
 		families[strings.ToLower(f.Name)] = true
 	}
-	dir, _ := mygo.App.Path(mygo.PathResources)
 	a.fontList = slices.DeleteFunc(slices.Clone(uiFonts), func(f uiFont) bool {
-		if f.id == "" || families[strings.ToLower(f.family)] {
-			return false
-		}
-		return len(f.files) == 0 || !fileExists(filepath.Join(dir, "fonts", f.files[0]))
+		return f.id != "" && len(f.files) == 0 && !families[strings.ToLower(f.family)]
 	})
+	dir, err := downloadedFontsDir()
+	a.fontsAway = map[string]bool{}
+	for _, f := range a.fontList {
+		if len(f.files) > 0 && !a.fontsLoaded[f.id] && !families[strings.ToLower(f.family)] && (err != nil || !fontFilesIn(dir, f)) {
+			a.fontsAway[f.id] = true
+		}
+	}
 	return a.fontList
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 // importedFontsDir is where fonts the listener imports are kept.

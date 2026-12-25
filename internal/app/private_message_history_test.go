@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -36,7 +37,7 @@ func TestPrivateVirtualHistory(t *testing.T) {
 	if !ok || !tailOK || date.Y >= tail.Y {
 		t.Fatal("virtual date divider lost its following message")
 	}
-	chat.history.ScrollTo(0, ui.Start)
+	chat.history.ScrollTo(0, s.Start)
 	tt.Frame()
 	if err := tt.Click("加载更早消息"); err != nil {
 		t.Fatal(err)
@@ -54,12 +55,14 @@ func TestPrivateVirtualHistory(t *testing.T) {
 		page.Items = append(page.Items, privateTextMessage(int64(1000+i), 1794801600000-int64(20-i)*6*60*1000, chat.user, fmt.Sprintf("前插旧消息 %d", i)))
 	}
 	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, "90002", chat.gen, chat.before, page, nil)
+	a.redraw()
 	tt.Frame()
 	after, ok := tt.Find("长历史消息 100")
 	if !ok || after != before || chat.history.AtEnd() || len(chat.messages) != 220 {
 		t.Fatal("prepending older history moved the reading anchor")
 	}
-	chat.history.ScrollToEnd()
+	chat.bottom = true
+	a.redraw()
 	tt.Frame()
 	if !chat.history.AtEnd() {
 		t.Fatal("returning to the tail did not resume following")

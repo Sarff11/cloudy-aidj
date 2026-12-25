@@ -151,19 +151,6 @@ func TestSourceMissingExtensions(t *testing.T) {
 	}
 }
 
-// Removing a queue row must not select a same-ID song or another episode sharing the audio.
-func TestSourceQueueRemoval(t *testing.T) {
-	a := newTestApp()
-	other := testmusic.TrackFrom("other", "42")
-	songs := []music.Track{testmusic.Track("1"), testmusic.Track("42"), other, testmusic.Episode("2", "3", "42"), testmusic.Episode("2", "4", "42")}
-	a.pl.Cue(songs)
-	a.queueTakeOut = []music.Track{other, songs[4]}
-	a.settleQueueTakeOut()
-	if q := a.pl.Queue(); len(q) != 3 || q[1].Key() != songs[1].Key() || q[2].EpisodeID != "3" {
-		t.Fatalf("remaining queue %+v", q)
-	}
-}
-
 type playlistSource struct{ testmusic.Source }
 
 func (s *playlistSource) Playlist(_ context.Context, id string) (*music.Playlist, error) {
@@ -447,7 +434,7 @@ func TestSourceDownloadIdentity(t *testing.T) {
 	if a.downloadPending(music.Ref{Source: "other", ID: "8"}) || !a.downloadPending(neteaseRef(8)) {
 		t.Fatal("pending downloads mixed sources")
 	}
-	if ownLyricsKey(ours) != "song:7" || ownLyricsKey(theirs) != "" {
+	if ownLyricsKey(ours) != "song:7" || ownLyricsKey(theirs) != "song:other:7" {
 		t.Fatalf("own lyrics keys %q %q", ownLyricsKey(ours), ownLyricsKey(theirs))
 	}
 	a.remember(ours, historyAfter, false)

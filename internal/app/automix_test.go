@@ -121,6 +121,7 @@ func TestAutomixRowDownloads(t *testing.T) {
 
 	// Not 智能: no row.
 	a.settings.setTransition(transitionFade)
+	a.redraw()
 	settle(tt)
 	if _, ok := tt.Find("完全体模型"); ok {
 		t.Error("the models' row without smart transitions")
@@ -224,6 +225,7 @@ func TestAutomixDownloadAsksFirst(t *testing.T) {
 	// The settings away, the only 下载 is the dialog's.
 	a.settingsView.open = false
 	a.automix.asking = true
+	a.redraw()
 	settle(tt)
 	if err := tt.Click("下载"); err != nil {
 		t.Fatal(err)

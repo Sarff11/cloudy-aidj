@@ -31,6 +31,8 @@ func TestDeleteRefusedKeepsLyrics(t *testing.T) {
 				a.confirmDeleteDownload(it.Track)
 				a.deleteDownload()
 			}
+
+			a.redraw()
 		}
 		a.dl.items = []download.Item{it}
 		remove()

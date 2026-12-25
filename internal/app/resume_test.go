@@ -65,6 +65,8 @@ func TestSessionKeepsPlaylistSourceWhenSaveInterrupted(t *testing.T) {
 		a.playlists[neteaseRef(neteaseNum(pl.ID))] = new(*pl)
 		a.route = route{page: pagePlaylist, ref: neteaseRef(neteaseNum(pl.ID))}
 		a.pl.PlayQueueAt(pl.Tracks, 0, at)
+
+		a.redraw()
 	}
 	// The stream may still be opening when the app quits and saves.
 	block := func(path string) func() {

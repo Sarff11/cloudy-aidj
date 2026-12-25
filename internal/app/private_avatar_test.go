@@ -75,6 +75,8 @@ func TestPrivateAvatarSurvivesPartialUsers(t *testing.T) {
 	reply := func(request privateInboxChange, contacts []music.Conversation, messages []music.PrivateMessage) {
 		in.busy = true
 		a.privateInboxAnswered(in, a.accountGen, in.gen, request, music.ConversationsPage{Items: contacts}, music.HistoryPage{Items: messages}, nil, now)
+
+		a.redraw()
 	}
 	reply(privateInboxChange{}, []music.Conversation{first, second}, nil)
 	chat.user.Name = "头像回归聊天头部"
@@ -119,7 +121,7 @@ func TestPrivateAvatarSurvivesPartialUsers(t *testing.T) {
 	first.Time++
 	reply(privateInboxChange{}, []music.Conversation{first, second}, nil)
 	tt.Frame()
-	tt.Advance(artFade.Duration)
+	tt.Advance(nArtFade.Duration)
 	tt.Frame()
 	after := pixels()
 	if !historyKeptAvatar || during != before || after != before {
@@ -363,6 +365,7 @@ func TestPrivateVisibleAvatarsSurviveCachePressure(t *testing.T) {
 			if !a.mergePrivateContacts([]music.Conversation{snapshot}, false) {
 				t.Fatal("snapshot did not exercise a real redraw")
 			}
+			a.redraw()
 			tt.Frame()
 			if n := countAvatars(); n != len(keys) || len(a.art.busy) != 0 {
 				t.Fatal("releasing CPU pixels or redrawing unchanged URLs blanked the avatars")
@@ -378,6 +381,7 @@ func TestPrivateVisibleAvatarsSurviveCachePressure(t *testing.T) {
 				}
 			}
 			runtime.GC()
+			a.redraw()
 			tt.Frame()
 			if n := countAvatars(); n != len(keys) || len(a.art.busy) != 0 {
 				reloads := len(a.art.busy)
@@ -390,11 +394,12 @@ func TestPrivateVisibleAvatarsSurviveCachePressure(t *testing.T) {
 					}
 				}
 				tt.Frame()
-				tt.Advance(artFade.Duration)
+				tt.Advance(nArtFade.Duration)
 				tt.Frame()
 				t.Fatalf("eviction painted %d/%d, started %d reloads and recovered to %d/%d", n, len(keys), reloads, countAvatars(), len(keys))
 			}
 			a.closePrivateMessages()
+			a.redraw()
 			tt.Frame()
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -478,6 +483,7 @@ func TestPrivateAvatarsKeepDisplayedImageUntilReplacementLoads(t *testing.T) {
 			if !a.mergePrivateContacts(updates, false) {
 				t.Fatal("avatar URL update was not applied")
 			}
+			a.redraw()
 			tt.Frame()
 			check(false)
 			for range count {
@@ -488,6 +494,7 @@ func TestPrivateAvatarsKeepDisplayedImageUntilReplacementLoads(t *testing.T) {
 					t.Fatal("replacement image did not load")
 				}
 			}
+			a.redraw()
 			tt.Frame()
 			check(true)
 		})
@@ -505,9 +512,10 @@ func TestPrivateAvatarKeepsImageOnlyForSameIdentity(t *testing.T) {
 			draw.Draw(old, old.Bounds(), &image.Uniform{C: green}, image.Point{}, draw.Src)
 			a.art.add(user.ImageURL, &artwork{bmp: ui.NewBitmap(old), used: time.Now()})
 			a.art.add("waiting-avatar", &artwork{failed: true, retryAt: time.Now().Add(time.Hour)})
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Row(c).Children(func() {
-					a.privateAvatar(c, user, 40, a.inkOn(false).hover, true)
+			tt := ui.NewTester(func() {
+				a.liveHere()
+				ui.Row().Children(func() {
+					a.privateAvatar(func() music.User { return user }, 40, a.inkOn(false).hover, just(true))
 				})
 			}, 100, 100)
 			if got := tt.Image().RGBAAt(20, 20); got != green {
@@ -519,6 +527,7 @@ func TestPrivateAvatarKeepsImageOnlyForSameIdentity(t *testing.T) {
 			} else {
 				user.ID = sid(nid(user.ID) + 1)
 			}
+			a.redraw()
 			tt.Frame()
 			if got := tt.Image().RGBAAt(20, 20); got == green {
 				t.Fatal("a different user or account inherited the old avatar")

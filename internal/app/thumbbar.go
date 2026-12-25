@@ -69,7 +69,7 @@ func (a *app) syncThumbs() {
 	switch {
 	case st.track == (music.TrackKey{}) || st.switcher:
 		if !window {
-			a.win.SetThumbnail(nil) // the window again
+			a.thumb.set(a.win.NativeHandle(), nil) // the window again
 		}
 	case st.cover && (at == nil || window || at.track != st.track || !at.cover):
 		// The new cover is in. Until it is, the one before stays: going
@@ -80,17 +80,33 @@ func (a *app) syncThumbs() {
 		// lays the thumbnail out with the bitmap DWM holds; without one it
 		// asks, and an answer not given at once came too late: it took the
 		// window's wide frame and stretched the cover into it the first
-		// time the pointer came after each song (#89, #223). The framework
-		// now gives DWM each cover as it comes, so it never has to ask.
+		// time the pointer came after each song (#89, #223). coverThumb
+		// gives DWM each cover as it comes, so it never has to ask.
 		// Turning the thumbnail off and on (1.3.1, widened by #92) only
 		// made DWM ask again.
 		//
 		// Match the player bar for animated WebP art: the system's
 		// image decoder needs a still frame rather than the animation.
-		a.win.SetThumbnail(stillCover(a.pl.Cover()))
+		cover := a.pl.Cover()
+		go func() {
+			img := thumbImage(stillCover(cover))
+			mygo.RunOnMain(func() {
+				// Unless another song, or the window, took its place.
+				if now := a.thumbsAt; now != nil && now.track == st.track && now.cover && !now.switcher {
+					a.thumb.set(a.win.NativeHandle(), img)
+				}
+			})
+		}()
 	}
 	if st.track == (music.TrackKey{}) {
-		a.win.SetThumbButtons(nil)
+		if a.thumbButtons {
+			// The system keeps the buttons a window once had: they hide.
+			hidden := make([]mygo.ThumbButton, thumbButtonCount)
+			for i := range hidden {
+				hidden[i].Hidden = true
+			}
+			a.win.SetThumbBar(hidden)
+		}
 		return
 	}
 	ink := color.NRGBA{0x1b, 0x1b, 0x1f, 0xff}
@@ -105,16 +121,22 @@ func (a *app) syncThumbs() {
 	if st.liked {
 		heart, heartTip = thumbGlyph(glyphHeartFull, likeRed), "取消喜欢"
 	}
-	act := func(fn func()) func() {
-		return func() { fn(); a.syncThumbs(); a.redraw() }
+	act := func(fn func()) func(*mygo.ThumbButton, *mygo.Window) {
+		return func(*mygo.ThumbButton, *mygo.Window) { fn(); a.syncThumbs(); a.redraw() }
 	}
-	a.win.SetThumbButtons([]mygo.ThumbButton{
-		{Icon: thumbGlyph(glyphPrev, ink), Tooltip: "上一首", Click: act(a.pl.Prev)},
-		{Icon: play, Tooltip: playTip, Click: act(a.pl.TogglePlay)},
-		{Icon: thumbGlyph(glyphNext, ink), Tooltip: "下一首", Click: act(a.pl.Next)},
-		{Icon: heart, Tooltip: heartTip, Disabled: !st.canLike, Click: act(a.likeCurrent)},
+	a.thumbButtons = true
+	// Elsewhere than on Windows there are none, and the error says so.
+	a.win.SetThumbBar([]mygo.ThumbButton{
+		{Icon: thumbGlyph(glyphPrev, ink), ToolTip: "上一首", Click: act(a.pl.Prev)},
+		{Icon: play, ToolTip: playTip, Click: act(a.pl.TogglePlay)},
+		{Icon: thumbGlyph(glyphNext, ink), ToolTip: "下一首", Click: act(a.pl.Next)},
+		{Icon: heart, ToolTip: heartTip, Disabled: !st.canLike, Click: act(a.likeCurrent)},
 	})
 }
+
+// thumbButtonCount is how many buttons syncThumbs gives the thumbnail, a
+// number the system fixes with the first.
+const thumbButtonCount = 4
 
 // songTitle is the window's title for a song: its name and its artists,
 // as NetEase's app shows it under its taskbar button, then the app's name,

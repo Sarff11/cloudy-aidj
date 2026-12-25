@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -75,6 +76,7 @@ func TestWallPlaysTheCoverClicked(t *testing.T) {
 func TestWallPlaysTheCoverSwaying(t *testing.T) {
 	a, tt := wallApp(t, 300, 0)
 	a.pl.Hold(0) // playing
+	a.redraw()
 	for range 8 {
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -87,7 +89,7 @@ func TestWallPlaysTheCoverSwaying(t *testing.T) {
 		if sway > 0 {
 			x = r.X + r.W - 4
 		}
-		tt.ClickAt(x, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: x, Y: r.Y + r.H/2})
 		tt.Frame()
 		if got := a.pl.Current().Name; got != "歌005" {
 			t.Fatalf("clicked at its edge, swayed %v, played %s", sway, got)
@@ -114,7 +116,8 @@ func TestWallGlidesAndStops(t *testing.T) {
 	drag(tt, r, 3000, 0)
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if first := find(t, tt, "歌000"); first.X < 0 || first.X > 100 {
+	// The second row's: the first song, which plays, is named over the wall too.
+	if first := find(t, tt, fmt.Sprintf("歌%03d", layWall(300, 1200, 800, 0, 0).cols)); first.X < 0 || first.X > 100 {
 		t.Errorf("the first column stopped at %v", first.X)
 	}
 }
@@ -123,7 +126,7 @@ func TestWallGlidesAndStops(t *testing.T) {
 func TestWallFollowsTheTrackpad(t *testing.T) {
 	_, tt := wallApp(t, 300, 0)
 	r := find(t, tt, "歌003")
-	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 180, 60)
+	tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 180, 60)
 	tt.Frame()
 	moved := find(t, tt, "歌003")
 	if dx, dy := moved.X-r.X, moved.Y-r.Y; dx > -170 || dx < -190 || dy > -50 || dy < -70 {
@@ -143,11 +146,39 @@ func TestWallShowsTheSongPlaying(t *testing.T) {
 		t.Fatal("the wall opened away from the song playing")
 	}
 	a.pl.Jump(20)
+	a.redraw() // as the player says it changed
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	if !in("歌020") {
 		t.Error("the wall stayed away from the song played next")
+	}
+}
+
+// Under the glass all over, the backdrop beside the covers lies as thin over
+// the desktop in the frost and under the controls as elsewhere: painted again
+// there, it showed as two dark bands across the window.
+func TestWallHasNoBandsUnderGlobalGlass(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.GlobalGlass = true
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000})})
+	a.pl.SetLyrics(nil)
+	a.nowPlaying, a.npPane = true, paneWall
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetDark(true)
+	tt.SetVibrancy(true)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	img := tt.Image()
+	least, most := uint8(255), uint8(0)
+	for y := 120; y < 790; y++ {
+		alpha := img.RGBAAt(8, y).A
+		least, most = min(least, alpha), max(most, alpha)
+	}
+	if most == 0 || most == 255 || most-least > 6 {
+		t.Errorf("down the window's edge, the backdrop is from %d to %d opaque, want one thinness", least, most)
 	}
 }
 
@@ -159,7 +190,7 @@ func TestWallFrames(t *testing.T) {
 	}
 	for _, n := range []int{300, 7} {
 		a, tt := wallApp(t, n, min(n-1, 40))
-		colors := []ui.Color{ui.RGB(220, 120, 160), ui.RGB(90, 140, 220), ui.RGB(240, 200, 110), ui.RGB(120, 200, 170), ui.RGB(170, 120, 230)}
+		colors := []style.Color{style.RGB(220, 120, 160), style.RGB(90, 140, 220), style.RGB(240, 200, 110), style.RGB(120, 200, 170), style.RGB(170, 120, 230)}
 		for i := range a.pl.Queue() {
 			url := fmt.Sprintf("art%d", i)
 			a.pl.Queue()[i].Album.ImageURL = url
@@ -174,17 +205,17 @@ func TestWallFrames(t *testing.T) {
 		}
 		save(fmt.Sprintf("wall-%d.png", n))
 		// Scrolled up halfway into the frost.
-		tt.Scroll(600, 600, 0, 70)
+		tt.Scroll(ui.Point{X: 600, Y: 600}, 0, 70)
 		tt.Frame()
 		save(fmt.Sprintf("wall-%d-up.png", n))
 	}
 }
 
 // solidBitmap is a cover of col, lighter toward its foot.
-func solidBitmap(col ui.Color) *ui.Bitmap {
+func solidBitmap(col style.Color) *ui.Bitmap {
 	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
 	for y := range 32 {
-		c := col.Mix(ui.RGB(255, 255, 255), float32(y)/64)
+		c := col.Mix(style.RGB(255, 255, 255), float32(y)/64)
 		for x := range 32 {
 			i := img.PixOffset(x, y)
 			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = c.R, c.G, c.B, 255

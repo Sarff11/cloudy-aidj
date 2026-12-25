@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/cloudmark"
@@ -70,7 +71,7 @@ func pick2[T any](dark bool, d, l T) T {
 func stops(angle float32, at ...any) ui.LinearGradient {
 	g := ui.LinearGradient{Angle: angle}
 	for i := 0; i+1 < len(at); i += 2 {
-		g.Stops = append(g.Stops, ui.GradientStop{Color: ui.Hex(at[i].(string)), At: float32(at[i+1].(float64))})
+		g.Stops = append(g.Stops, ui.GradientStop{Color: style.Hex(at[i].(string)), At: float32(at[i+1].(float64))})
 	}
 	return g
 }
@@ -141,23 +142,15 @@ func (k *settingsKit) bare(title, words string, fn func()) {
 
 // title is the quiet title over a card.
 func (k *settingsKit) title(s string) {
-	ui.Text(k.c, s).FontSize(12.5).FontWeight(600).TextColor(k.ink.muted).Margin(24, 0, 8, 16)
+	ui.Text(s).Style(style.FontSize(12.5)).Style(style.FontWeight(600)).Style(style.TextColor(k.ink.muted)).Style(style.Margin(24, 0, 8, 16))
 }
 
 // heroButton is a capsule on a picture: fill and its words' color are the
 // picture's own.
-func heroButton(c *ui.Context, label string, fill, fg ui.Color) ui.Element {
-	b := ui.ButtonBase(c).Height(36).PaddingX(18).Radius(999).Center().Shrink(0).FocusRing(false).Label(label)
-	bg := fill
-	if b.Hovered() {
-		bg = fill.Mix(fg, 0.1)
-	}
-	pose := ui.Pose{}
-	if b.Pressed() {
-		pose.Scale = 0.96
-	}
-	b.Background(b.AnimateColor("bg", bg, motionHover)).TextColor(fg).AnimatePose(pose, ui.Snappy).Children(func() {
-		ui.Text(c, label).FontSize(14).FontWeight(600).SingleLine()
+func heroButton(label string, fill, fg style.Color) ui.Element {
+	b := ui.ButtonBase().Style(style.Height(36)).Style(style.PaddingX(18)).Style(style.Radius(999)).Style(centered).Style(style.Shrink(0)).FocusRing(false).Label(label)
+	b.Style(style.Background(fill), style.TextColor(fg), style.Hover(style.Background(fill.Mix(fg, .1))), turnColors, style.Pressed(style.Scale(.96)), turnCard).Children(func() {
+		ui.Text(label).Style(style.FontSize(14)).Style(style.FontWeight(600)).Style(style.SingleLine(true))
 	})
 	return b
 }

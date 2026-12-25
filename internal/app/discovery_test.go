@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -30,9 +31,11 @@ func TestPlaylistFilterNavigation(t *testing.T) {
 		a.featured = append(a.featured, music.Playlist{ID: fmt.Sprint(i + 1), Name: fmt.Sprintf("推荐 %d", i)})
 	}
 	a.charts = []music.Playlist{{ID: "99", Name: "榜单"}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
 		a.pal = paletteFor(c.Theme())
-		a.recommendedPlaylists(c)
+		a.recommendedPlaylists()
 	}, 1180, 700)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
@@ -51,11 +54,13 @@ func TestPlaylistFilterNavigation(t *testing.T) {
 		}
 		list := music.Playlist{ID: fmt.Sprint(100 + filter), Name: fmt.Sprintf("分类歌单 %d", filter)}
 		a.playlistFilterAnswered(a.accountGen, filter, a.filteredPlaylists[filter], []music.Playlist{list}, nil)
+		a.redraw()
 		tt.Frame()
 		if a.playlistFilter != filter {
 			t.Fatal("the category selection changed while its response arrived")
 		}
 		a.playlists[accountRef(list.ID)] = &list
+		a.redraw()
 		if err := tt.Click(list.Name); err != nil {
 			t.Fatal(err)
 		}
@@ -77,6 +82,30 @@ func TestPlaylistFilterNavigation(t *testing.T) {
 	case got := <-called:
 		t.Fatalf("a cached category was fetched again: %s", got)
 	default:
+	}
+}
+
+// The category chosen sits on a soft tint, not on the accent.
+func TestPlaylistFilterChosenLook(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.featured = []music.Playlist{{ID: "1", Name: "推荐"}}
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.pal = paletteFor(ui.Current().Theme())
+		a.recommendedPlaylists()
+	}, 1180, 700)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	for range 3 {
+		tt.Frame()
+	}
+	b, ok := tt.AccessNamed("歌单分类：推荐")
+	if !ok {
+		t.Fatal("no category 推荐")
+	}
+	got := tt.Image().RGBAAt(int(b.Bounds.X+7), int(b.Bounds.Y+b.Bounds.H/2))
+	if max(got.R, got.G, got.B)-min(got.R, got.G, got.B) > 30 {
+		t.Errorf("the category chosen is %v, not a soft tint", got)
 	}
 }
 
@@ -114,7 +143,10 @@ func TestPlaylistFilterRetry(t *testing.T) {
 	a := newTestApp()
 	a.playlistFilter = 7
 	a.filteredPlaylists[7] = &playlistBrowseData{err: "failed"}
-	tt := ui.NewTester(func(c *ui.Context) { a.recommendedPlaylists(c) }, 1180, 700)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.recommendedPlaylists()
+	}, 1180, 700)
 	tt.Frame()
 	if err := tt.Click("重新加载"); err != nil {
 		t.Fatal(err)
@@ -128,6 +160,7 @@ func TestPlaylistFilterRetry(t *testing.T) {
 		t.Fatal("retry did not request playlists")
 	}
 	a.playlistFilterAnswered(a.accountGen, 7, a.filteredPlaylists[7], nil, nil)
+	a.redraw()
 	tt.Frame()
 	tt.Frame()
 	select {
@@ -161,11 +194,13 @@ func TestPlaylistFilterFrames(t *testing.T) {
 				lists = append(lists, pl)
 			}
 			a.filteredPlaylists[3] = &playlistBrowseData{lists: lists}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				a.liveHere()
+				c := ui.Current()
 				a.pal = paletteFor(c.Theme())
-				c.Root().Background(a.pal.bg)
-				ui.Box(c).Absolute().Top(0).Bottom(0).Left(sidebarWidth).Right(0).Padding(0, pagePad).Children(func() { a.recommendedPlaylists(c) })
-			}, width, 650)
+				c.Root().Style(s.Background(a.pal.bg))
+				ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(sidebarWidth), s.Right(0), s.Padding(0, pagePad)).Children(func() { a.recommendedPlaylists() })
+			}, float32(width), 650)
 			tt.SetDark(dark)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			tt.Frame()

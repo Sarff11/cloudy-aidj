@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,9 +28,9 @@ type (
 )
 
 var (
-	penRed   = ui.Hex("#d0342c")
-	penBlue  = ui.Hex("#2f4ea8")
-	stampRed = ui.Hex("#c23b2f")
+	penRed   = style.Hex("#d0342c")
+	penBlue  = style.Hex("#2f4ea8")
+	stampRed = style.Hex("#c23b2f")
 )
 
 // fibres are the paper's own fibres, a tile of them.
@@ -81,7 +82,7 @@ func (g *sceneG) specks() *ui.Bitmap {
 
 // Only the visible rows of the sheet need tiles, even in a transition:
 // the pull-away card is itself cut to the size of the stage.
-func (g *sceneG) tiled(b *ui.Bitmap, n, offset float64, c ui.Color) {
+func (g *sceneG) tiled(b *ui.Bitmap, n, offset float64, c style.Color) {
 	start := math.Mod(offset, n)
 	if start > 0 {
 		start -= n
@@ -200,7 +201,7 @@ func (g *sceneG) penMarks(s *sceneShot, L *sceneLayout) {
 
 // coffeeRing is a cup's stain on the page, r round.
 func (g *sceneG) coffeeRing(x, y, r, seed float64) {
-	c := ui.Hex("#8a5a2b")
+	c := style.Hex("#8a5a2b")
 	g.circle(x, y, r, c.Alpha(0.05))
 	g.ring(x, y, r, r*0.06, c.Alpha(0.2))
 	g.ring(x+r*0.04, y-r*0.03, r*0.96, r*0.025, c.Alpha(0.14))
@@ -213,8 +214,8 @@ func (g *sceneG) coffeeRing(x, y, r, seed float64) {
 func (g *sceneG) staple(x, y, w, rot float64) {
 	g.in(sim{x: x, y: y, r: rot, s: 1}, func() {
 		g.rect(-w/2+1, -0.6, w, 3.4, black.Alpha(0.18))
-		g.rect(-w/2, -1.7, w, 3.4, ui.Hex("#8e959c"))
-		g.rect(-w/2, -1.7, w, 1.2, ui.Hex("#dfe3e6"))
+		g.rect(-w/2, -1.7, w, 3.4, style.Hex("#8e959c"))
+		g.rect(-w/2, -1.7, w, 1.2, style.Hex("#dfe3e6"))
 	})
 }
 
@@ -230,7 +231,7 @@ func (g *sceneG) paperclip(x, y, l, rot float64) {
 	halfTurn(&p, 0, -0.4*l, R, true)
 	p.LineTo(f32(R), f32(0.25*l))
 	g.in(sim{x: x + 2, y: y + 3, r: rot, s: 1}, func() { g.p.StrokePath(&p, f32(l*0.035), g.col(black.Alpha(0.2))) })
-	g.in(sim{x: x, y: y, r: rot, s: 1}, func() { g.p.StrokePath(&p, f32(l*0.035), g.col(ui.Hex("#9aa3ab"))) })
+	g.in(sim{x: x, y: y, r: rot, s: 1}, func() { g.p.StrokePath(&p, f32(l*0.035), g.col(style.Hex("#9aa3ab"))) })
 }
 
 // correction is a strip of correction tape over a word gone wrong, and
@@ -243,7 +244,7 @@ func (g *sceneG) correction(x, y, w, rot, q float64) {
 		g.p.StrokePath(&under, 1.8, g.col(penBlue.Alpha(0.75)))
 		tape := w * eoc(q/0.65)
 		g.rect(-w/2+2, -h/2+3, tape, h, black.Alpha(0.12))
-		g.rect(-w/2, -h/2, tape, h, ui.Hex("#c9c6bd"))
+		g.rect(-w/2, -h/2, tape, h, style.Hex("#c9c6bd"))
 		g.rect(-w/2+1, -h/2+1, max(0, tape-2), h-2, white)
 		cursive(&over, -w*0.38, -h*0.05, w*0.72, h*0.55, 5)
 		g.p.StrokePath(over.Trim(0, f32(eio((q-0.42)/0.58))), 1.8, g.col(penBlue))
@@ -251,11 +252,11 @@ func (g *sceneG) correction(x, y, w, rot, q float64) {
 }
 
 // curl turns up the page's bottom right corner, size across.
-func (g *sceneG) curl(size float64, paper ui.Color) {
+func (g *sceneG) curl(size float64, paper style.Color) {
 	W, H := g.W, g.H
 	var gone, flap, shade ui.Path
 	gone.MoveTo(f32(W-size), f32(H+2)).LineTo(f32(W+2), f32(H+2)).LineTo(f32(W+2), f32(H-size)).Close()
-	g.p.FillPath(&gone, g.col(ui.Hex("#4a3d2f")))
+	g.p.FillPath(&gone, g.col(style.Hex("#4a3d2f")))
 	shade.MoveTo(f32(W-size*1.08), f32(H)).QuadTo(f32(W-size*0.9), f32(H-size*0.9), f32(W), f32(H-size*1.08)).Close()
 	g.p.FillPath(&shade, g.col(black.Alpha(0.1)))
 	flap.MoveTo(f32(W-size), f32(H)).QuadTo(f32(W-size*0.78), f32(H-size*0.78), f32(W), f32(H-size)).
@@ -270,7 +271,7 @@ func (g *sceneG) margin(x, y float64, si int) {
 }
 
 // pin is a push pin's round head, r across, pressed in by press, 0 to 1.
-func (g *sceneG) pin(x, y, r, press float64, c ui.Color) {
+func (g *sceneG) pin(x, y, r, press float64, c style.Color) {
 	k := 1 + (1-press)*0.7
 	g.circle(x+r*0.35*k, y+r*0.5*k, r*k, black.Alpha(f32(0.25*press)))
 	g.circle(x, y, r*k, c)
@@ -291,7 +292,7 @@ func (g *sceneG) pinned(s *sceneShot, L *sceneLayout) {
 			pick[i] = true
 		}
 	}
-	heads := [3]ui.Color{penRed, ui.Hex("#e8b923"), penBlue}
+	heads := [3]style.Color{penRed, style.Hex("#e8b923"), penBlue}
 	r := max(5, L.f*0.11)
 	g.in(L.frame(), func() {
 		var lx, ly float64
@@ -331,7 +332,7 @@ func (g *sceneG) polaroid(x, y, size, rot, q float64) {
 	in := size * 0.06
 	g.in(sim{x: x, y: y, r: rot, s: mix(1.15, 1, q)}, func() {
 		g.rect(-size/2+4, -h/2+6, size, h, black.Alpha(0.2))
-		g.rect(-size/2, -h/2, size, h, ui.Hex("#fbfaf6"))
+		g.rect(-size/2, -h/2, size, h, style.Hex("#fbfaf6"))
 		ps := size - 2*in
 		g.image(b, coverCrop(b, ps, ps), -ps/2, -h/2+in, ps, ps, false, white)
 		g.pin(0, -h/2+in*0.6, max(5, size*0.04), q, penRed)
@@ -342,8 +343,8 @@ func (g *sceneG) polaroid(x, y, size, rot, q float64) {
 func (g *sceneG) sticky(x, y, size, rot, q float64) {
 	g.in(sim{x: x, y: y, r: rot, s: mix(1.1, 1, q)}, func() {
 		g.rect(-size/2+3, -size/2+5, size, size, black.Alpha(0.16))
-		g.rect(-size/2, -size/2, size, size, ui.Hex("#f6df6b"))
-		g.rect(-size/2, -size/2, size, size*0.12, ui.Hex("#eccf4f"))
+		g.rect(-size/2, -size/2, size, size, style.Hex("#f6df6b"))
+		g.rect(-size/2, -size/2, size, size*0.12, style.Hex("#eccf4f"))
 		for i := range 3 {
 			var p ui.Path
 			cursive(&p, -size*0.36, -size*0.12+float64(i)*size*0.2, size*(0.66-float64(i)*0.14), size*0.08, 4-i)
@@ -354,13 +355,13 @@ func (g *sceneG) sticky(x, y, size, rot, q float64) {
 
 // ransom draws it as letters cut from different papers, each on its own
 // scrap, at its own size and slant.
-func (g *sceneG) ransom(it *sceneItem, x, y, rot, k float64, c ui.Color) {
-	papers := [5]ui.Color{white, ui.Hex("#e8e2d4"), g.pal.a, ui.Hex("#161616"), ui.Hex("#cdb48a")}
+func (g *sceneG) ransom(it *sceneItem, x, y, rot, k float64, c style.Color) {
+	papers := [5]style.Color{white, style.Hex("#e8e2d4"), g.pal.a, style.Hex("#161616"), style.Hex("#cdb48a")}
 	// The clipping stays white even when it crosses the black panel.
 	if c == white {
 		c = penRed
 	}
-	inks := [5]ui.Color{c, ui.Hex("#161616"), white, white, ui.Hex("#161616")}
+	inks := [5]style.Color{c, style.Hex("#161616"), white, white, style.Hex("#161616")}
 	rs := []rune(strings.TrimSpace(it.t.s))
 	type letter struct {
 		t       *sceneText
@@ -395,7 +396,7 @@ func (g *sceneG) ransom(it *sceneItem, x, y, rot, k float64, c ui.Color) {
 			ar := math.Round(h/w*4) / 4
 			p := g.torn(100, 100*ar, math.Floor(sd))
 			g.in(sim{x: cx, y: (rnd(sd, 403) - 0.5) * l.size * 0.12, r: (rnd(sd, 404) - 0.5) * 0.3, s: 1}, func() {
-				g.p.Transform(ui.Scaling(f32(w/100), f32(h/100/ar)), 0, 0, func() {
+				g.p.Transform(ui.Scaling(f32(w/100), f32(h/100/ar)), func() {
 					g.in(simT(4, 5), func() { g.p.FillPath(p, g.col(black.Alpha(0.22))) })
 					g.p.FillPath(p, g.col(papers[l.paper]))
 				})
@@ -429,8 +430,8 @@ func (g *sceneG) halftone(x, y, w, h, rot, q float64) {
 	g.in(sim{x: x, y: y, r: rot, s: mix(1.12, 1, q)}, func() {
 		pw, ph := float64(key.w), float64(key.h)
 		g.rect(-pw/2-8+4, -ph/2-8+6, pw+16, ph+16+ph*0.2, black.Alpha(0.2))
-		g.rect(-pw/2-8, -ph/2-8, pw+16, ph+16+ph*0.2, ui.Hex("#e9e4d8"))
-		g.image(b, coverCrop(b, pw, ph), -pw/2, -ph/2, pw, ph, false, ui.Hex("#a9a297"))
+		g.rect(-pw/2-8, -ph/2-8, pw+16, ph+16+ph*0.2, style.Hex("#e9e4d8"))
+		g.image(b, coverCrop(b, pw, ph), -pw/2, -ph/2, pw, ph, false, style.Hex("#a9a297"))
 		g.image(screen, ui.Rect{}, -pw/2, -ph/2, pw, ph, false, white)
 		g.rect(-pw/2, ph/2+ph*0.06, pw*0.8, ph*0.035, black.Alpha(0.35))
 		g.rect(-pw/2, ph/2+ph*0.12, pw*0.55, ph*0.03, black.Alpha(0.25))
@@ -438,11 +439,11 @@ func (g *sceneG) halftone(x, y, w, h, rot, q float64) {
 }
 
 // stamp is a postage stamp, size wide, with a postmark over its corner.
-func (g *sceneG) stamp(x, y, size, rot, q float64, ground ui.Color) {
+func (g *sceneG) stamp(x, y, size, rot, q float64, ground style.Color) {
 	h := size * 1.22
 	g.in(sim{x: x, y: y, r: rot, s: mix(1.2, 1, q)}, func() {
 		g.rect(-size/2+3, -h/2+4, size, h, black.Alpha(0.18))
-		g.rect(-size/2, -h/2, size, h, ui.Hex("#fbfaf4"))
+		g.rect(-size/2, -h/2, size, h, style.Hex("#fbfaf4"))
 		// The perforations: the ground through the paper's edge.
 		r, step := size*0.035, size*0.1
 		for d := step / 2; d < size; d += step {
@@ -459,7 +460,7 @@ func (g *sceneG) stamp(x, y, size, rot, q float64, ground ui.Color) {
 		g.word(g.plan.text("分"), size*0.16, size*0.18, h*0.25, 0, 1, white)
 		// The postmark, struck over the corner a little crooked.
 		mx, my, mr := size*0.42, -h*0.3, size*0.36
-		ink := ui.Hex("#1d1b19").Alpha(0.55)
+		ink := style.Hex("#1d1b19").Alpha(0.55)
 		g.ring(mx, my, mr, 1.6, ink)
 		g.ring(mx, my, mr*0.7, 1.2, ink)
 		for i := range 3 {
@@ -492,8 +493,8 @@ func (g *sceneG) rubberStamp(s *sceneShot, L *sceneLayout) {
 	g.in(L.frame(), func() {
 		g.in(sim{x: x + w - sw*0.25, y: y - sh*0.15, r: -0.22 * s.lean, s: 1 + (1-e)*0.9}, func() {
 			g.withAlpha(0.85*clamp(e*2, 0, 1), func() {
-				g.p.Stroke(ui.Rect{X: f32(-sw / 2), Y: f32(-sh / 2), W: f32(sw), H: f32(sh)}, g.col(stampRed), f32(sh*0.12), f32(max(2, sh*0.07)))
-				g.p.Stroke(ui.Rect{X: f32(-sw/2 + sh*0.12), Y: f32(-sh/2 + sh*0.12), W: f32(sw - sh*0.24), H: f32(sh * 0.76)}, g.col(stampRed), f32(sh*0.06), 1.2)
+				g.p.Border(ui.Rect{X: f32(-sw / 2), Y: f32(-sh / 2), W: f32(sw), H: f32(sh)}, g.col(stampRed), f32(max(2, sh*0.07)), f32(sh*0.12))
+				g.p.Border(ui.Rect{X: f32(-sw/2 + sh*0.12), Y: f32(-sh/2 + sh*0.12), W: f32(sw - sh*0.24), H: f32(sh * 0.76)}, g.col(stampRed), 1.2, f32(sh*0.06))
 				g.word(g.plan.text("已刊"), sh*0.5, 0, 0, 0, 1, stampRed)
 			})
 		})

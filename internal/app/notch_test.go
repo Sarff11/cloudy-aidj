@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ func TestNotchGreetsOnce(t *testing.T) {
 		t.Fatal("did not greet as the song played")
 	}
 
-	tt := ui.NewTester(n.view, int(n.winW), int(n.winH))
+	tt := ui.NewTester(n.view, n.winW, n.winH)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("开启刘海播放器"); err != nil {
@@ -84,7 +85,7 @@ func TestNotchGreetingKeptUnderPointer(t *testing.T) {
 		t.Fatal("opened the player over the greeting")
 	}
 
-	tt := ui.NewTester(n.view, int(n.winW), int(n.winH))
+	tt := ui.NewTester(n.view, n.winW, n.winH)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("开启刘海播放器"); err != nil {
@@ -102,7 +103,7 @@ func TestFirstUseFrames(t *testing.T) {
 	if dir == "" {
 		t.Skip()
 	}
-	save := func(name string, tt *ui.Tester) {
+	save := func(name string, tt interface{ Image() *image.RGBA }) {
 		f, _ := os.Create(filepath.Join(dir, name+".png"))
 		png.Encode(f, tt.Image())
 		f.Close()
@@ -114,7 +115,7 @@ func TestFirstUseFrames(t *testing.T) {
 	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "NAINAINAI", Artists: []music.Artist{{Name: "ATARASHII GAKKO!"}}, Duration: 193877})})
 	main := ui.NewTester(a.view, 1200, 800) // for the app's colors
 	main.Frame()
-	tt := ui.NewTester(n.view, int(n.winW), int(n.winH))
+	tt := ui.NewTester(n.view, n.winW, n.winH)
 	tt.Frame()
 	n.greet()
 	for _, ms := range []int{120, 600} {
@@ -124,6 +125,7 @@ func TestFirstUseFrames(t *testing.T) {
 	}
 
 	a.picked = pickedUp{song: neteaseRef(7), heard: "3分钟前在手机上听过"}
+	a.redraw()
 	main.Advance(time.Second)
 	main.Frame()
 	save("pickup-bar", main)
@@ -135,5 +137,54 @@ func skipOffMac(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "darwin" {
 		t.Skip("the notch greets only on macOS")
+	}
+}
+
+// Open, the notch plays, pauses and goes on to the next song, and its bar
+// goes where it is pressed; what changes elsewhere shows there.
+func TestNotchPlayer(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	n := &notch{a: a, real: true, open: true, w0: 185, h0: 32, winW: notchOpenW + 60, winH: 240}
+	a.notch = n
+	a.pl.Cue([]music.Track{
+		fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000}), fixtureTrack(8, music.Track{Name: "别回头", Duration: 200000}),
+	})
+	out := audio.NewPlayer(&silence{})
+	out.SetVolume(0)
+	a.pl.Attach(out)
+	defer out.Close()
+	tt := ui.NewTester(n.view, n.winW, n.winH)
+	tt.Advance(time.Second)
+	if !tt.HasText("宝船") {
+		t.Fatalf("does not show the song: %q", tt.Texts())
+	}
+	was := a.pl.Playing()
+	if err := tt.Click("播放/暂停"); err != nil {
+		t.Fatal(err)
+	}
+	if a.pl.Playing() == was {
+		t.Error("its button neither plays nor pauses")
+	}
+	mode := a.pl.Mode()
+	if err := tt.Click(mode.Name()); err != nil {
+		t.Fatal(err)
+	}
+	if a.pl.Mode() == mode {
+		t.Error("the play mode did not change")
+	}
+	a.pl.Clear()
+	n.live.changed()
+	a.redraw()
+	tt.Advance(time.Second)
+	if !tt.HasText("未在播放") {
+		t.Errorf("with nothing to play it shows %q", tt.Texts())
+	}
+	n.open = false
+	n.live.changed()
+	a.redraw()
+	tt.Advance(2 * time.Second)
+	if tt.HasText("未在播放") {
+		t.Error("closed, it still shows what it opened on")
 	}
 }

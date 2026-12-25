@@ -30,7 +30,7 @@ func TestPrivateMediaCardBounds(t *testing.T) {
 			a := privateCardApp(t)
 			name := strings.Repeat("合成标题", 8)
 			a.dm.chats["90002"].messages = []music.PrivateMessage{{ID: "1", To: music.User{System: true}, Key: "1", From: music.User{ID: "90001"}, Media: &music.MessageMedia{Kind: "album", Title: name, Subtitle: "合成艺术家"}}}
-			tt := ui.NewTester(a.view, width, 620)
+			tt := ui.NewTester(a.view, float32(width), 620)
 			tt.SetDark(dark)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			tt.Frame()
@@ -110,7 +110,7 @@ func TestPrivateMediaFrames(t *testing.T) {
 				{ID: "2", To: music.User{System: true}, Key: "2", From: music.User{ID: "90001"}, Media: &music.MessageMedia{Kind: "album", Title: "合成专辑", Subtitle: "合成艺术家"}},
 				{ID: "3", To: music.User{System: true}, Key: "3", From: chat.user, Media: &music.MessageMedia{Kind: "playlist", Title: "合成歌单", Subtitle: "合成作者"}},
 			}
-			tt := ui.NewTester(a.view, width, 780)
+			tt := ui.NewTester(a.view, float32(width), 780)
 			tt.SetDark(dark)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			tt.Frame()

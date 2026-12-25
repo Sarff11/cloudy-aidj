@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
@@ -35,16 +36,15 @@ func calmFrames(t *testing.T, w, h int, film string) (covers, titles []ui.Rect) 
 	old := npCursor
 	npCursor = func() mygo.Point { return pointer }
 	defer func() { npCursor = old }()
-	tt := ui.NewTester(a.view, w, h)
-	tt.Move(float32(w)/2, float32(h)/2)
+	tt := ui.NewTester(a.view, float32(w), float32(h))
+	tt.MoveTo(ui.Point{X: float32(w) / 2, Y: float32(h) / 2})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
 	var shots []*image.RGBA
 	step := func(n int) {
 		for i := 0; i < n; i++ {
-			tt.Advance(32 * time.Millisecond)
-			tt.Frame()
+			tt.Advance(16 * time.Millisecond) // and a frame of 16 ms more
 			r, _ := tt.Find("专辑封面")
 			ti, _ := tt.Find("客客气气 COURTESY")
 			covers, titles = append(covers, r), append(titles, ti)
@@ -60,7 +60,7 @@ func calmFrames(t *testing.T, w, h int, film string) (covers, titles []ui.Rect) 
 	step(int(npCalmStill/(32*time.Millisecond)) + 50)
 	// Moved: it wakes.
 	pointer = mygo.Point{X: 20, Y: 20}
-	tt.Move(float32(w)/2+5, float32(h)/2)
+	tt.MoveTo(ui.Point{X: float32(w)/2 + 5, Y: float32(h) / 2})
 	step(30)
 	if film != "" {
 		writeFilm(t, film, shots)
@@ -180,7 +180,7 @@ func TestNowPlayingLyricsHoldWhileResized(t *testing.T) {
 	npCursor = func() mygo.Point { return mygo.Point{} }
 	defer func() { npCursor = old }()
 	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Move(600, 400)
+	tt.MoveTo(ui.Point{X: 600, Y: 400})
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
@@ -188,7 +188,7 @@ func TestNowPlayingLyricsHoldWhileResized(t *testing.T) {
 	w, h := 1200, 800
 	for i := 0; i < 90; i++ {
 		w, h = w-5, h-4
-		tt.SetSize(w, h)
+		tt.Resize(float32(w), float32(h))
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 		r, _ := tt.Find("第 0 句歌词在这里")
@@ -222,9 +222,9 @@ func TestNowPlayingCalmHidesPointerEverywhere(t *testing.T) {
 		t.Fatal("no line")
 	}
 	x, y := r.X+r.W/2, r.Y+r.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	if tt.Cursor() == ui.CursorNone {
+	if tt.Cursor() == style.CursorNone {
 		t.Fatal("pointer hidden while awake")
 	}
 	for i := 0; i < 40; i++ {
@@ -234,15 +234,51 @@ func TestNowPlayingCalmHidesPointerEverywhere(t *testing.T) {
 	if !a.more.npCalm.calm {
 		t.Fatal("not calm after 4 s still")
 	}
-	if c := tt.Cursor(); c != ui.CursorNone {
+	if c := tt.Cursor(); c != style.CursorNone {
 		t.Fatalf("pointer over a line while calm is %v, want none", c)
 	}
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if a.more.npCalm.calm {
 		t.Error("a click did not wake the view")
 	}
 	if pos := a.pl.Position(); pos > time.Second {
 		t.Errorf("the click went through to the line and seeked to %v", pos)
+	}
+}
+
+// A click that follows the pointer waking the view at once presses what it
+// is on, still fading in: the pointer that woke it came for it.
+func TestNowPlayingWakingTakesClicks(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一", Duration: 200000})})
+	a.nowPlaying = true
+	old, at := npCursor, mygo.Point{}
+	npCursor = func() mygo.Point { return at }
+	defer func() { npCursor = old }()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.MoveTo(ui.Point{X: 600, Y: 400})
+	tt.Frame()
+	r, ok := tt.Find("待播清单")
+	if !ok {
+		t.Fatal("no tab")
+	}
+	for i := 0; i < 50; i++ {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
+	if !a.more.npCalm.calm {
+		t.Fatal("not calm after 5 s still")
+	}
+	at = mygo.Point{X: 5, Y: 5}
+	p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.MoveTo(p)
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+	tt.ClickAt(p)
+	tt.Frame()
+	if a.npPane != paneQueue {
+		t.Errorf("the click as the view woke was lost: pane %v", a.npPane)
 	}
 }

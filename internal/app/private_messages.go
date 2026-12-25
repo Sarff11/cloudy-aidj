@@ -35,7 +35,7 @@ type privateChat struct {
 	admittingHistory               bool
 	before                         int64
 	gen                            int
-	history                        ui.ListState
+	history                        privateHistoryList
 	historyRows                    []privateHistoryEntry
 	historyCount                   int
 	bottom                         bool
@@ -66,17 +66,19 @@ type privateMessagesState struct {
 	emoji                       messageEmoji
 	play                        *privatePlayRequest
 	contactsIn, messagesIn      privateRowEntrance
-	listScroll                  ui.ScrollState
-	searchBox, composer         ui.Handle
-	stickers                    privateStickerPicker
-	client                      privateMessageBackend
-	ctx                         context.Context
-	cancel                      context.CancelFunc
-	presentation                privatePresentation
-	inbox                       *privateInbox
-	retryAt                     time.Time
-	failures                    int
-	rateLimits                  int
+	searchBox                   ui.Element
+	// listScroll is where the contacts are scrolled to, kept while closed.
+	listScroll   *ui.ScrollState
+	composer     *ui.TextAreaElement
+	stickers     privateStickerPicker
+	client       privateMessageBackend
+	ctx          context.Context
+	cancel       context.CancelFunc
+	presentation privatePresentation
+	inbox        *privateInbox
+	retryAt      time.Time
+	failures     int
+	rateLimits   int
 	// shown is whether the panel was built: once its exit ends, what it
 	// held is given back (releaseSoon).
 	shown bool
@@ -628,3 +630,11 @@ func (a *app) refreshPrivateAfterSend(chat *privateChat) {
 		a.schedulePrivateInbox(time.Now())
 	}
 }
+
+type privateHistoryList struct {
+	trackListAt
+	end      func() bool
+	viewport ui.Element
+}
+
+func (l privateHistoryList) AtEnd() bool { return l.end == nil || l.end() }

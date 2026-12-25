@@ -128,6 +128,7 @@ func TestPluginLoginCloses(t *testing.T) {
 		t.Fatal("no dialog, or it stopped by itself")
 	}
 	a.login.open = false
+	a.redraw()
 	settle(tt)
 	if ctx.Err() == nil || a.pluginUI.login.open {
 		t.Error("the plugin still waits")
@@ -183,6 +184,7 @@ export const signIn = ({method}) => host.webSignIn({
 		t.Error("not kept", a.settings.SignInMethods)
 	}
 	a.openPluginLogin(p) // another day
+	a.redraw()
 	starts("wechat")
 
 	// Gone through, the switch does nothing more.
@@ -210,7 +212,7 @@ export const signIn = () => new Promise(() => {});`)
 	t.Cleanup(func() { a.login.open = false; a.stopPluginLogin() })
 	tt := ui.NewTester(a.view, 1100, 760)
 	run := func(d time.Duration) {
-		for end := tt.Now().Add(d); tt.Now().Before(end); {
+		for end := testerNow(tt).Add(d); testerNow(tt).Before(end); {
 			tt.Advance(16 * time.Millisecond)
 			tt.Frame()
 		}
@@ -224,6 +226,7 @@ export const signIn = () => new Promise(() => {});`)
 	}
 	run(500 * time.Millisecond)
 	a.pluginUI.login.code = code("https://example.com/qq")
+	a.redraw()
 	run(settleEnd + 500*time.Millisecond)
 	title, ok := tt.Find("登录示例音源")
 	if !ok {
@@ -256,6 +259,7 @@ export const signIn = () => new Promise(() => {});`)
 		t.Fatal("the code before is gone at once")
 	}
 	a.pluginUI.login.code = code("https://example.com/wechat")
+	a.redraw()
 	run(32 * time.Millisecond)
 	if !q.at.Equal(q.oldAt.Add(blowEnd)) || !q.fromCloud || !slices.Equal(look(), before) {
 		t.Error("the next code doesn't wait for the one before to go")

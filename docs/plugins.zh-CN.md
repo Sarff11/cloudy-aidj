@@ -229,11 +229,18 @@ Cloudy 不播放远程音源（`playback: "remote"` 和 `remote*` 导出）：�
 
 - `signOut`：没有它，登录窗口里不会出现「退出登录」。
 - `isLiked`、`like`：在列表里显示和切换红心。
-- `createPlaylist`、`addToPlaylist`、`removeFromPlaylist`：「添加到歌单」。
+- `createPlaylist`、`addToPlaylist`、`removeFromPlaylist`：「添加到歌单」，出现在歌曲列表、歌曲菜单、播放页和批量操作里。
+- `saveAlbum`：专辑页的「收藏」。
 
 用了 `cloudy.library` 扩展的插件，Cloudy 优先用扩展里的 `userPlaylists` 和 `likedIds`。
 
 每日推荐、私人 FM、私信、一起听、云盘、听歌识曲这些功能，只有插件提供对应的 Cloudy 扩展时才会出现。换成没有这些扩展的主平台后，它们的入口会隐藏。
+
+有 `threads` 时，歌曲、专辑、歌单和播客的评论按插件给它们的 `thread` 打开；没给 `thread` 的不显示评论。不是主平台的音源也一样。
+
+有 `scrobble` 时，用户可以在设置的账号部分打开「计入听歌记录」，把听过的歌上报给主平台。默认关闭，每个音源分开设置，只上报主平台自己的歌。
+
+「我的主页」列出用户的歌单和收藏的专辑，不需要 `social`；有 `social` 时还会显示关注数和粉丝数。
 
 切换主平台时，Cloudy 会调用新主平台的 `account`，按它的账号重新加载歌单和红心。原来的主平台保持登录，它的账号在登录窗口里还能看到。主平台被停用或卸载后，Cloudy 退回网易云。
 

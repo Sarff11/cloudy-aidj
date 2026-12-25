@@ -2,7 +2,9 @@
 
 package app
 
-import "errors"
+import (
+	"errors"
+)
 
 // canRegisterOpenWith reports whether Cloudy can list itself to open songs:
 // elsewhere its package does.

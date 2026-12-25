@@ -60,7 +60,7 @@ type togetherState struct {
 	open    bool
 	song    *music.Track // the song its menu opened it on, to start from
 	pasting bool
-	linkBox ui.Handle
+	linkBox ui.Element
 	link    string // what was typed or pasted in it
 	clip    string // an invitation found on the clipboard as it opened
 	friends []music.User

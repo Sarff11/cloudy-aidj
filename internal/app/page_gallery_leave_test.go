@@ -30,7 +30,10 @@ func galleryWith(t *testing.T, names ...string) (*app, *ui.Tester, []pageImageIt
 	a.addPageImages(items, false)
 	withPageImage(t, a, items[0].Path, false)
 	a.pageGallery.open = true
-	tt := ui.NewTester(func(c *ui.Context) { a.pageGalleryPane(c, ui.Rect{}) }, 900, 700)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.pageGalleryPane(ui.Rect{})
+	}, 900, 700)
 	tt.Frame()
 	tt.Frame()
 	return a, tt, items
@@ -43,7 +46,7 @@ func confirmDelete(t *testing.T, tt *ui.Tester, it pageImageItem) {
 	if !ok {
 		t.Fatal("no card of " + it.Label)
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if err := tt.Click("删除 " + it.Label); err != nil {
 		t.Fatal(err)
@@ -61,6 +64,7 @@ func confirmDelete(t *testing.T, tt *ui.Tester, it pageImageItem) {
 func TestPageGalleryDeleteMotion(t *testing.T) {
 	a, tt, items := galleryWith(t, "one", "two", "three")
 	a.motion = motionFull
+	a.redraw()
 	confirmDelete(t, tt, items[0])
 	tt.Frame()
 	if a.settings.PageImage != "" {
@@ -130,9 +134,11 @@ func TestPageGalleryDeleteMotion(t *testing.T) {
 func TestPageGalleryShutSettles(t *testing.T) {
 	a, tt, items := galleryWith(t, "one", "two")
 	a.motion = motionFull
+	a.redraw()
 	confirmDelete(t, tt, items[1])
 	tt.Frame()
 	a.pageGallery.open = false
+	a.redraw()
 	tt.Frame()
 	if len(a.pageImages()) != 1 || a.pageGallery.leave != nil || a.pageGallery.undo != nil {
 		t.Errorf("shut: %d kept, leave %v, undo %v", len(a.pageImages()), a.pageGallery.leave, a.pageGallery.undo)
@@ -208,9 +214,11 @@ func TestPageGalleryDeleteFrames(t *testing.T) {
 			a.pageGallery.thumbs[it.Path] = readPageThumb(it.Path)
 		}
 		a.pageGallery.open = true
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			c := ui.Current()
 			a.pal = paletteFor(c.Theme())
-			a.pageGalleryPane(c, ui.Rect{})
+			a.pageGalleryPane(ui.Rect{})
 		}, 760, 560)
 		tt.SetDark(dark)
 		for range 5 {
@@ -223,7 +231,7 @@ func TestPageGalleryDeleteFrames(t *testing.T) {
 			f.Close()
 		}
 		r, _ := tt.Find("背景：" + items[1].Label)
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Frame()
 		tt.Click("删除 " + items[1].Label)
 		tt.Advance(200 * time.Millisecond)
@@ -260,6 +268,7 @@ func TestPageImageFadesOut(t *testing.T) {
 	}
 	full := redness()
 	a.choosePageImage("")
+	a.redraw()
 	tt.Advance(backdropFade / 3)
 	tt.Frame()
 	if mid := redness(); mid <= 10 || mid >= full {
@@ -299,30 +308,51 @@ func TestBurnShaders(t *testing.T) {
 
 // A picture leaving takes its row with it: the gallery eases to its new
 // height rather than jump there, as it did once the picture left the
-// list, long after the cards had closed the gap.
+// list, long after the cards had closed the gap. With motion off it is
+// there at once.
 func TestPageGalleryHeightEases(t *testing.T) {
-	a, tt, items := galleryWith(t, "one", "two")
-	a.motion = motionFull
-	g := a.growKeep("page-gallery")
-	before := g.h
-	confirmDelete(t, tt, items[1])
-	for range 20 {
-		tt.Advance(40 * time.Millisecond)
-		tt.Frame()
-		if g.h < before {
-			break
+	// heights deletes the last picture, alone in its row, and returns where
+	// the gallery's title is at each frame: it is centred, so it comes down
+	// as the gallery gets shorter.
+	heights := func(motion int) []float32 {
+		a, tt, items := galleryWith(t, "one", "two", "three")
+		a.motion = motion
+		tt.SetReduceMotion(motion == motionOff)
+		tt.Resize(2*(pageCardW+14)+80, 900) // two cards a row
+		a.redraw()
+		tt.Advance(time.Second)
+		at := func() float32 {
+			r, ok := tt.Find("关闭")
+			if !ok {
+				t.Fatalf("no gallery: %q", tt.Texts())
+			}
+			return r.Y
 		}
+		ys := []float32{at()}
+		confirmDelete(t, tt, items[2])
+		for range 200 {
+			tt.Advance(16 * time.Millisecond)
+			ys = append(ys, at())
+		}
+		return ys
 	}
-	tt.Frame()
-	if g.h >= before {
-		t.Fatalf("still %v tall, a row gone", g.h)
+	// between counts the places on the way from the first to the last.
+	between := func(ys []float32) (n int) {
+		from, to := ys[0], ys[len(ys)-1]
+		if to < from+20 {
+			t.Fatalf("the gallery kept its height, a row gone: title at %v, then %v", from, to)
+		}
+		for _, y := range ys {
+			if y > from+1 && y < to-1 {
+				n++
+			}
+		}
+		return n
 	}
-	if g.easeTo != g.h || g.easeFrom <= g.h+1 {
-		t.Fatalf("from %v to %v, %v tall: it jumped", g.easeFrom, g.easeTo, g.h)
+	if n := between(heights(motionFull)); n < 3 {
+		t.Errorf("the gallery jumped to its new height: %d places on the way", n)
 	}
-	a.motion = motionOff
-	tt.Frame()
-	if g.easeFrom != g.h {
-		t.Error("with motion off it eases")
+	if n := between(heights(motionOff)); n != 0 {
+		t.Errorf("with motion off it eases: %d places on the way", n)
 	}
 }

@@ -2,11 +2,12 @@
 
 ## Code map
 
-- `main.go` starts `internal/app`. The UI is MyGo, an immediate-mode GPU framework: every frame is built again from the app's state.
-- `internal/music`: what Cloudy knows of music whichever source it came from (Track, Ref{Source, ID}, Stream, Lyrics…), what a source does (`source.go`) and Cloudy's extensions (`ext.go`); `docs/plugins.md` is the contract plugins follow. Cloudy has no source of its own: `internal/plugin` runs source plugins, NetEase's being the official one (nya-owo/cloudy-netease).
+- `main.go` starts `internal/app`. Its views are written for MyGo 1.0's own engine: they run once and follow the app's state (The framework, below).
+- `internal/music`: what Cloudy knows of music whichever source it came from (Track, Ref{Source, ID}, Stream, Lyrics…), what a source does (`source.go`) and Cloudy's extensions (`ext.go`); `docs/plugins.md` is the contract plugins follow. Cloudy has no source of its own: `internal/plugin` runs source plugins, NetEase's being the official one (nya-owo/cloudy-netease), a release of which the app carries and installs as it starts (`internal/app/bundled`, `ui_source_setup.go`). Releases don't speak of plugins or other sources in the UI, previews do: `showsPlugins` (`source_ui.go`).
 - `internal/lyrics`: parsing LRC and word-by-word lyrics, merging translations. `internal/local`: reading audio files' tags. `internal/download`: downloading a song with its tags, cover and lyrics.
 - `internal/player`: playback, the queue, streaming and the cache, fades, loudness, the system's media controls.
 - `internal/audio`: the mixer and the system's audio outputs, exclusive ones too, that `internal/player` plays through. It was MyGo's `audio` package (its own MIT license is beside it) and is changed here, not in the framework.
+- `drive`: drives the app's windows as a person would, for the automation socket, a module of its own: only a path under github.com/egoist/mygo may import the framework's internals.
 - `internal/speech`: podcast captions, through sherpa-onnx loaded with purego. The C structs in `sherpa.go` mirror sherpa-onnx's layout: keep fields even when they look unused.
 - `internal/app`: everything else, in one package around the `app` struct (`app.go`). Files are named for what they do; `ui_*.go` build views:
   - Pages: `ui_pages.go` routes; `ui_discovery.go`, `ui_daily.go`, `ui_style_daily.go`, `ui_playlist.go`, `ui_album.go`, `ui_artist.go`, `ui_user.go`, `ui_mine.go`, `ui_search.go`, `ui_podcast.go`, `ui_radio.go`, `ui_recent.go`, `ui_cloud.go`, `ui_downloads.go`.
@@ -23,7 +24,16 @@ The app's state is read and changed on the main thread only, so it has no locks.
 
 ### The framework
 
-MyGo is our fork, github.com/nya-owo/mygo, pinned by the `replace` in `go.mod`; the Windows taskbar thumbnail, tray, Windows 10 frame and update mirrors live there. Upstream egoist/mygo has moved far ahead: take single fixes from it by cherry-pick, don't merge it.
+MyGo is upstream's 1.0 with a few commits of ours, the branch `claude/cloudy-1.0` of github.com/nya-owo/mygo, pinned by the `replace` in `go.mod`. `drive/go.mod` pins the same commit. To follow upstream egoist/mygo, run `scripts/mygo-upgrade.sh` on a checkout of the framework when it has a new tag: it puts our commits on the tag, on a new branch `claude/cloudy-<tag>`, pins that and builds for the three systems. Upstream still changes what things do, so look at a test build before merging an upgrade. Keep what is Cloudy's alone in Cloudy (the taskbar thumbnail, the update mirrors, audio, automation).
+
+A view runs once; what it shows follows the app's state (#676). The state stays in plain fields of `app`, on the main thread, and `redraw` wakes what reads them. Read it in functions, wrapped by the helpers of `live.go`, not in a view's body, which reads it once and never again:
+
+- `now(fn)` for a text, color or size; `when(cond, then, otherwise)` and `by(key, fn)` for what is there at all, `by` making it anew as the key changes, so keep the key small; `each` for rows; `follow(value, fn)` for what the interface does outside itself. A handler just changes the fields. A result from a goroutine comes through `a.post`.
+- `eased`, `easedOn` and `inkTo` animate toward a value; `ticking` is a clock that stops. Something in motion asks for frames only while it moves and shows: an idle window draws nothing.
+- An element that draws itself (`Draw`) follows no signal: `redrawn(el, reads)` says what repaints it.
+- The attributes of a state (`s.Hover`, `s.When`, `s.Checked`) are constants there, and panic when given a function: put what follows the state in `s.Dynamic`.
+- What is made in the apply function of `ui.Watch` or `follow` (an animated value, a memo, a frame loop) stops when it runs again: make it in the view.
+- `ui.Watch`, not `ui.Effect`, for writing a signal. `LayoutBounds` is read, not followed; `Size` is.
 
 ## How changes land
 

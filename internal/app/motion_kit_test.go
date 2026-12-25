@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -15,7 +17,7 @@ import (
 
 // A hover's colors take motionHover, never a time of their own.
 func TestHoversTakeTheSet(t *testing.T) {
-	own := regexp.MustCompile(`AnimateColor\("[a-z]+", [^)]*\), ui\.Animation\{Duration: 1[24]0 \* time\.Millisecond\}\)|AnimateColor\("[a-z]+", [\w.]+, ui\.Animation\{Duration: 1[24]0 \* time\.Millisecond\}\)`)
+	own := regexp.MustCompile(`ui\.Transition\{Colors: true, Animation: ui\.Animation\{Duration: 1[24]0 \* time\.Millisecond`)
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
@@ -30,24 +32,90 @@ func TestHoversTakeTheSet(t *testing.T) {
 
 // A pane grows from what opened it to where it opens; with nothing noted,
 // from a little of itself round its middle; lite, it is where it opens.
-func TestGrowRect(t *testing.T) {
+func TestGrowPane(t *testing.T) {
 	from := ui.Rect{X: 900, Y: 700, W: 32, H: 32}
 	full := ui.Rect{X: 500, Y: 100, W: 400, H: 560}
-	s := growSpec{from: from, fromRadius: 14, radius: 20}
-	if r, rad := growRect(s, full, false); r != from || rad != 14 {
-		t.Errorf("at 0 it is %v rounded %v, not the button %v", r, rad, from)
+	// open opens a pane noted to grow from r, and returns it.
+	open := func(motion int, r ui.Rect) (*ui.Tester, ui.Element) {
+		a := newTestApp()
+		a.motion = motion
+		on := false
+		var shape ui.Element
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			a.growing("t", func() bool { return on }, growOpen, func(g *grown) {
+				ui.Overlay(func() {
+					shape = a.growPane(g, growSpec{full: func() ui.Rect { return full }, radius: 20}, func(body ui.Element) {
+						ui.Box().Style(style.Width(style.Fill), style.Height(full.H), style.Shrink(0), style.Background(style.RGB(255, 0, 0)))
+					})
+				})
+			})
+		}, 1200, 800)
+		a.growFromRect("t", r, 14)
+		on = true
+		a.redraw()
+		tt.Frame()
+		return tt, shape
 	}
-	s.k = 1
-	if r, rad := growRect(s, full, false); r != full || rad != 20 {
-		t.Errorf("at 1 it is %v rounded %v, not open at %v", r, rad, full)
+	tt, shape := open(motionFull, from)
+	if r := shape.Bounds(); abs(r.X-from.X) > 2 || abs(r.W-from.W) > 2 {
+		t.Errorf("at first it is %v, not the button %v", r, from)
 	}
-	s.k, s.from = 0, ui.Rect{}
-	if r, _ := growRect(s, full, false); r.W != full.W*0.86 || r.X+r.W/2 != full.X+full.W/2 {
+	tt.Advance(time.Second)
+	if r := shape.Bounds(); abs(r.X-full.X) > 1 || abs(r.W-full.W) > 1 || abs(r.H-full.H) > 1 {
+		t.Errorf("open it is %v, not at %v", r, full)
+	}
+	// Open, its corners are rounded by 20: 5 in from the corner is outside
+	// them, 10 in is inside.
+	img := tt.Image()
+	red := func(in float32) bool {
+		k := float32(img.Bounds().Dx()) / 1200
+		p := img.RGBAAt(int((full.X+in)*k), int((full.Y+in)*k))
+		return p.R > 220 && p.G < 40
+	}
+	if red(5) || !red(10) {
+		t.Errorf("open, its corners are not rounded by 20: %v at 5 in, %v at 10", red(5), red(10))
+	}
+	_, shape = open(motionFull, ui.Rect{})
+	if r := shape.Bounds(); abs(r.W-full.W*0.86) > 3 || abs(r.X+r.W/2-(full.X+full.W/2)) > 2 {
 		t.Errorf("from nothing it starts at %v, not 0.86 of itself round its middle", r)
 	}
-	s.from = from
-	if r, _ := growRect(s, full, true); r != full {
+	_, shape = open(motionLite, from)
+	if r := shape.Bounds(); abs(r.X-full.X) > 1 || abs(r.W-full.W) > 1 {
 		t.Errorf("lite, it grows from %v rather than show where it opens", r)
+	}
+}
+
+// A press on a pane, between its controls, stays on it: what is under it
+// must not take it, unseen.
+func TestPanesTakeThePresses(t *testing.T) {
+	full := ui.Rect{X: 100, Y: 100, W: 300, H: 200}
+	for name, build := range map[string]func(a *app){
+		"a pane": func(a *app) {
+			a.pane(ui.Box(), 20, false).Style(at(just(full)))
+		},
+		"a grown pane": func(a *app) {
+			ui.Overlay(func() {
+				a.growPane(&grown{growKeep: &growKeep{}, k: ui.NewAnimated(1, ui.Animation{}), open: just(true)}, growSpec{full: just(full), solid: true}, func(ui.Element) {})
+			})
+		},
+	} {
+		a := newTestApp()
+		under := 0
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			ui.ButtonBase().Style(at(just(ui.Rect{W: 500, H: 400}))).OnClick(func() { under++ })
+			build(a)
+		}, 500, 400)
+		tt.Frame()
+		tt.ClickAt(ui.Point{X: 250, Y: 200})
+		if under != 0 {
+			t.Errorf("a press on %s reached what is under it", name)
+		}
+		tt.ClickAt(ui.Point{X: 20, Y: 20})
+		if under != 1 {
+			t.Errorf("a press beside %s did not reach what is under it", name)
+		}
 	}
 }
 
@@ -56,15 +124,11 @@ func TestGrowRect(t *testing.T) {
 func TestGrowSourceIsFresh(t *testing.T) {
 	a := newTestApp()
 	a.growFromRect("settings", ui.Rect{X: 1, Y: 2, W: 30, H: 30}, 14)
-	if _, _, ok := a.growSource("settings", true); !ok {
+	if !a.growSource("settings").use {
 		t.Fatal("opened just after its gear, it does not fly from it")
 	}
-	if _, _, ok := a.growSource("settings", true); !ok {
-		t.Fatal("open, it forgot where it flew from")
-	}
-	a.growSource("settings", false)
 	a.growKeep("settings").at = time.Now().Add(-2 * growFresh)
-	if _, _, ok := a.growSource("settings", true); ok {
+	if a.growSource("settings").use {
 		t.Error("opened by a shortcut, it flew from the gear clicked long before")
 	}
 }
@@ -88,11 +152,11 @@ func TestMenuGrowsOutOfItsButton(t *testing.T) {
 	if !a.menu.open {
 		t.Fatal("the dots did not open the menu")
 	}
-	if f := a.menu.from; abs(f.X-more.X) > 1 || abs(f.Y-more.Y) > 1 || abs(f.W-more.W) > 1 {
+	if f := a.growKeep("menu").from; abs(f.X-more.X) > 1 || abs(f.Y-more.Y) > 1 || abs(f.W-more.W) > 1 {
 		t.Errorf("the menu grows from %v, not its button %v", f, more)
 	}
 	settle(tt)
-	tt.ClickAt(5, 5)
+	tt.ClickAt(ui.Point{X: 5, Y: 5})
 	tt.Frame()
 	if a.menu.open {
 		t.Fatal("a press outside left it open")
@@ -121,6 +185,8 @@ func TestSettingsFlyFromTheGear(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Advance(time.Second)
 	tt.Frame()
+	// Before the settings, which go by the gear's name too.
+	gear, _ := tt.Find("设置")
 	if err := tt.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +195,6 @@ func TestSettingsFlyFromTheGear(t *testing.T) {
 		t.Fatal("the gear did not open the settings")
 	}
 	g := a.growKeep("settings")
-	gear, _ := tt.Find("设置")
 	if !g.use || abs(g.from.X-gear.X) > 1 || abs(g.from.Y-gear.Y) > 1 {
 		t.Errorf("the settings fly from %v (%v), not the gear at %v", g.from, g.use, gear)
 	}
@@ -145,9 +210,10 @@ func TestSettingsFlyFromTheGear(t *testing.T) {
 func TestEnterAfterPaint(t *testing.T) {
 	a := newTestApp()
 	a.motion = motionFull
-	tt := ui.NewTester(func(c *ui.Context) {
-		box := ui.Box(c.Key("in")).Size(100, 100).Background(ui.RGB(255, 0, 0))
-		a.enterAfterPaint(box, ui.Pose{Fade: 1, Y: 6}, motionPush)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		box := ui.Box().Key("in").Style(style.Width(100), style.Height(100), style.Background(style.RGB(255, 0, 0)))
+		a.enters(box, came{y: 6, fade: true}, motionPush)
 	}, 200, 200)
 	tt.Frame()
 	if px := tt.Image().RGBAAt(50, 50); px.G < 200 {
@@ -166,23 +232,25 @@ func TestLoadedInFollowsTheSkeleton(t *testing.T) {
 	a.motion = motionFull
 	a.route = route{page: pagePlaylist, ref: neteaseRef(1)}
 	shown := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		if !shown {
-			a.sawSkeleton()
-			return
-		}
-		box := ui.Box(c.Key("head")).Size(100, 100).Background(ui.RGB(255, 0, 0))
-		a.loadedIn(box, 0)
+	a.sawSkeleton()
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		when(func() bool { return shown }, func() {
+			box := ui.Box().Style(style.Width(100), style.Height(100), style.Background(style.RGB(255, 0, 0)))
+			a.loadedIn(box, 0)
+		})
 	}, 200, 200)
 	tt.Frame()
 	shown = true
+	a.redraw()
 	tt.Frame()
 	if px := tt.Image().RGBAAt(50, 50); px.G < 200 {
 		t.Errorf("after a skeleton, the content shows at once: %v", px)
 	}
 	a.route = route{page: pagePlaylist, ref: neteaseRef(2)}
-	tt2 := ui.NewTester(func(c *ui.Context) {
-		box := ui.Box(c.Key("head")).Size(100, 100).Background(ui.RGB(255, 0, 0))
+	tt2 := ui.NewTester(func() {
+		a.liveHere()
+		box := ui.Box().Key("head").Style(style.Width(100), style.Height(100), style.Background(style.RGB(255, 0, 0)))
 		a.loadedIn(box, 0)
 	}, 200, 200)
 	tt2.Frame()
@@ -194,23 +262,18 @@ func TestLoadedInFollowsTheSkeleton(t *testing.T) {
 // Its menu open, a row keeps its hover: only the row it was opened for.
 func TestMenuHeld(t *testing.T) {
 	a := newTestApp()
-	var rowID uint64
-	var heldRow, heldOther bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		row := ui.Box(c.Key("row")).Size(100, 40)
-		other := ui.Box(c.Key("other")).Size(100, 40)
-		rowID = row.ID()
-		heldRow, heldOther = a.menuHeld(row), a.menuHeld(other)
+	var row, other ui.Element
+	tt := ui.NewTester(func() {
+		row = ui.Box().Style(style.Width(100), style.Height(40))
+		other = ui.Box().Style(style.Width(100), style.Height(40))
 	}, 200, 200)
 	tt.Frame()
-	a.menu = paneMenu{open: true, source: rowID}
-	tt.Frame()
-	if !heldRow || heldOther {
-		t.Errorf("held: the row %v, the other %v", heldRow, heldOther)
+	a.menu = paneMenu{open: true, source: row}
+	if !a.menuHeld(row) || a.menuHeld(other) {
+		t.Errorf("held: the row %v, the other %v", a.menuHeld(row), a.menuHeld(other))
 	}
 	a.menu.open = false
-	tt.Frame()
-	if heldRow {
+	if a.menuHeld(row) {
 		t.Error("the row kept its hover as the menu closed")
 	}
 }
@@ -235,13 +298,12 @@ func TestSwitchKnobStretches(t *testing.T) {
 func TestDialogFliesFromWhatWasPressed(t *testing.T) {
 	a := newTestApp()
 	a.mk.pressed = growKeep{from: ui.Rect{X: 10, Y: 20, W: 200, H: 38}, radius: 14, at: time.Now()}
-	if r, _, ok := a.growSource("playlist-name", true); !ok || r.X != 10 || r.W != 200 {
-		t.Errorf("opened from a menu's row, it flies from %v (%v)", r, ok)
+	if g := a.growSource("playlist-name"); !g.use || g.from.X != 10 || g.from.W != 200 {
+		t.Errorf("opened from a menu's row, it flies from %v (%v)", g.from, g.use)
 	}
-	a.growSource("playlist-name", false)
 	a.mk.pressed.at = time.Now().Add(-2 * pressFresh)
 	a.growKeep("playlist-name").at = time.Now().Add(-2 * growFresh)
-	if _, _, ok := a.growSource("playlist-name", true); ok {
+	if a.growSource("playlist-name").use {
 		t.Error("opened later, it flew from the row clicked before")
 	}
 }
@@ -257,6 +319,7 @@ func TestDialogOpensAgainWithMotion(t *testing.T) {
 	for round := range 3 {
 		a.growFromRect("effects", ui.Rect{X: 900, Y: 400, W: 60, H: 30}, 14)
 		a.openEffects()
+		a.redraw()
 		tt.Frame()
 		g := a.growKeep("effects")
 		if g.opens != round+1 || !g.use {
@@ -265,6 +328,7 @@ func TestDialogOpensAgainWithMotion(t *testing.T) {
 		tt.Advance(time.Second)
 		tt.Frame()
 		a.effects.open = false
+		a.redraw()
 		tt.Frame()
 		if !tt.HasText("音效") {
 			t.Errorf("round %d: closing, it went at once rather than fly back", round)
@@ -274,51 +338,57 @@ func TestDialogOpensAgainWithMotion(t *testing.T) {
 	}
 }
 
+// selectApp is the select of the quality alone in a small window, its
+// column placed by st.
+func selectApp(chosen *string, st ...style.Attr) (*app, *ui.Tester) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.motion = a.motionLevel()
+	options := []string{"标准", "较高", "极高", "无损"}
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.pal = paletteFor(ui.Untrack(ui.Current().Theme))
+		ui.Column().Style(style.Width(400), style.Height(400)).Style(st...).Children(func() {
+			a.valueSelect(choice{label: "音质", at: func() string { return *chosen }, options: func() []string { return options }, pick: func(v string) { *chosen = v }})
+		})
+	}, 400, 400)
+	return a, tt
+}
+
 // A select near the foot of the window, with room under it for a part of
 // its list, shows its list over its button as it grows, not under it first, and its list goes back into the button as
 // it closes rather than at once.
 func TestSelectGrowsWhereItShowsAndGoesBack(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
 	chosen := "标准"
-	options := []string{"标准", "较高", "极高", "无损"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.mk.frame++
-		a.motion = a.motionLevel(c)
-		ui.Column(c).Width(400).Height(400).Justify(ui.End).Padding(10, 10, 90, 10).Children(func() {
-			a.paneSelect(c.Key("q"), "音质", &chosen, options)
-		})
-	}, 400, 400)
+	_, tt := selectApp(&chosen, style.Justify(style.End), style.Padding(10, 10, 90, 10))
 	tt.Frame()
 	button, _ := tt.Find("音质")
 	if err := tt.Click("音质"); err != nil {
 		t.Fatal(err)
 	}
-	g := a.growKeep("select:音质")
 	for i := range 12 {
 		tt.Advance(16 * time.Millisecond)
-		tt.Frame()
-		if g.full.W > 0 && g.full.Y+g.full.H > button.Y+1 {
-			t.Fatalf("frame %d: the list is at %v, under or over its button %v, rather than above it", i, g.full, button)
+		if last, ok := tt.Find("无损"); ok && last.Y+last.H > button.Y+1 {
+			t.Fatalf("frame %d: the list's last option is at %v, under or over its button %v, rather than above it", i, last, button)
 		}
 	}
 	settle(tt)
+	last, _ := tt.Find("无损")
 	if err := tt.Click("极高"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
 	if chosen != "极高" {
 		t.Fatalf("chose %q", chosen)
 	}
-	if g.ghost != a.mk.frame {
+	if !tt.HasText("无损") {
 		t.Error("closing, the list went at once rather than back into its button")
 	}
-	if tt.HasText("无损") {
+	tt.ClickAt(last.Center())
+	if chosen != "极高" {
 		t.Error("going, the list still takes the pointer")
 	}
 	tt.Advance(time.Second)
-	tt.Frame()
-	if g.ghost == a.mk.frame {
+	if tt.HasText("无损") {
 		t.Error("the list stayed after it closed")
 	}
 }
@@ -331,6 +401,7 @@ func TestSettingsRowOpensAsAWhole(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 800)
 	a.openSettings()
 	a.settingsView.query = "台历"
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -338,7 +409,7 @@ func TestSettingsRowOpensAsAWhole(t *testing.T) {
 	if !ok {
 		t.Fatal("no row of the calendar")
 	}
-	tt.ClickAt(name.X+4, name.Y+name.H/2)
+	tt.ClickAt(ui.Point{X: name.X + 4, Y: name.Y + name.H/2})
 	tt.Frame()
 	if !a.deckDrawer {
 		t.Fatal("a click on its name did not open the drawer")
@@ -348,57 +419,74 @@ func TestSettingsRowOpensAsAWhole(t *testing.T) {
 	}
 }
 
-// A select's highlight rises into a lens as it goes to the option under the
-// pointer, and is down again once there: no lens over a highlight at rest.
-func TestSelectLensLandsWithTheHighlight(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	chosen := "标准"
-	options := []string{"标准", "较高", "极高", "无损"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.mk.frame++
-		a.motion = a.motionLevel(c)
-		ui.Column(c).Width(400).Height(400).Padding(10).Children(func() {
-			a.paneSelect(c.Key("q"), "音质", &chosen, options)
-		})
+// A highlight rises into a lens as it goes to another option, and is down
+// again once there: no lens over a highlight at rest.
+func TestLensLandsWithTheHighlight(t *testing.T) {
+	var target *ui.Signal[float32]
+	var lift func() float32
+	tt := ui.NewTester(func() {
+		target = ui.NewSignal(float32(0))
+		pos := ui.AnimateTo(target.Get, lensSlide)
+		lift = lensLift(pos, target.Get, func() bool { return false })
+		ui.Box().Style(style.Width(100), style.Height(34), ui.LivePose(func() style.Transform { return style.Transform{Y: pos.Get() * 35} }),
+			ui.LiveOpacity(func() float32 { return 1 - lift() }))
 	}, 400, 400)
+	tt.Frame()
+	if lift() > 0.01 {
+		t.Fatal("at rest, the highlight is a lens")
+	}
+	target.Set(2)
+	tt.Frame()
+	tt.Advance(60 * time.Millisecond)
+	if lift() <= 0.01 {
+		t.Error("on its way to another option, the highlight is no lens")
+	}
+	tt.Advance(time.Second)
+	if lift() > 0.01 {
+		t.Error("landed, the highlight is still a lens")
+	}
+}
+
+// In the select itself, the highlight landed on another option is no lens:
+// the row under it shows as before. Held there, it rises into one, larger
+// than its row, which shows over the row under.
+func TestSelectLensLandsWithTheHighlight(t *testing.T) {
+	chosen := "标准"
+	_, tt := selectApp(&chosen, style.Padding(10))
 	tt.Frame()
 	if err := tt.Click("音质"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if a.mk.lens == a.mk.frame {
-		t.Fatal("open, at rest, the highlight is a lens")
+	row, _ := tt.Find("较高")
+	// under is the top of the row below, past where a highlight reaches.
+	under := func() (out []byte) {
+		img := tt.Image()
+		k := float32(img.Bounds().Dx()) / 400
+		for y := int((row.Y + row.H + 2) * k); y < int((row.Y+row.H+4)*k); y++ {
+			p := img.RGBAAt(int((row.X+row.W/2)*k), y)
+			out = append(out, p.R, p.G, p.B)
+		}
+		return out
 	}
-	r, _ := tt.Find("极高")
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
-	tt.Frame()
-	tt.Advance(60 * time.Millisecond)
-	tt.Frame()
-	if a.mk.lens != a.mk.frame {
-		t.Error("on its way to the option under the pointer, the highlight is no lens")
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if a.mk.lens == a.mk.frame {
+	rest := under()
+	tt.MoveTo(row.Center())
+	settle(tt)
+	if !bytes.Equal(under(), rest) {
 		t.Error("landed, the highlight is still a lens")
+	}
+	tt.Press(row.Center(), 0)
+	settle(tt)
+	if bytes.Equal(under(), rest) {
+		t.Error("held, the highlight is no lens")
 	}
 }
 
 // At rest, the select's highlight shows on its option: drawn under the
 // lens's way, its color is the hover's, not a fraction of it.
 func TestSelectHighlightShowsAtRest(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
 	chosen := "标准"
-	options := []string{"标准", "较高", "极高", "无损"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.mk.frame++
-		a.motion = a.motionLevel(c)
-		ui.Column(c).Width(400).Height(400).Padding(10).Children(func() {
-			a.paneSelect(c.Key("q"), "音质", &chosen, options)
-		})
-	}, 400, 400)
+	_, tt := selectApp(&chosen, style.Padding(10))
 	tt.Frame()
 	if err := tt.Click("音质"); err != nil {
 		t.Fatal(err)

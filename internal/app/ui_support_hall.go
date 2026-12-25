@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/cloudmark"
@@ -70,38 +71,48 @@ func hallPlace(i int, scale float32) (x, y, turn float32) {
 
 // A hallView is a hall to draw.
 type hallView struct {
-	hall, open, next int         // the hall shown, the one open now, the next seat's number
-	seated           []supporter // everyone, in seat order
-	swept            time.Time   // when a light passes over it, if one does
-	radii            [2]float32  // its corners, above and below
-	enter            float32     // how far its seats have come in
-	bare             bool        // the ticket is drawn elsewhere (supportTicket)
+	hall, open, next int            // the hall shown, the one open now, the next seat's number
+	seated           []supporter    // everyone, in seat order
+	swept            time.Time      // when a light passes over it, if one does
+	radii            [2]float32     // its corners, above and below
+	enter            func() float32 // how far its seats have come in
+	bare             bool           // the ticket is drawn elsewhere (supportTicket)
 	pick             func(hall int)
 }
 
 // supportHallView draws a hall width wide at scale: its seats, the switch
 // between the halls where there is more than one, and the ticket of the
 // seat pointed at, or chosen, or the next one. It returns that seat.
-func (a *app) supportHallView(c *ui.Context, v hallView, width, scale float32) int {
+func (a *app) supportHallView(v hallView, width, scale float32) func() int {
 	st := &a.support
 	who := map[int]supporter{}
 	for _, s := range inHall(v.seated, v.hall) {
 		who[s.No] = s
 	}
 	from := hallFirst(v.hall)
-	shown := st.seat
-	if supportHall(max(shown, 1)) != v.hall || shown == 0 {
-		shown = from
-		if v.hall == v.open {
-			shown = v.next
+	pointed := ui.NewSignal(0)
+	chosenSeat := now(func() int {
+		n := st.seat
+		if n == 0 || supportHall(max(n, 1)) != v.hall {
+			n = from
+			if v.hall == v.open {
+				n = v.next
+			}
 		}
+		return n
+	})
+	shown := func() int {
+		if n := pointed.Get(); n != 0 {
+			return n
+		}
+		return chosenSeat()
 	}
-	accent := ui.Hex("#f0525b")
+	accent := style.Hex("#f0525b")
 	tall := float32(hallH)
 	if v.bare {
 		tall = hallBareH
 	}
-	box := ui.Box(c.Key("theatre")).Height(tall * scale).TextColor(white).
+	box := ui.Box().Style(style.Height(tall*scale), style.TextColor(white)).
 		Label(fmt.Sprintf("%s，%d 个座位，已入座 %d 个", hallName(v.hall), supportBlock, len(who)))
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		paint := func() {
@@ -118,10 +129,7 @@ func (a *app) supportHallView(c *ui.Context, v hallView, width, scale float32) i
 		}
 	})
 	box.Children(func() {
-		seats := ui.Box(c.Key(fmt.Sprint("hall-", v.hall))).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-		if v.enter < 1 {
-			seats.Opacity(v.enter)
-		}
+		seats := ui.Box().Style(fills, ui.LiveOpacity(v.enter))
 		size := hallSeat * scale
 		seats.Children(func() {
 			for i := range supportBlock {
@@ -135,15 +143,17 @@ func (a *app) supportHallView(c *ui.Context, v hallView, width, scale float32) i
 				case no == v.next:
 					name = "下一个座位"
 				}
-				b := ui.ButtonBase(c.Key(no)).Absolute().Left(width/2+x-size/2).Top(y-size/2).Size(size, size).
+				b := ui.ButtonBase().Style(style.Position(style.Absolute), style.Left(width/2+x-size/2), style.Top(y-size/2), style.Width(size), style.Height(size)).
 					FocusRing(false).Label(fmt.Sprintf("座位 %s，%s", seatNo(no), name))
-				if b.Hovered() {
-					shown = no
-				}
-				if b.Clicked() {
-					st.seat = no
-				}
-				chosen := shown == no
+				b.OnHover(func(in bool) {
+					switch {
+					case in:
+						pointed.Set(no)
+					case pointed.Peek() == no:
+						pointed.Set(0)
+					}
+				})
+				b.OnClick(func() { st.seat = no })
 				b.Children(func() {
 					fill := white.Alpha(0.13)
 					switch {
@@ -152,13 +162,11 @@ func (a *app) supportHallView(c *ui.Context, v hallView, width, scale float32) i
 					case no == v.next:
 						fill = accent
 					}
-					seat := ui.Box(c).Fill().Radius(size*0.45, size*0.45, size*0.28, size*0.28).Rotate(turn).Background(fill)
+					seat := ui.Box().Style(fills, style.Radius(size*0.45, size*0.45, size*0.28, size*0.28), style.Rotate(turn), style.Background(fill))
 					if sat {
-						seat.Shadow(0, 0, 9*scale, 0, fill.Alpha(0.4))
+						seat.Style(style.Shadow(style.BoxShadow{Blur: 9 * scale, Color: fill.Alpha(0.4)}))
 					}
-					if chosen {
-						seat.Border(1.5, white)
-					}
+					seat.Style(style.BorderColor(white), style.BorderWidth(func() float32 { return 1.5 * b2f(shown() == no) }))
 					if no == v.next && !sat {
 						seat.Draw(func(p *ui.Painter, r ui.Rect) {
 							if !a.supportMoves() {
@@ -167,30 +175,31 @@ func (a *app) supportHallView(c *ui.Context, v hallView, width, scale float32) i
 							// A ring that leaves it and fades, as a beat.
 							k := wave(p, 1.8)
 							g := 6 * k * scale
-							p.Stroke(ui.Rect{X: r.X - g, Y: r.Y - g, W: r.W + 2*g, H: r.H + 2*g}, accent.Alpha(0.7*(1-k)), size*0.4+g, 1.5)
+							p.Border(ui.Rect{X: r.X - g, Y: r.Y - g, W: r.W + 2*g, H: r.H + 2*g}, accent.Alpha(0.7*(1-k)), 1.5, size*0.4+g)
 							p.AnimationFrameRate(30)
 						})
 					}
 					if sat {
 						// Their face, upright however the seat turns.
 						in := size * 0.08
-						if bmp := a.supportAvatar(s); bmp != nil {
-							face := ui.Box(c).Absolute().Top(in).Left(in).Size(size-2*in, size-2*in)
-							face.Children(func() { artImage(c, bmp, size, artIn(face, bmp)) })
-						}
+						pic := now(func() *ui.Bitmap { return a.supportAvatar(s) })
+						there := nArtIn(func() bool { return pic() != nil })
+						ui.Box().Style(style.Position(style.Absolute), style.Top(in), style.Left(in), style.Width(size-2*in), style.Height(size-2*in)).Children(func() {
+							artImage(pic, size, there)
+						})
 					}
 					if !v.swept.IsZero() {
-						supportSweep(c, i, v.swept)
+						supportSweep(i, v.swept)
 					}
 				})
 			}
 		})
 		if v.open > 1 {
-			a.supportHalls(c, v)
+			a.supportHalls(v)
 		}
 		if !v.bare {
-			ui.Row(c.Key("ticket")).Absolute().Bottom(12).Left(0).Right(0).Justify(ui.Center).PassThrough().Children(func() {
-				a.supportTicket(c, v, shown)
+			ui.Row().Style(style.Position(style.Absolute), style.Bottom(12), style.Left(0), style.Right(0), style.Justify(style.Center)).PassThrough(true).Children(func() {
+				by(shown, func(no int) { a.supportTicket(v, no) })
 			})
 		}
 	})
@@ -199,34 +208,37 @@ func (a *app) supportHallView(c *ui.Context, v hallView, width, scale float32) i
 
 // supportHalls is the switch between the halls, over the corner of the one
 // shown: how full each is said of the one chosen.
-func (a *app) supportHalls(c *ui.Context, v hallView) {
-	soft := ui.Hex("#d3cce6")
-	ui.Row(c.Key("halls")).Absolute().Left(16).Top(14).Right(64).Wrap().Gap(4).Children(func() {
-		ui.Row(c).Wrap().Padding(3).Radius(20).Background(ui.RGBA(20, 15, 40, 0.55)).Label("选择厅").Children(func() {
+func (a *app) supportHalls(v hallView) {
+	soft := style.Hex("#d3cce6")
+	ui.Row().Style(style.Position(style.Absolute), style.Left(16), style.Top(14), style.Right(64), style.Wrap(true), style.Gap(4)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Padding(3), style.Radius(20), style.Background(style.RGBA(20, 15, 40, 0.55))).Label("选择厅").Children(func() {
 			for h := 1; h <= v.open; h++ {
 				on := h == v.hall
 				say := fmt.Sprintf("%d / %d", len(inHall(v.seated, h)), supportBlock)
 				if h < v.open {
 					say = "已满座"
 				}
-				b := ui.ButtonBase(c.Key(h)).Height(32).PaddingX(14).Gap(6).Radius(999).AlignItems(ui.Center).FocusRing(false).
-					Label(hallName(h) + "，" + say).Selected(on)
-				bg, weight := ui.Transparent, 400
+				bg, weight := style.Transparent, 400
 				if on {
 					bg, weight = white.Alpha(0.2), 600
-				} else if b.Hovered() {
-					bg = white.Alpha(0.08)
 				}
-				b.Background(b.AnimateColor("bg", bg, motionHover)).TextColor(white).Children(func() {
-					ui.Text(c, hallName(h)).FontSize(13).FontWeight(weight)
+				b := ui.ButtonBase().Style(style.Height(32), style.PaddingX(14), style.Gap(6), style.Radius(999), style.Align(style.Center),
+					style.Background(bg), style.TextColor(white), turnColors).FocusRing(false).Label(hallName(h) + "，" + say).Checked(on)
+				if !on {
+					b.Style(style.Hover(style.Background(white.Alpha(0.08))))
+				}
+				b.Children(func() {
+					ui.Text(hallName(h)).Style(style.FontSize(13), style.FontWeight(weight))
 					if on || v.open <= 2 {
-						ui.Text(c, say).FontSize(12).TextColor(soft)
+						ui.Text(say).Style(style.FontSize(12), style.TextColor(soft))
 					}
 				})
-				if b.Clicked() && !on {
-					a.support.seat = 0
-					v.pick(h)
-				}
+				b.OnClick(func() {
+					if !on {
+						a.support.seat = 0
+						v.pick(h)
+					}
+				})
 			}
 		})
 	})
@@ -234,45 +246,44 @@ func (a *app) supportHalls(c *ui.Context, v hallView) {
 
 // supportTicket is the ticket of seat no: its number, whose it is and
 // where it stands.
-func (a *app) supportTicket(c *ui.Context, v hallView, no int) {
-	ink, soft := ui.Hex("#2a2147"), ui.Hex("#665a78")
+func (a *app) supportTicket(v hallView, no int) {
+	ink, soft := style.Hex("#2a2147"), style.Hex("#665a78")
 	row, seat := seatPlace(no)
 	title, at := "空座", fmt.Sprintf("第 %d 排 %d 座", row, seat)
-	dot := ui.Hex("#a59db5")
+	dot := style.Hex("#a59db5")
 	if no == v.next {
-		title, at, dot = "下一个座位", at+"，留给你", ui.Hex("#f0525b")
+		title, at, dot = "下一个座位", at+"，留给你", style.Hex("#f0525b")
 	}
 	for _, s := range v.seated {
 		if s.No == no {
 			title, dot = s.Name, supportTint(s.Name)
 		}
 	}
-	ui.Row(c).Shrink(0).Width(268).Height(hallTicketH).Radius(14).AlignItems(ui.Center).Background(ui.Hex("#fff8f4")).TextColor(ink).
-		Shadow(0, 8, 22, -4, ui.RGBA(10, 6, 24, 0.5)).
+	ui.Row().Style(style.NoShrink(true), style.Width(268), style.Height(hallTicketH), style.Radius(14), style.Align(style.Center), style.Background(style.Hex("#fff8f4")), style.TextColor(ink), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: -4, Color: style.RGBA(10, 6, 24, 0.5)})).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			for y := r.Y + 9; y < r.Y+r.H-9; y += 7 {
-				p.Fill(ui.Rect{X: r.X + 88, Y: y, W: 2, H: 4}, ui.Hex("#cdbfd2"), 1)
+				p.Fill(ui.Rect{X: r.X + 88, Y: y, W: 2, H: 4}, style.Hex("#cdbfd2"), 1)
 			}
 		}).Children(func() {
-		ui.Row(c).Width(88).Shrink(0).Justify(ui.Center).Children(func() {
-			supportNum(c, seatNo(no), 32)
+		ui.Row().Style(style.Width(88), style.NoShrink(true), style.Justify(style.Center)).Children(func() {
+			supportNum(seatNo(no), 32)
 		})
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Padding(0, 14).Children(func() {
-			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(9, 9).Radius(999).Shrink(0).Background(dot)
-				ui.Text(c, title).FontSize(14).FontWeight(600).SingleLine().Shrink(1).MinWidth(0)
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Padding(0, 14)).Children(func() {
+			ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(9), style.Height(9), style.Radius(999), style.NoShrink(true), style.Background(dot))
+				ui.Text(title).Style(style.FontSize(14), style.FontWeight(600), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 			})
-			ui.Text(c, at).FontSize(12).TextColor(soft).SingleLine()
+			ui.Text(at).Style(style.FontSize(12), style.TextColor(soft), style.SingleLine(true))
 		})
 	})
 }
 
 // supportSweep is the light that passes once over a hall just full, from
 // its first seat's corner to its last, on seat i of it.
-func supportSweep(c *ui.Context, i int, from time.Time) {
+func supportSweep(i int, from time.Time) {
 	row, col := float32(i/supportRowSeats), float32(i%supportRowSeats)
 	u := (col/float32(supportRowSeats-1) + row/float32(supportBlock/supportRowSeats-1)) / 2
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Draw(func(p *ui.Painter, r ui.Rect) {
 		t := float32(p.Now().Sub(from).Seconds()) / supportSweepTime
 		if t < 0 || t > 1 {
 			return

@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr"
 )
@@ -54,7 +55,7 @@ const (
 	qrFrame = 30 // frames a second for what turns slowly: the cloud, the wave
 )
 
-var qrInk = ui.Hex("#141416")
+var qrInk = style.Hex("#141416")
 
 // cloudDot is a particle's place in the cloud: round its axis, from its
 // pole, out from its middle, and what tells it from the others.
@@ -187,7 +188,7 @@ func qrAlignment(v int) []int {
 type qrDot struct {
 	r      ui.Rect
 	radius float32
-	color  ui.Color
+	color  style.Color
 }
 
 // cloudAt is where the particle dot is in the cloud turned by spin, and how
@@ -205,7 +206,7 @@ func cloudAt(dot cloudDot, spin float64, g qrGrid) (x, y, z float32) {
 
 // cloudDotAt is the particle dot as the cloud draws it: larger, brighter
 // and nearer the source's color the nearer it is.
-func cloudDotAt(dot cloudDot, spin float64, g qrGrid, color ui.Color) qrDot {
+func cloudDotAt(dot cloudDot, spin float64, g qrGrid, color style.Color) qrDot {
 	x, y, z := cloudAt(dot, spin, g)
 	near := (z + 1) / 2
 	size := lerp(1.5, 2.8, near)
@@ -220,7 +221,7 @@ func spinAt(now time.Time) float64 {
 // settleAt is the module m t after its code came, its particle leaving the
 // cloud turned by spin: at its place in the cloud at 0, the square drawQR
 // draws once there (done). far is the farthest module from the middle.
-func settleAt(m qrModule, g qrGrid, spin float64, t time.Duration, far float32, color ui.Color) (qrDot, bool) {
+func settleAt(m qrModule, g qrGrid, spin float64, t time.Duration, far float32, color style.Color) (qrDot, bool) {
 	wait := settleJitter * time.Duration(m.dot.k*1000) / 1000
 	if far > 0 {
 		wait += time.Duration(float32(settleSpread) * m.d / far)
@@ -290,7 +291,7 @@ func rippleAt(d float32, t time.Duration) float32 {
 
 // rippledAt is the module m as the wave of w leaves it: drawQR's square,
 // as it is where w is 0.
-func rippledAt(m qrModule, g qrGrid, w float32, color ui.Color) qrDot {
+func rippledAt(m qrModule, g qrGrid, w float32, color style.Color) qrDot {
 	at := g.module(m.x, m.y)
 	if w <= 0 {
 		return qrDot{r: at, color: qrInk}
@@ -317,9 +318,9 @@ type qrTileState struct {
 // it: the cloud while it comes (or a shimmer), the code as it settles and
 // waits with the source's mark in its middle, and what becomes of it,
 // scanned or stale. A code that never came draws nothing, failed.
-func (a *app) qrTile(c *ui.Context, id, name string, code *qr.Code, scanned, failed bool) {
+func (a *app) qrTile(id, name string, code *qr.Code, scanned, failed bool) {
 	q := &a.lm.qr
-	now := c.Now()
+	now := ui.Current().Now()
 	state := "code"
 	switch {
 	case scanned:
@@ -356,31 +357,30 @@ func (a *app) qrTile(c *ui.Context, id, name string, code *qr.Code, scanned, fai
 	if code == nil && state != "waiting" {
 		return // none came: signed in at once, or failed
 	}
-	layer := ui.Box(c.Key("login-qr")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+	layer := ui.Box().Key("login-qr").Style(fills)
 	if !full {
 		switch {
 		case code == nil:
 			// On white whatever the appearance, as the code is.
-			s := shimmer{base: ui.RGBA(0, 0, 0, 0.08), sheen: ui.RGBA(0, 0, 0, 0.03)}.in(c)
-			qrSkeleton(c, s, qrPad).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+			s := shimmer{base: style.RGBA(0, 0, 0, 0.08), sheen: style.RGBA(0, 0, 0, 0.03)}.in()
+			qrSkeleton(s, qrPad).Style(fills)
 		default:
 			lay := q.lay
 			if state != "code" {
-				layer.Opacity(0.12)
+				layer.Style(style.Opacity(0.12))
 			}
 			if a.lm.filled {
-				layer.Opacity(0)
+				layer.Style(style.Opacity(0))
 			}
 			layer.Draw(func(p *ui.Painter, r ui.Rect) { drawLayout(p, r, lay) })
 			if state == "code" {
-				a.qrMark(c, id, name, lay, 1)
+				a.qrMark(id, name, lay, just(float32(1)))
 			}
 		}
 		return
 	}
 	color := a.sourceColor(id)
 	lay, old, oldAt, at, fromCloud, stateAt := q.lay, q.old, q.oldAt, q.at, q.fromCloud, q.stateAt
-	still := a.win != nil && !a.win.IsFocused()
 	layer.Draw(func(p *ui.Painter, r ui.Rect) {
 		now := p.Now()
 		spin := spinAt(now)
@@ -443,7 +443,13 @@ func (a *app) qrTile(c *ui.Context, id, name string, code *qr.Code, scanned, fai
 			if fromCloud {
 				cloud()
 			}
-			blow()
+			if old != nil {
+				blow()
+			} else {
+				// No code before this one: it came by the window's clock,
+				// a little after the time of the frame drawn.
+				p.AnimationFrame()
+			}
 			return
 		}
 		t := now.Sub(at)
@@ -469,7 +475,7 @@ func (a *app) qrTile(c *ui.Context, id, name string, code *qr.Code, scanned, fai
 			p.AnimationFrame()
 			return
 		}
-		if still {
+		if a.win != nil && !a.win.IsFocused() {
 			drawLayout(p, r, lay)
 			return
 		}
@@ -480,15 +486,16 @@ func (a *app) qrTile(c *ui.Context, id, name string, code *qr.Code, scanned, fai
 		p.AnimationFrameRate(qrFrame)
 	})
 	if old != nil && state != "scanned" && state != "stale" {
-		a.qrMark(c, id, name, old, 1-part(now.Sub(oldAt), 0, 200*time.Millisecond, linear))
+		elapsed := loginElapsed(oldAt, 200*time.Millisecond)
+		a.qrMark(id, name, old, func() float32 { return 1 - part(elapsed(), 0, 200*time.Millisecond, linear) })
 	}
-	if state == "code" && !now.Before(at) {
-		k := part(now.Sub(at), settleEnd-200*time.Millisecond, settleEnd+200*time.Millisecond, easeOutQuint)
-		if k < 1 {
-			c.AnimationFrame()
-		}
-		a.qrMark(c, id, name, lay, k)
+	if state == "code" {
+		elapsed := loginElapsed(at, settleEnd+200*time.Millisecond)
+		a.qrMark(id, name, lay, func() float32 {
+			return part(elapsed(), settleEnd-200*time.Millisecond, settleEnd+200*time.Millisecond, easeOutQuint)
+		})
 	}
+
 }
 
 // drawLayout draws a code as drawQR does, its middle left to the source's
@@ -501,14 +508,13 @@ func drawLayout(p *ui.Painter, r ui.Rect, lay *qrLayout) {
 }
 
 // qrMark is the source's mark in the middle of its code, shown by k.
-func (a *app) qrMark(c *ui.Context, id, name string, lay *qrLayout, k float32) {
-	if lay == nil || lay.hole == 0 || k <= 0 {
+func (a *app) qrMark(id, name string, lay *qrLayout, k func() float32) {
+	if lay == nil || lay.hole == 0 {
 		return
 	}
 	g := gridIn(ui.Rect{W: 212, H: 212}, lay.code.Size, qrPad)
-	size := float32(lay.hole) * g.cell * 0.86
-	s := lerp(0.6, 1, k)
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().PassThrough().Children(func() {
-		ui.Box(c).Opacity(k).Scale(s, s).Children(func() { a.sourceMark(c, id, name, size) })
+	size := float32(lay.hole) * g.cell * .86
+	ui.Box().PassThrough(true).Style(fills, centered).Children(func() {
+		ui.Box().Style(ui.LiveOpacity(k), ui.LivePose(func() style.Transform { return style.Transform{Scale: lerp(.6, 1, k())} })).Children(func() { a.sourceMark(id, name, size) })
 	})
 }

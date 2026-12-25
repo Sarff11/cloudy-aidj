@@ -86,7 +86,7 @@ func TestMenuCoverFrames(t *testing.T) {
 			}
 			// Under the pointer, the second of the two of one name.
 			if r, ok := tt.Find("peaceful familiar melody"); ok {
-				tt.Move(r.X+r.W/2, r.Y+r.H/2+39)
+				tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2 + 39})
 				tt.Advance(300 * time.Millisecond)
 				tt.Frame()
 			}
@@ -111,7 +111,7 @@ func TestMenuCoverFrames(t *testing.T) {
 		tt := playerBarTester(a, 1200)
 		tt.SetDark(dark)
 		add := barElement(t, tt, "添加到歌单")
-		tt.ClickAt(add.X+add.W/2, add.Y+add.H/2)
+		tt.ClickAt(ui.Point{X: add.X + add.W/2, Y: add.Y + add.H/2})
 		for range 30 {
 			time.Sleep(30 * time.Millisecond)
 			for len(posts) > 0 {

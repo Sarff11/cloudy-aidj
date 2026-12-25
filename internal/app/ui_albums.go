@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -169,53 +170,44 @@ func (a *app) setAlbumSaved(al music.Album, saved bool) {
 
 // myAlbumsSection lists the albums the listener saved, a row each as their
 // playlists, with a menu of how to order them.
-func (a *app) myAlbumsSection(c *ui.Context) {
-	if a.profile == nil {
-		return
-	}
-	if len(a.myAlbums) == 0 && !a.myAlbumsBusy {
-		return
-	}
-	p := a.pal
-	const title = "我的专辑"
-	ui.Row(c.Key(title)).AlignItems(ui.Center).Margin(18, 0, 6, 0).Children(func() {
-		b := ui.ButtonBase(c.Key("toggle")).Grow(1).Height(28).PaddingX(10).Gap(6).Radius(8).
-			AlignItems(ui.Center).Justify(ui.Start).Role(ui.RoleDisclosure).Label(title)
-		if b.Clicked() {
-			a.albumsCollapsed = !a.albumsCollapsed
-		}
-		a.contextMenu(b, false, func() [][]menuAction { return a.sideMenu(title) }, nil)
-		b.Expanded(!a.albumsCollapsed)
-		if b.Hovered() {
-			b.Background(p.hover)
-		}
-		b.Children(func() {
-			ui.Text(c, title).FontSize(a.side().title).FontWeight(600).TextColor(p.faint).Grow(1)
-			turn := float32(0)
-			if a.albumsCollapsed {
-				turn = -90
-			}
-			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.faint).Rotate(b.AnimateTo("turn", turn, motionFast))
+func (a *app) myAlbumsSection() {
+	when(func() bool { return a.profile != nil && (len(a.myAlbums) > 0 || a.myAlbumsBusy) }, func() {
+		const title = "我的专辑"
+		folded := func() bool { return a.albumsCollapsed }
+		ui.Row().Key(title).Style(s.Align(s.Center), s.Margin(18, 0, 6, 0)).Children(func() {
+			b := ui.ButtonBase().Style(s.Grow(1), s.Height(28), s.PaddingX(10), s.Gap(6), s.Radius(8), s.Align(s.Center), s.Justify(s.Start),
+				s.Hover(s.Background(pal.hover))).Role(ui.RoleDisclosure).Label(title).Expanded(now(func() bool { return !folded() }))
+			b.OnClick(func() { a.albumsCollapsed = !a.albumsCollapsed })
+			a.contextMenu(b, false, func() [][]menuAction { return a.sideMenu(title) }, nil)
+			b.Children(func() {
+				ui.Text(title).Style(s.FontSize(now(func() float32 { return a.side().title })), s.FontWeight(600), s.TextColor(pal.faint), s.Grow(1))
+				turn := eased(func() float32 { return -90 * b2f(folded()) }, motionFast)
+				ui.Icon(iconDown).Style(square(12), s.TextColor(pal.faint), ui.LivePose(func() s.Transform { return s.Transform{Rotate: turn.Get()} }))
+			})
+			more := iconButton(iconMore, 13, pal.faint, "专辑排序").Style(square(26), s.Radius(8))
+			more.OnClick(func() { a.menuBelow(more, false, a.albumSortMenu(), nil) })
 		})
-		more := iconButton(c.Key("album-sort"), iconMore, 13, p.faint, "专辑排序").Size(26, 26).Radius(8)
-		if more.Clicked() {
-			a.menuBelow(more, false, a.albumSortMenu(), nil)
-		}
-	})
-	if a.albumsCollapsed {
-		return
-	}
-	rows := ui.Column(c.Key(title + "-rows")).Gap(4)
-	if a.motion > motionOff {
-		rows.Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}})
-	}
-	rows.Children(func() {
-		albums := a.sortedAlbums()
-		shown := a.sideShown(len(albums))
-		a.albumRows(c, albums[:shown])
-		if shown < len(albums) {
-			a.sideMore(c, len(albums), mineAlbums)
-		}
+		when(func() bool { return !folded() }, func() {
+			rows := ui.Column().Key(title + "-rows").Style(s.Gap(4))
+			if a.motion > motionOff {
+				rows.Style(ui.Animate(&ui.Transition{Size: true, Animation: motionPane}), s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)))
+			}
+			rows.Children(func() {
+				albums := ui.NewMemoFunc(now(a.sortedAlbums), nil)
+				shown := func() []music.Album { return albums.Get()[:a.sideShown(len(albums.Get()))] }
+				a.albumRows(shown)
+				by(func() int {
+					if n := len(albums.Get()); n > a.sideShown(n) {
+						return n
+					}
+					return 0
+				}, func(n int) {
+					if n > 0 {
+						a.sideMore(n, mineAlbums)
+					}
+				})
+			})
+		})
 	})
 }
 
@@ -237,40 +229,29 @@ func (a *app) albumSortMenu() [][]menuAction {
 }
 
 // albumRows lists saved albums in the sidebar.
-func (a *app) albumRows(c *ui.Context, albums []music.Album) {
-	p := a.pal
-	if len(albums) == 0 {
-		label := "还没有收藏专辑"
-		if a.myAlbumsErr != "" {
-			label = a.myAlbumsErr
-		}
-		ui.Text(c, label).FontSize(12).TextColor(p.faint).Padding(6, 10, 6, 10)
-		return
-	}
-	for i := range albums {
-		al := &albums[i]
-		selected := a.route.page == pageAlbum && a.route.ref == accountRef(al.ID) && !a.nowPlaying
-		d := a.side()
-		b := ui.ButtonBase(c.Key(al.ID)).Height(d.row).Radius(8).FocusRing(false).Label(al.Name)
-		bg := ui.Transparent
-		if (b.Hovered() || a.menuHeld(b)) && !selected {
-			bg = p.hover
-		}
-		b.Background(b.AnimateColor("bg", bg, motionHover))
-		a.navRowContent(c, b, selected, 8, func() {
-			a.cover(c, al.ImageURL, 96, d.cover, d.coverRadius)
-			label := ui.Text(c, al.Name).FontSize(d.text).TextColor(p.text).SingleLine().Shrink(1).MinWidth(0)
-			if selected {
-				label.FontWeight(600)
+func (a *app) albumRows(albums func() []music.Album) {
+	when(func() bool { return len(albums()) == 0 }, func() {
+		ui.Text(now(func() string {
+			if a.myAlbumsErr != "" {
+				return a.myAlbumsErr
 			}
+			return "还没有收藏专辑"
+		})).Style(s.FontSize(12), s.TextColor(pal.faint), s.Padding(6, 10, 6, 10))
+	})
+	ui.For(now(albums), func(al music.Album) string { return al.ID }, func(al music.Album) {
+		selected := now(func() bool { return a.route.page == pageAlbum && a.route.ref == accountRef(al.ID) && !a.nowPlaying })
+		size := now(a.side)
+		b := ui.ButtonBase().Style(s.Height(func() float32 { return size().row }), s.Radius(8), s.Background(s.Transparent), turnColors).FocusRing(false).Label(al.Name)
+		hovered := a.hoverOr(b)
+		b.Style(s.When(func() bool { return hovered() && !selected() }, s.Background(pal.hover)))
+		a.navRowContent(b, selected, 8, func() {
+			by(func() sideDims { return size() }, func(d sideDims) { a.cover(al.ImageURL, 96, d.cover, d.coverRadius) })
+			ui.Text(al.Name).Style(s.FontSize(func() float32 { return size().text }), s.TextColor(pal.text), s.SingleLine(true), s.Shrink(1), s.MinWidth(0),
+				s.When(selected, s.FontWeight(600)))
 		})
 		a.contextMenu(b, false, func() [][]menuAction {
-			return [][]menuAction{{
-				{label: "取消收藏", icon: iconX, do: func() { a.toggleAlbum(*al) }},
-			}}
+			return [][]menuAction{{{label: "取消收藏", icon: iconX, do: func() { a.toggleAlbum(al) }}}}
 		}, nil)
-		if b.Clicked() {
-			a.open(route{page: pageAlbum, ref: accountRef(al.ID)})
-		}
-	}
+		b.OnClick(func() { a.open(route{page: pageAlbum, ref: accountRef(al.ID)}) })
+	})
 }

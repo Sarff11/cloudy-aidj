@@ -181,7 +181,7 @@ curl -fsSL https://github.com/nya-owo/cloudy/releases/latest/download/install.sh
 <details>
 <summary><b>Linux</b>：安装方式与已知限制</summary>
 
-推荐用上面同一行命令安装，装在 `~/.local` 里，不需要 root，之后能在软件里自动更新。Debian / Ubuntu 也可以用 `sudo apt install ./Cloudy-*-linux.deb` 安装 `.deb`，但这样装的版本不能自动更新。需要 GTK 3；声音走 PulseAudio / PipeWire，没有时用 ALSA。登录态存在系统钥匙串，没有钥匙串服务时改存私有文件。
+推荐用上面同一行命令安装，装在 `~/.local` 里，不需要 root，之后能在软件里自动更新。需要 GTK 4.14 或更新的版本（Ubuntu 24.04、Debian 13、Fedora 40 起）；更旧的系统用同一行命令会装上最后一个 1.5 版，它需要 GTK 3，以后不再更新。Debian / Ubuntu 也可以用 `sudo apt install ./Cloudy-*-linux.deb` 安装 `.deb`，但这样装的版本不能自动更新。声音走 PulseAudio / PipeWire，没有时用 ALSA。登录态存在系统钥匙串，没有钥匙串服务时改存私有文件。
 
 还没有在真机上充分测试，以下功能暂不可用或受限：
 

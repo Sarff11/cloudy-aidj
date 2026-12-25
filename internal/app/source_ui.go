@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo/ui"
+
 	"github.com/nya-owo/cloudy/internal/music"
 )
 
@@ -15,6 +16,31 @@ func sourceName(id string) string {
 func installedSource(id string) bool {
 	_, err := sources.Of(music.Ref{Source: id})
 	return err == nil
+}
+
+// showsPlugins reports whether the app speaks of plugins and of other
+// sources. A release does not: NetEase, which it carries, is all it has, and
+// more are to come. The previews do, for who makes and tries plugins, and so
+// does a release with another plugin installed, for it to be turned off or
+// removed.
+func (a *app) showsPlugins() bool {
+	if !isRelease(appVersion()) {
+		return true
+	}
+	for id, p := range a.plugins.installed {
+		if id != music.NetEase || !p.Info().Official {
+			return true
+		}
+	}
+	return false
+}
+
+// accountsTitle is what the login window and the way to it are called.
+func (a *app) accountsTitle() string {
+	if a.showsPlugins() {
+		return "音源账号"
+	}
+	return "账号"
 }
 
 func (a *app) missingPage(r route) string {
@@ -53,7 +79,8 @@ func (a *app) missingPage(r route) string {
 		case pagePodcast:
 			action, ok = "收听播客", src.Can("show") || sourceExtensions(r.ref).Podcasts != nil
 		case pageUser:
-			action, ok = "查看主页", sourceExtensions(r.ref).Social != nil
+			// The listener's own is their library, which needs no Social.
+			action, ok = "查看主页", a.ownPage(r.ref) || sourceExtensions(r.ref).Social != nil
 		}
 	default:
 		return ""
@@ -61,18 +88,30 @@ func (a *app) missingPage(r route) string {
 	if ok {
 		return ""
 	}
-	return "还没有可用音源，装一个插件才能" + action
+	return a.missingSource(action)
 }
 
-func (a *app) addSourceButton(c *ui.Context) {
-	if ui.Button(c, "添加音源").Clicked() {
+// missingSource says that there is no source to do action with.
+func (a *app) missingSource(action string) string {
+	if a.showsPlugins() {
+		return "还没有可用音源，装一个插件才能" + action
+	}
+	return "网易云音乐没有准备好，暂时不能" + action
+}
+
+func (a *app) addSourceButton() {
+	label := "添加音源"
+	if !a.showsPlugins() {
+		label = "去首页重试"
+	}
+	ui.Button(label).OnClick(func() {
 		a.npComments, a.more.social.out = false, false
 		a.open(route{page: pageHome})
-	}
+	})
 }
 
 func accountSourceName() string {
-	if !installedSource(accountSource()) {
+	if !installedSource(accountSource()) && !isRelease(appVersion()) {
 		return "音源"
 	}
 	return sourceName(accountSource())

@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,7 +16,7 @@ import (
 type sceneSprites struct {
 	glow, vignette, grain *ui.Bitmap
 	view                  *ui.Bitmap
-	viewOf                [2]ui.Color
+	viewOf                [2]style.Color
 	// dots is 波普's halftone field at rest and at the height of a beat,
 	// for a stage dotsOf big.
 	dots   [2]*ui.Bitmap
@@ -104,7 +105,7 @@ func (sp *sceneSprites) grainBitmap() *ui.Bitmap {
 // viewBitmap is a night view of hills under a moon, in the colors of
 // pal, for the window of a song without a cover.
 func (sp *sceneSprites) viewBitmap(pal scenePal) *ui.Bitmap {
-	if sp.view != nil && sp.viewOf == [2]ui.Color{pal.ink, pal.a} {
+	if sp.view != nil && sp.viewOf == [2]style.Color{pal.ink, pal.a} {
 		return sp.view
 	}
 	const w, h = 320, 192
@@ -112,7 +113,7 @@ func (sp *sceneSprites) viewBitmap(pal scenePal) *ui.Bitmap {
 	top, low := pal.ink.Mix(black, 0.35), pal.ink.Mix(pal.a, 0.6)
 	moon := pal.a.Mix(white, 0.55)
 	mx, my, mr := 0.68*w, 0.3*h, 14.0
-	hills := [3]ui.Color{}
+	hills := [3]style.Color{}
 	for l := range hills {
 		hills[l] = pal.ink.Mix(black, f32(0.25+float64(l)*0.22))
 	}
@@ -135,22 +136,22 @@ func (sp *sceneSprites) viewBitmap(pal scenePal) *ui.Bitmap {
 			img.SetNRGBA(x, y, color.NRGBA{c.R, c.G, c.B, 255})
 		}
 	}
-	sp.view, sp.viewOf = ui.NewBitmap(img), [2]ui.Color{pal.ink, pal.a}
+	sp.view, sp.viewOf = ui.NewBitmap(img), [2]style.Color{pal.ink, pal.a}
 	return sp.view
 }
 
 // image draws the part src of b into the rect at x, y, w by h.
-func (g *sceneG) image(b *ui.Bitmap, src ui.Rect, x, y, w, h float64, flipY bool, tint ui.Color) {
+func (g *sceneG) image(b *ui.Bitmap, src ui.Rect, x, y, w, h float64, flipY bool, tint style.Color) {
 	g.p.ImageRegion(b, src, ui.Rect{X: f32(x), Y: f32(y), W: f32(w), H: f32(h)}, ui.ImageOptions{FlipY: flipY, Tint: g.col(tint)})
 }
 
 // glow draws a soft round light of radius r.
-func (g *sceneG) glow(x, y, r float64, c ui.Color) {
+func (g *sceneG) glow(x, y, r float64, c style.Color) {
 	g.image(g.sp.glowBitmap(), ui.Rect{}, x-r, y-r, 2*r, 2*r, false, c)
 }
 
 // vignette darkens the stage's edges, to a of c.
-func (g *sceneG) vignette(a float64, c ui.Color) {
+func (g *sceneG) vignette(a float64, c style.Color) {
 	g.image(g.sp.vignetteBitmap(), ui.Rect{}, -2, -2, g.W+4, g.H+4, false, c.Alpha(f32(a)))
 }
 
@@ -187,7 +188,7 @@ func coverCrop(b *ui.Bitmap, w, h float64) ui.Rect {
 // the words.
 func (g *sceneG) drawWindow(si int) {
 	W, H, t := g.W, g.H, g.t
-	txt, inv := ui.Hex("#fbfaf5"), ui.Hex("#1d1a17")
+	txt, inv := style.Hex("#fbfaf5"), style.Hex("#1d1a17")
 	cur, last, _ := g.shotState(si)
 	h := H * 0.6
 	g.fillBg(g.pal.ink.Mix(black, 0.55))
@@ -214,7 +215,7 @@ func (g *sceneG) drawWindow(si int) {
 	src := coverCrop(b, W, h)
 	g.in(view, func() {
 		g.image(b, src, 0, 0, W, h, false, white)
-		g.rect(0, 0, W, h, ui.RGB(10, 12, 22).Alpha(f32(dark)))
+		g.rect(0, 0, W, h, style.RGB(10, 12, 22).Alpha(f32(dark)))
 		// The water: the view upside down in strips 4 high, rippling.
 		amp := 1.5 + H*0.55*0.025
 		for y := 0.0; y < H*0.55 && y < h; y += 4 {
@@ -223,7 +224,7 @@ func (g *sceneG) drawWindow(si int) {
 			strip := ui.Rect{X: src.X, Y: src.Y + f32((h-y-sh)/h)*src.H, W: src.W, H: f32(sh/h) * src.H}
 			g.image(b, strip, off-amp, h+y, W+amp*2, sh, true, white.Alpha(0.5))
 		}
-		g.rect(0, h, W, H*0.55, ui.RGB(10, 12, 22).Alpha(f32(dark*0.5)))
+		g.rect(0, h, W, H*0.55, style.RGB(10, 12, 22).Alpha(f32(dark*0.5)))
 		g.rect(-W*0.1, h-1, W*1.2, 2, g.pal.a.Alpha(0.4))
 	})
 	g.drawShots(si, func(s *sceneShot, L *sceneLayout, xf shotXf, par [2]float64) []scenePan {
@@ -270,10 +271,10 @@ func (g *sceneG) drawWindow(si int) {
 			pans = append(pans, pan(fr, -W*0.1, y, W*1.2*e, fw*0.8, 0))
 		}
 		for _, p := range pans {
-			g.fillPan(p, ui.Hex("#efe9df"))
+			g.fillPan(p, style.Hex("#efe9df"))
 		}
 		g.in(fr, func() {
-			shade := ui.Hex("#b9b0a2")
+			shade := style.Hex("#b9b0a2")
 			for _, x := range vx {
 				g.rect(x+fw*0.78, -H*0.1, fw*0.22, H*1.2*e, shade)
 			}
@@ -334,7 +335,7 @@ func (g *sceneG) rainPatch(s *sceneShot, L *sceneLayout, xf shotXf) (scenePan, b
 // patch wiped clear through the words.
 func (g *sceneG) drawRain(si int) {
 	W, H, t := g.W, g.H, g.t
-	txt, inv := ui.Hex("#1c2433"), ui.Hex("#f4f6fa")
+	txt, inv := style.Hex("#1c2433"), style.Hex("#f4f6fa")
 	b, dark := g.view()
 	src := coverCrop(b, W*1.1, H*1.1)
 	cover := func(d float64) {
@@ -343,11 +344,11 @@ func (g *sceneG) drawRain(si int) {
 			ox = math.Sin(t*0.09) * W * 0.015
 		}
 		g.image(b, src, -W*0.05+ox, -H*0.05, W*1.1, H*1.1, false, white)
-		g.rect(-W*0.15, -H*0.15, W*1.3, H*1.3, ui.RGB(8, 12, 24).Alpha(f32(min(0.85, d+dark))))
+		g.rect(-W*0.15, -H*0.15, W*1.3, H*1.3, style.RGB(8, 12, 24).Alpha(f32(min(0.85, d+dark))))
 	}
 	g.fillBg(black)
 	cover(0.15)
-	g.fillBg(ui.RGBA(214, 222, 234, 0.66))
+	g.fillBg(style.RGBA(214, 222, 234, 0.66))
 	g.grain(0.05)
 	g.drawShots(si, func(s *sceneShot, L *sceneLayout, xf shotXf, par [2]float64) []scenePan {
 		// The drops on the glass, a batch each shot, some running down.
@@ -367,7 +368,7 @@ func (g *sceneG) drawRain(si int) {
 					y += max(0, t-s.t0-0.6) * mix(8, 30, r(5))
 				}
 				g.circle(x, y, rr, white.Alpha(0.55))
-				g.circle(x+rr*0.25, y+rr*0.35, rr*0.55, ui.Hex("#2a3448").Alpha(0.35))
+				g.circle(x+rr*0.25, y+rr*0.35, rr*0.55, style.Hex("#2a3448").Alpha(0.35))
 			}
 		})
 		p, ok := g.rainPatch(s, L, xf)
@@ -376,7 +377,7 @@ func (g *sceneG) drawRain(si int) {
 		}
 		// The patch wiped clear: its edge crosses the words.
 		g.clipIn(p.f, p.r, p.radius, func() { cover(0.25) })
-		g.in(p.f, func() { g.p.Stroke(p.r, g.col(white.Alpha(0.6)), f32(p.radius), 2) })
+		g.in(p.f, func() { g.p.Border(p.r, g.col(white.Alpha(0.6)), 2, f32(p.radius)) })
 		return []scenePan{p}
 	}, func(s *sceneShot, L *sceneLayout, isInv bool, par [2]float64) {
 		if isInv {
@@ -394,7 +395,7 @@ func (g *sceneG) drawRain(si int) {
 		x := r(4)*W*1.1 - W*0.05 + y*0.08
 		g.line(x, y, x+l*0.08, y+l, 1, white.Alpha(f32(0.18+float64(i%3)*0.06)))
 	}
-	g.vignette(0.3, ui.Hex("#0a1020"))
+	g.vignette(0.3, style.Hex("#0a1020"))
 }
 
 // drawSky is 天空大字: clouds drifting in layers, a huge word faint on
@@ -402,7 +403,7 @@ func (g *sceneG) drawRain(si int) {
 func (g *sceneG) drawSky(si int) {
 	W, H, t := g.W, g.H, g.t
 	// A sky's blues, tinged with the cover's color.
-	top, mid, low := ui.Hex("#1d2f5e").Mix(g.pal.a, 0.15), ui.Hex("#4f86c6").Mix(g.pal.a, 0.2), ui.Hex("#d7e8f5").Mix(g.pal.a, 0.1)
+	top, mid, low := style.Hex("#1d2f5e").Mix(g.pal.a, 0.15), style.Hex("#4f86c6").Mix(g.pal.a, 0.2), style.Hex("#d7e8f5").Mix(g.pal.a, 0.1)
 	txt, inv := white, top.Mix(black, 0.3)
 	y0, y1 := -H*0.15, -H*0.15+H*1.3*0.65
 	g.p.FillGradient(ui.Rect{X: f32(-W * 0.15), Y: f32(y0), W: f32(W * 1.3), H: f32(y1 - y0 + 1)}, ui.LinearGradient{From: g.col(top), To: g.col(mid), Angle: 180}, 0)
@@ -473,7 +474,7 @@ func (g *sceneG) drawSky(si int) {
 			y := mix(L.y0, L.y1, 0.58) + math.Sin(t*0.7+ph)*L.bh()*0.1*dr
 			p = pan(f, -W*1.2*e, y, W*2.4*e, H, 0)
 		}
-		g.fillPan(p, [3]ui.Color{g.pal.a.Mix(white, 0.3), white, g.pal.bg.Mix(white, 0.55)}[kind])
+		g.fillPan(p, [3]style.Color{g.pal.a.Mix(white, 0.3), white, g.pal.bg.Mix(white, 0.55)}[kind])
 		g.heroFrame(setSky, s, true, white, par)
 		return []scenePan{p}
 	}, func(s *sceneShot, L *sceneLayout, isInv bool, par [2]float64) {
@@ -482,7 +483,7 @@ func (g *sceneG) drawSky(si int) {
 			return
 		}
 		// A soft shadow under the words, for them to read on light cloud.
-		shadow := ui.RGB(8, 16, 40)
+		shadow := style.RGB(8, 16, 40)
 		g.in(simT(0, max(1, L.f*0.04)), func() {
 			g.withAlpha(0.3, func() { g.drawLine(s, L, setSky, shadow, shadow, shadow, par) })
 		})
@@ -549,13 +550,13 @@ func ellipseArc(p *ui.Path, rx, ry, end float64) {
 }
 
 // boxStroke draws a square-cornered outline, centered on its edges.
-func (g *sceneG) boxStroke(x, y, w, h, width float64, c ui.Color) {
+func (g *sceneG) boxStroke(x, y, w, h, width float64, c style.Color) {
 	d := width / 2
-	g.p.Stroke(ui.Rect{X: f32(x - d), Y: f32(y - d), W: f32(w + width), H: f32(h + width)}, g.col(c), 0, f32(width))
+	g.p.Border(ui.Rect{X: f32(x - d), Y: f32(y - d), W: f32(w + width), H: f32(h + width)}, g.col(c), f32(width), 0)
 }
 
 // segment draws a line that may run at any angle.
-func (g *sceneG) segment(x0, y0, x1, y1, width float64, c ui.Color) {
+func (g *sceneG) segment(x0, y0, x1, y1, width float64, c style.Color) {
 	dx, dy := x1-x0, y1-y0
 	g.in(sim{x: x0, y: y0, r: math.Atan2(dy, dx), s: 1}, func() {
 		g.rect(0, -width/2, math.Hypot(dx, dy), width, c)

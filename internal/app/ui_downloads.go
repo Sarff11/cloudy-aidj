@@ -4,39 +4,47 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // downloadsPage lists the songs saved to disk, and what is on its way.
-func (a *app) downloadsPage(c *ui.Context) {
-	if !a.dl.loaded {
-		a.loadDownloads(false)
-	}
-	tracks := a.downloadTracks()
-	if a.dl.err != "" && len(tracks) == 0 && a.dl.queue.running == nil {
-		a.centered(c, a.dl.err, func() { a.loadDownloads(true) })
-		return
-	}
-	if scanning, _, _ := a.scanningDownloads(); scanning && len(tracks) == 0 {
-		a.centered(c, a.scanText(c), nil)
-		return
-	}
-	if len(tracks) == 0 && a.dl.queue.running == nil && len(a.dl.queue.waiting) == 0 {
-		a.downloadsEmpty(c)
-		return
-	}
-	a.toolRows(c, tracks, true, a.downloadsHeader)
-}
-
-// scanText says how far the folder's reading has come, and asks for the
-// frame that says the next.
-func (a *app) scanText(c *ui.Context) string {
-	_, done, all := a.scanningDownloads()
-	c.After(300 * time.Millisecond)
-	if all == 0 {
-		return "正在读取文件夹…"
-	}
-	return fmt.Sprintf("正在读取文件夹 %d/%d", done, all)
+func (a *app) downloadsPage() {
+	follow(func() bool { return a.dl.loaded }, func(loaded, _ bool) {
+		if !loaded {
+			a.loadDownloads(false)
+		}
+	})
+	const (
+		listed = iota
+		failed
+		scanning
+		none
+	)
+	by(func() int {
+		on, _, _ := a.scanningDownloads()
+		switch {
+		case len(a.dl.items) > 0:
+		case a.dl.err != "" && a.dl.queue.running == nil:
+			return failed
+		case on:
+			return scanning
+		case a.dl.queue.running == nil && len(a.dl.queue.waiting) == 0:
+			return none
+		}
+		return listed
+	}, func(kind int) {
+		switch kind {
+		case failed:
+			a.centered(func() string { return a.dl.err }, func() { a.loadDownloads(true) })
+		case scanning:
+			a.centered(scanText(a.scanningDownloads), nil)
+		case none:
+			a.downloadsEmpty()
+		default:
+			a.toolRows(a.downloadTracks, true, a.downloadsHeader)
+		}
+	})
 }
 
 // downloadArtURL is the cover of the newest song saved, or of the one
@@ -70,27 +78,27 @@ func (a *app) downloadCovers() []string {
 
 // downloadsHeader is the page as a playlist is (listHeader): its newest
 // cover, what it says, and what plays, shows or reads it.
-func (a *app) downloadsHeader(c *ui.Context) {
-	tracks := a.downloadTracks()
-	var total time.Duration
-	for i := range tracks {
-		total += tracks[i].Length()
-	}
-	meta := "保存在本机"
-	if len(a.dl.items) > 0 {
-		meta = fmt.Sprintf("保存在本机 · %d 首 · %s · %s", len(a.dl.items), longTime(total), sizeText(a.downloadBytes()))
-	}
-	if scanning, _, _ := a.scanningDownloads(); scanning {
-		meta += " · " + a.scanText(c)
-	}
-	h := listHead{
-		kind: "下载", title: "下载歌曲", meta: meta,
-		cover: a.downloadArtURL(), covers: a.downloadCovers(), tracks: tracks,
-		buttons: func(c *ui.Context, words bool) {
-			count := a.downloadQueueCount() + len(a.dl.queue.failed)
-			if a.countPill(c.Key("queue"), iconQueue, "下载队列", count, words).Clicked() {
-				a.openDownloadQueue()
+func (a *app) downloadsHeader() {
+	scan := scanText(a.scanningDownloads)
+	a.listHeader(listHead{
+		kind: "下载", title: just("下载歌曲"), meta: func() string {
+			meta := "保存在本机"
+			if len(a.dl.items) > 0 {
+				var total time.Duration
+				tracks := a.downloadTracks()
+				for i := range tracks {
+					total += tracks[i].Length()
+				}
+				meta = fmt.Sprintf("保存在本机 · %d 首 · %s · %s", len(a.dl.items), longTime(total), sizeText(a.downloadBytes()))
 			}
+			if at := scan(); at != "" {
+				meta += " · " + at
+			}
+			return meta
+		},
+		cover: a.downloadArtURL, covers: a.downloadCovers, tracks: a.downloadTracks,
+		buttons: func(words func() bool) {
+			a.countPill(iconQueue, just("下载队列"), func() int { return a.downloadQueueCount() + len(a.dl.queue.failed) }, words).OnClick(a.openDownloadQueue)
 		},
 		more: func() [][]menuAction {
 			var groups [][]menuAction
@@ -107,79 +115,58 @@ func (a *app) downloadsHeader(c *ui.Context) {
 			})
 		},
 		below: a.downloadProgress,
-	}
-	if len(a.dl.items) == 0 {
-		h.tracks = nil
-	}
-	if a.downloadBatchActive() {
-		h.hint = "选择歌曲，完成后在下方删除"
-	}
-	a.listHeader(c, h)
+		hint: func() string {
+			if a.downloadBatchActive() {
+				return "选择歌曲，完成后在下方删除"
+			}
+			return ""
+		},
+	})
 }
 
 // downloadProgress shows the song arriving, how far it has come, and what
 // waits behind it.
-func (a *app) downloadProgress(c *ui.Context) {
-	p := a.pal
+func (a *app) downloadProgress() {
 	q := &a.dl.queue
-	tr, ok := q.current()
-	if !ok {
-		return
-	}
-	share := float32(0)
-	if q.size > 0 {
-		share = min(float32(q.done)/float32(q.size), 1)
-	}
-	ui.Column(c).Gap(5).Margin(6, 0, 0, 0).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconDownload).Size(13, 13).TextColor(p.accent)
-			ui.Text(c, "正在下载 · "+tr.Name).FontSize(12).FontWeight(600).TextColor(p.text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			if pillButton(c.Key("download-cancel"), nil, "取消", p.hover.Over(p.bg), p.text).Clicked() {
-				a.cancelDownload()
+	when(func() bool { _, ok := q.current(); return ok }, func() {
+		share := now(func() float32 {
+			if q.size <= 0 {
+				return 0
 			}
+			return min(float32(q.done)/float32(q.size), 1)
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			bar := ui.Box(c).Grow(1).MinWidth(40).Height(5).Radius(3).Background(p.press)
-			bar.Draw(func(pt *ui.Painter, r ui.Rect) {
-				if share > 0 {
-					pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * share, H: r.H}, p.accent, 3)
-				}
+		ui.Column().Style(s.Gap(5), s.Margin(6, 0, 0, 0)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconDownload).Style(square(13), s.TextColor(pal.accent))
+				ui.Text(now(func() string { tr, _ := q.current(); return "正在下载 · " + tr.Name })).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				softPill(nil, "取消", pal.text).OnClick(a.cancelDownload)
 			})
-			if q.size > 0 {
-				ui.Text(c, fmt.Sprintf("%s / %s", sizeText(q.done), sizeText(q.size))).FontSize(10.5).FontFeatures("tnum").TextColor(p.muted)
-			} else {
-				ui.Text(c, sizeText(q.done)).FontSize(10.5).FontFeatures("tnum").TextColor(p.muted)
-			}
-			if len(a.dl.queue.waiting) > 0 {
-				ui.Text(c, fmt.Sprintf("还有 %d 首", len(a.dl.queue.waiting))).FontSize(10.5).TextColor(p.faint)
-			}
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Grow(1), s.MinWidth(40), s.Height(5), s.Radius(3), s.Background(pal.press)).Children(func() {
+					ui.Box().Style(s.Height(5), s.Radius(3), s.Background(pal.accent), s.Width(func() s.Length { return s.Percent(100 * share()) }))
+				})
+				ui.Text(now(func() string {
+					if q.size > 0 {
+						return fmt.Sprintf("%s / %s", sizeText(q.done), sizeText(q.size))
+					}
+					return sizeText(q.done)
+				})).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(pal.muted))
+				when(func() bool { return len(q.waiting) > 0 }, func() {
+					ui.Text(now(func() string { return fmt.Sprintf("还有 %d 首", len(q.waiting)) })).Style(s.FontSize(10.5), s.TextColor(pal.faint))
+				})
+			})
 		})
 	})
 }
 
 // downloadsEmpty is the page with nothing saved: where downloads go, and
 // how to start one.
-func (a *app) downloadsEmpty(c *ui.Context) {
-	p := a.pal
-	top, bottom := a.insets(c)
-	ui.Column(c).Grow(1).Padding(top, 0, bottom, 0).Center().Gap(14).Children(func() {
-		ui.Icon(c, iconDownload).Size(56, 56).TextColor(p.faint)
-		ui.Text(c, "还没有下载歌曲").FontSize(15).FontWeight(600)
-		ui.Text(c, "在任意歌曲的右键菜单里选择「下载到本机」，也可以点歌曲旁的「更多」。下载会按设置里的音质保存到本机。").FontSize(12.5).TextColor(p.muted).MaxWidth(560).TextAlign(ui.Center)
-		ui.Row(c).Wrap().GapX(10).GapY(8).Children(func() {
-			if pillButton(c, iconFolder, "打开文件夹", p.hover.Over(p.bg), p.text).Clicked() {
-				a.openDownloadFolder()
-			}
-			if pillButton(c, iconFolder, "更换文件夹", p.hover.Over(p.bg), p.text).Clicked() {
-				a.pickDownloadFolder()
-			}
-			if pillButton(c, iconReload, "重新扫描", p.hover.Over(p.bg), p.text).Clicked() {
-				a.loadDownloads(true)
-			}
-			if pillButton(c, iconHome, "去为你推荐", p.hover.Over(p.bg), p.text).Clicked() {
-				a.open(route{page: pageHome})
-			}
-		})
+func (a *app) downloadsEmpty() {
+	a.emptyPage(iconDownload, "还没有下载歌曲", just("在任意歌曲的右键菜单里选择「下载到本机」，也可以点歌曲旁的「更多」。下载会按设置里的音质保存到本机。"), func() {
+		softPill(iconFolder, "打开文件夹", pal.text).OnClick(a.openDownloadFolder)
+		softPill(iconFolder, "更换文件夹", pal.text).OnClick(a.pickDownloadFolder)
+		softPill(iconReload, "重新扫描", pal.text).OnClick(func() { a.loadDownloads(true) })
+		softPill(iconHome, "去为你推荐", pal.text).OnClick(func() { a.open(route{page: pageHome}) })
 	})
 }
 

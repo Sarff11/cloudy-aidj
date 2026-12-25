@@ -3,8 +3,8 @@ package app
 import (
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -68,45 +68,35 @@ func (a *app) privateSmallEmojiBitmap(marker string) *ui.Bitmap {
 	return bitmap(a.art.get(a.dm.emoji.urls[marker], false))
 }
 
-func (a *app) privateMessageText(c *ui.Context, text string) {
-	if a.dm.emoji.pattern == nil {
-		ui.Text(c, text).FontSize(13).LineHeight(1.5)
-		return
-	}
-	var spans []ui.Span
-	var images map[int]*ui.Bitmap
-	end, offset := 0, 0
-	for _, at := range a.dm.emoji.pattern.FindAllStringIndex(text, -1) {
-		marker := text[at[0]:at[1]]
-		bmp := a.privateSmallEmojiBitmap(marker)
-		if bmp == nil {
-			continue // Keep the marker readable while its image loads.
+func (a *app) privateMessageText(text string) {
+	by(func() *regexp.Regexp { return a.dm.emoji.pattern }, func(pattern *regexp.Regexp) {
+		if pattern == nil || !pattern.MatchString(text) {
+			ui.Text(text).Style(s.FontSize(13), s.LineHeight(1.5))
+			return
 		}
-		if images == nil {
-			images = make(map[int]*ui.Bitmap)
-		}
-		if plain := text[end:at[0]]; plain != "" {
-			spans = append(spans, ui.Span{Text: plain})
-			offset += utf8.RuneCountInString(plain)
-		}
-		images[offset] = bmp
-		object := ui.Span{Text: "￼", ObjectWidth: 20, ObjectHeight: 16, ObjectDescent: 4}
-		if a.dm.emoji.square[marker] {
-			// Square, and only 21 pixels as NetEase serves them.
-			object.ObjectWidth, object.ObjectHeight = 18, 18
-		}
-		spans = append(spans, object)
-		end, offset = at[1], offset+1
-	}
-	if len(spans) == 0 {
-		ui.Text(c, text).FontSize(13).LineHeight(1.5)
-		return
-	}
-	if end < len(text) {
-		spans = append(spans, ui.Span{Text: text[end:]})
-	}
-	ui.RichText(c, spans...).FontSize(13).LineHeight(1.5).Label(text).
-		DrawObjects(func(p *ui.Painter, at int, bounds ui.Rect) {
-			p.Image(images[at], bounds, ui.Contain)
-		})
+		ui.RichText(func() {
+			end := 0
+			for _, at := range pattern.FindAllStringIndex(text, -1) {
+				if end < at[0] {
+					ui.Text(text[end:at[0]])
+				}
+				marker := text[at[0]:at[1]]
+				by(func() *ui.Bitmap { return a.privateSmallEmojiBitmap(marker) }, func(pic *ui.Bitmap) {
+					if pic == nil {
+						ui.Text(marker)
+						return
+					}
+					w, h := float32(20), float32(16)
+					if a.dm.emoji.square[marker] {
+						w, h = 18, 18
+					}
+					ui.Image(pic).Style(s.Width(w), s.Height(h), s.Y(4))
+				})
+				end = at[1]
+			}
+			if end < len(text) {
+				ui.Text(text[end:])
+			}
+		}).Style(s.FontSize(13), s.LineHeight(1.5)).Label(text)
+	})
 }

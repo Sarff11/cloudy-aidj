@@ -30,11 +30,19 @@ func TestLyricToolsFollowTheLyrics(t *testing.T) {
 			tr := fixtureTrack(1, music.Track{Name: "曲", Duration: 180000})
 			a.pl.Cue([]music.Track{tr})
 			a.pl.SetLyrics(tc.lines)
-			var got lyricToolSet
-			tt := ui.NewTester(func(c *ui.Context) { got = a.lyricsPane(c, &tr, 600) }, 600, 600)
-			settle(tt)
-			if got != tc.want {
+			if got := a.lyricToolsFor(); got != tc.want {
 				t.Fatalf("tools %v, want %v", got, tc.want)
+			}
+			// And Now Playing shows those.
+			a.settings.NpCalm = false
+			a.nowPlaying = true
+			tt := ui.NewTester(a.view, 1200, 800)
+			settle(tt)
+			settle(tt)
+			_, size := tt.Find("歌词字号增大")
+			_, times := tt.Find("歌词提前 0.1 秒")
+			if size != (tc.want >= lyricToolsPlain) || times != (tc.want >= lyricToolsAll) {
+				t.Fatalf("tools shown: size %v, times %v, want set %v", size, times, tc.want)
 			}
 		})
 	}
@@ -49,8 +57,9 @@ func TestLyricToolsOfPlainLyrics(t *testing.T) {
 		set  lyricToolSet
 		time bool
 	}{{lyricToolsPlain, false}, {lyricToolsAll, true}} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.lyricTools(c, neteaseRef(1), ui.Rect{X: 20, Y: 60, W: 430, H: 32}, tc.set)
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			a.lyricTools(just(neteaseRef(1)), just(ui.Rect{X: 20, Y: 60, W: 430, H: 32}), just(tc.set))
 		}, 470, 160)
 		tt.Frame()
 		if _, ok := tt.Find("歌词字号增大"); !ok {
@@ -88,10 +97,13 @@ func TestNowPlayingSettingsAtTheCorner(t *testing.T) {
 			settle(tt)
 		}
 		a.npPointer = true
-		tt.Move(600, 400)
+		a.redraw()
+		tt.MoveTo(ui.Point{X: 600, Y: 400})
 		settle(tt)
-		gear, ok := tt.Find("设置")
-		full, fullOK := tt.Find("全屏 (F11)")
+		// As a screen reader finds them, which leaves out the page covered.
+		gearAt, ok := tt.AccessNamed("设置")
+		fullAt, fullOK := tt.AccessNamed("全屏 (F11)")
+		gear, full := gearAt.Bounds, fullAt.Bounds
 		if !ok || !fullOK {
 			t.Fatalf("pane %d: settings %v, full screen %v", tc.pane, ok, fullOK)
 		}

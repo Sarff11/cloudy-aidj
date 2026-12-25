@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -13,7 +14,12 @@ type deskInput struct {
 	radius      int
 }
 
-func (a *app) updateDeskInput(pill bool) {
+// updateDeskInput tells Linux, which lets the pointer by with the window's
+// input shape, where the lyrics are and their tools.
+func (a *app) updateDeskInput() {
+	if runtime.GOOS != "linux" || a.deskWin == nil {
+		return
+	}
 	d := &a.desk
 	in := deskInput{body: d.bodyAt}
 	if d.over {
@@ -21,7 +27,7 @@ func (a *app) updateDeskInput(pill bool) {
 		// size places them the next time (deskToolsSize).
 		in.tools = d.toolsAt
 	}
-	if pill {
+	if d.scene.pill.A > 0 {
 		in.radius = 26
 		if d.vertical {
 			in.radius = 20

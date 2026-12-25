@@ -141,6 +141,7 @@ func TestSourceStateChoices(t *testing.T) {
 		}
 	}
 	a.showPlugin("words")
+	a.redraw()
 	settle(tt)
 	if !tt.HasText("只用于匹配") {
 		t.Error("the lyrics plugin's page doesn't offer matching")

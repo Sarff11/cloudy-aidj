@@ -177,6 +177,7 @@ func TestLyricDownloadMenuOptions(t *testing.T) {
 			a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "song", Duration: 10000})})
 			a.pl.SetLyrics(lyrics.Build("[00:01]lyrics", "", ""))
 			a.nowPlaying = tc.nowPlaying
+			a.settings.NpCalm = false // its menu is clicked with no pointer in the window
 			tt := ui.NewTester(a.view, 1180, 800)
 			tt.SetScale(0.3)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -252,7 +253,13 @@ func TestLyricDownloadTranslationToggle(t *testing.T) {
 	a.pl.Cue([]music.Track{song})
 	a.pl.SetLyrics(lyrics.Build("[00:01]original", "[00:01]translation", ""))
 	a.openLyricDownload(song)
-	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.motion = motionOff; a.lyricDownloadDialog(c) }, 480, 400)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
+		a.pal = paletteFor(c.Theme())
+		a.motion = motionOff
+		a.lyricDownloadDialog()
+	}, 480, 400)
 	if err := tt.Click("切换歌词翻译"); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +296,13 @@ func TestLyricDownloadConditionalOptions(t *testing.T) {
 	a.settings = defaultSettings()
 	song := namedSong(7, "song")
 	a.openLyricDownload(song)
-	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.motion = motionOff; a.lyricDownloadDialog(c) }, 480, 560)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
+		a.pal = paletteFor(c.Theme())
+		a.motion = motionOff
+		a.lyricDownloadDialog()
+	}, 480, 560)
 	if err := tt.Click("SRT"); err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +478,13 @@ func TestLyricDownloadDuringResize(t *testing.T) {
 	a.pl.SetLyrics(lyrics.Build("[00:01]original", "[00:01]translation", ""))
 	a.openLyricDownload(song)
 	a.lyricDownload.timestamps, a.lyricDownload.translations = false, false
-	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.motion = motionFull; a.lyricDownloadDialog(c) }, 600, 620)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
+		a.pal = paletteFor(c.Theme())
+		a.motion = motionFull
+		a.lyricDownloadDialog()
+	}, 600, 620)
 	tt.Advance(time.Second)
 	for _, control := range []string{"切换歌词时间戳", "切换歌词翻译", "切换分离翻译"} {
 		if err := tt.Click(control); err != nil {

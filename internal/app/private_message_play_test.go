@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/local"
@@ -58,12 +59,12 @@ func TestPrivateCoverPlayInteraction(t *testing.T) {
 	}
 	before := privateViewPixels(tt, cover)
 	body, _ := tt.Find("合成分享附言")
-	tt.Move(body.X+body.W/2, body.Y+body.H/2)
+	tt.MoveTo(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2})
 	tt.Advance(time.Second)
 	if !bytes.Equal(before, privateViewPixels(tt, cover)) || calls.Load() != 0 {
 		t.Fatal("body hover showed the play overlay or loaded playback data")
 	}
-	tt.Move(cover.X+3, cover.Y+3)
+	tt.MoveTo(ui.Point{X: cover.X + 3, Y: cover.Y + 3})
 	tt.Advance(time.Second)
 	if bytes.Equal(before, privateViewPixels(tt, cover)) {
 		t.Fatal("cover hover did not reveal the play overlay")
@@ -83,7 +84,7 @@ func TestPrivateCoverPlayInteraction(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tt.Move(button.X+button.W/2, button.Y+button.H/2)
+	tt.MoveTo(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2})
 	tt.Frame()
 	hover := privateViewPixels(tt, cover)
 	if err := tt.Click("播放分享专辑"); err != nil {
@@ -112,20 +113,25 @@ func TestPrivateCoverPlayInteraction(t *testing.T) {
 		t.Fatal("play click repeated or triggered a chat/profile action")
 	}
 	a.privatePlayAnswered(req, nil, errors.New("offline"))
+	a.redraw()
 	tt.Frame()
 	tt.Advance(50 * time.Millisecond)
 	if !bytes.Equal(hover, privateViewPixels(tt, cover)) {
 		t.Fatal("finishing the play request changed the hovered button")
 	}
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	tt.Advance(time.Second)
 	if !bytes.Equal(before, privateViewPixels(tt, cover)) {
 		t.Fatal("play overlay did not hide on pointer exit")
 	}
-	for _, msg := range []music.PrivateMessage{{Media: &music.MessageMedia{Kind: "album", Title: "缺少资源编号"}}, {Text: "纯文字没有播放操作", EchoText: "纯文字没有播放操作"}} {
+	for i, msg := range []music.PrivateMessage{{Media: &music.MessageMedia{Kind: "album", Title: "缺少资源编号"}}, {Text: "纯文字没有播放操作", EchoText: "纯文字没有播放操作"}} {
 		old := a.dm.chats["90002"].messages[0]
-		msg.ID, msg.Key, msg.Time, msg.From, msg.To = old.ID, old.ID, old.Time, old.From, old.To
+		// A message never changes: another one takes the place.
+		id := sid(int64(900 + i))
+		msg.ID, msg.Key, msg.Time, msg.From, msg.To = id, id, old.Time, old.From, old.To
 		a.dm.chats["90002"].messages[0] = msg
+		a.dm.chats["90002"].historyRows = nil
+		a.redraw()
 		tt.Frame()
 		if tt.Click("播放分享专辑") == nil || a.dm.play != nil || calls.Load() != 1 {
 			t.Fatal("plain text or ID-less share exposed a play action")
@@ -148,17 +154,19 @@ func TestPrivateCoverPlayKeyboardAndMotion(t *testing.T) {
 		return nil, errors.New("offline")
 	}
 	media := music.MessageMedia{Kind: "album", ID: "89"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
 		a.pal = paletteFor(c.Theme())
-		ui.Box(c).Padding(24).Children(func() { a.privateMediaCover(c, media) })
+		ui.Box().Style(s.Padding(24)).Children(func() { a.privateMediaCover(media) })
 	}, 160, 140)
 	tt.Frame()
-	tt.Move(25, 25)
+	tt.MoveTo(ui.Point{X: 25, Y: 25})
 	tt.Advance(2 * time.Second)
-	tt.Move(150, 130)
+	tt.MoveTo(ui.Point{X: 150, Y: 130})
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("cover kept requesting frames after hover ended")
 	}
 	tt.Key(0, ui.KeyTab)
@@ -173,6 +181,7 @@ func TestPrivateCoverPlayKeyboardAndMotion(t *testing.T) {
 			t.Fatalf("%v did not start playback lookup", key)
 		}
 		a.privatePlayAnswered(a.dm.play, nil, errors.New("offline"))
+		a.redraw()
 		tt.Frame()
 	}
 }

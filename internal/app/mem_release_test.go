@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/nya-owo/cloudy/internal/music"
 )
 
@@ -158,13 +160,16 @@ func TestReleaseWorth(t *testing.T) {
 	}
 	// Now Playing moving holds it until it stops.
 	a.mem.last = time.Time{}
-	a.npK = 0.5
+	ui.NewTester(func() {
+		a.liveHere()
+		a.npK = ui.NewAnimated(0.5, nPop)
+	}, 10, 10).Frame()
 	a.releaseSoon()
 	a.releaseDue()
 	if a.mem.count != 1 || !a.mem.pending {
 		t.Fatal("released while Now Playing moved")
 	}
-	a.npK = 0
+	a.npK = nil
 	a.releaseDue()
 	if a.mem.count != 2 {
 		t.Fatal("not released once Now Playing stopped")

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -20,23 +21,27 @@ func TestMiniLock(t *testing.T) {
 	a.settings = defaultSettings()
 	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000})})
 	tt := ui.NewTester(a.miniView, miniW, miniH)
+	defer tt.Close()
 	tt.Frame()
 	if _, ok := tt.Find("调整迷你窗口大小"); !ok {
 		t.Fatal("unlocked, no edge resizes it")
 	}
-	if err := tt.Click("锁定位置和大小"); err != nil {
-		t.Fatal(err)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		a.mini.changed()
+		tt.Advance(time.Second)
 	}
-	tt.Frame()
+	click("锁定位置和大小")
 	if !a.settings.MiniLocked {
 		t.Fatal("the lock did not lock it")
 	}
 	if _, ok := tt.Find("调整迷你窗口大小"); ok {
 		t.Error("locked, an edge still resizes it")
 	}
-	if err := tt.Click("解除锁定"); err != nil {
-		t.Fatal(err)
-	}
+	click("解除锁定")
 	if a.settings.MiniLocked {
 		t.Error("the lock did not let it go")
 	}
@@ -60,44 +65,43 @@ func TestMiniDrags(t *testing.T) {
 	}{{"strip", 360, 64}, {"standard", miniW, miniH}, {"card", 300, 200}, {"square", 320, 320}} {
 		t.Run(l.name, func(t *testing.T) {
 			a.settings.MiniLocked = false
-			tt := ui.NewTester(a.miniView, l.w, l.h)
-			tt.Frame()
-			x, y, ok := miniDragSpot(tt, l.w, l.h)
+			tt := ui.NewTester(a.miniView, float32(l.w), float32(l.h))
+			defer tt.Close()
+			tt.Advance(100 * time.Millisecond)
+			at, ok := miniDragSpot(tt, l.w, l.h)
 			if !ok {
 				t.Fatal("no press anywhere on it moves it")
 			}
-			drags := tt.WindowDrags()
+			tt.Press(at, 0)
+			tt.Release(at)
+			if tt.WindowDrags() != 1 {
+				t.Error("a press there does not move it")
+			}
 			before := opened
-			tt.RightClickAt(x, y)
-			tt.Frame()
+			tt.RightClickAt(at)
 			if opened != before+1 {
 				t.Error("a right click did not open the panel")
 			}
 			a.settings.MiniLocked = true
-			tt.Frame()
-			tt.Press(x, y)
-			tt.Release(x, y)
-			if tt.WindowDrags() != drags {
+			a.mini.changed()
+			tt.Advance(100 * time.Millisecond)
+			if tt.DragRegionAt(at) {
 				t.Error("locked, a press still moved it")
 			}
 		})
 	}
 }
 
-// miniDragSpot presses the mini window over a grid until a press moves
-// it, and says where.
-func miniDragSpot(tt *ui.Tester, w, h int) (float32, float32, bool) {
+// miniDragSpot is a place on the mini window where a press moves it.
+func miniDragSpot(tt *ui.Tester, w, h int) (ui.Point, bool) {
 	for y := float32(4); y < float32(h); y += 8 {
 		for x := float32(4); x < float32(w); x += 8 {
-			n := tt.WindowDrags()
-			tt.Press(x, y)
-			tt.Release(x, y)
-			if tt.WindowDrags() > n {
-				return x, y, true
+			if p := (ui.Point{X: x, Y: y}); tt.DragRegionAt(p) {
+				return p, true
 			}
 		}
 	}
-	return 0, 0, false
+	return ui.Point{}, false
 }
 
 // The record turns unless kept still, or motion is less (#204).
@@ -142,34 +146,46 @@ func TestMiniMoreSpot(t *testing.T) {
 }
 
 // The panel turns 固定在桌面 and the record's turning on and off, and lists
-// the queue: a click on a song plays it (#205).
+// the queue: a click on a song plays it (#205), and what changes outside
+// the panel shows there at the next redraw.
 func TestMiniMorePanel(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000}), fixtureTrack(8, music.Track{Name: "别回头", Duration: 190000})})
 	tt := ui.NewTester(a.miniMoreView, miniMoreW+2*deskMoreEdge, miniMoreH+2*deskMoreEdge)
+	defer tt.Close()
 	tt.Advance(time.Second)
-	tt.Frame()
 	if err := tt.Click("固定在桌面"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.settings.MiniDesk {
+	if !a.settings.MiniDesk || !tt.Checked("固定在桌面") {
 		t.Error("固定在桌面 did not keep it on the desktop")
 	}
 	if err := tt.Click("唱片转动"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.settings.MiniStill {
+	if !a.settings.MiniStill || tt.Checked("唱片转动") {
 		t.Error("唱片转动 off did not keep it still")
 	}
 	if !tt.HasText("待播清单 · 2 首") {
-		t.Errorf("no queue: %q", tt.Texts())
+		t.Error("no queue")
 	}
 	if err := tt.Click("别回头"); err != nil {
 		t.Fatal(err)
 	}
 	if cur := a.pl.Current(); cur == nil || cur.ID != "8" {
 		t.Errorf("a click on the next song plays %v", cur)
+	}
+	a.pl.Clear()
+	a.more.miniMore.live.changed()
+	tt.Frame()
+	if !tt.HasText("待播清单是空的") {
+		t.Error("the queue emptied still shows songs")
+	}
+	for name, got := range map[string][]string{"read once": tt.Untracked(), "never run again": tt.StaticEffects(), "memos gone": tt.DisposedMemos()} {
+		if len(got) > 0 {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 }
 
@@ -180,7 +196,12 @@ func TestMiniMoreFrames(t *testing.T) {
 	if dir == "" {
 		t.Skip("set NM_FRAMES to a directory to save frames")
 	}
-	save := func(name string, tt *ui.Tester) {
+	type tester interface {
+		Advance(time.Duration)
+		Frame()
+		Image() *image.RGBA
+	}
+	save := func(name string, tt tester) {
 		for range 20 {
 			tt.Advance(50 * time.Millisecond)
 			tt.Frame()
@@ -207,8 +228,9 @@ func TestMiniMoreFrames(t *testing.T) {
 	}{{"strip", 420, 80}, {"standard", miniW, miniH}, {"card", 480, 220}, {"square", 300, 300}} {
 		for _, locked := range []bool{false, true} {
 			a.settings.MiniLocked = locked
-			tt := ui.NewTester(a.miniView, l.w, l.h)
-			tt.Move(float32(l.w)-20, 20)
+			tt := ui.NewTester(a.miniView, float32(l.w), float32(l.h))
+			tt.MoveTo(ui.Point{X: float32(l.w) - 20, Y: 20})
+			tt.Advance(time.Second)
 			name := "mini-" + l.name
 			if locked {
 				name += "-locked"

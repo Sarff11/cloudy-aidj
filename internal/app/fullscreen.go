@@ -3,6 +3,7 @@ package app
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,65 +46,77 @@ func (a *app) hideMain() {
 // the first time Now Playing opens after the app starts.
 const fullHintFor = 5 * time.Second
 
-// npCloseButton is the chevron that closes Now Playing.
-func (a *app) npCloseButton(c *ui.Context, shown bool) {
-	reveal(ui.Box(c.Key("close-reveal")), shown).Children(func() {
-		if iconButton(c.Key("close"), iconDown, 22, white.Alpha(0.7), "关闭").Clicked() {
+// npCloseButton is the chevron that closes Now Playing, there while shown
+// holds.
+func (a *app) npCloseButton(shown func() bool) {
+	reveal(ui.Box().Key("close-reveal"), shown).Children(func() {
+		iconButton(iconDown, 22, white.Alpha(0.7), "关闭").OnClick(func() {
 			a.nowPlaying = false
-		}
+		})
 	})
 }
 
 // npTopButtons places the controls beside the window's buttons. On Linux the
 // close chevron joins them. A first-use hint points to the full screen button.
-func (a *app) npTopButtons(c *ui.Context, shown, groupClose bool) {
-	now := c.Now()
+func (a *app) npTopButtons(shown func() bool, groupClose bool) {
+	c := ui.Current()
 	if a.fullHintAt.IsZero() {
-		a.fullHintAt = now
+		a.fullHintAt = c.Now()
 	}
-	hint := false
-	if left := fullHintFor - now.Sub(a.fullHintAt); left > 0 && !a.npFull {
-		hint = true
-		c.After(left)
+	if left := fullHintFor - c.Now().Sub(a.fullHintAt); left > 0 {
+		c.After(left, func() {}) // read again as it goes
 	}
-	icon, label := iconFullScreen, "全屏 (F11)"
-	if a.npFull {
-		icon, label = iconLeaveFull, "退出全屏 (Esc)"
-	}
+	hint := func() bool { return !a.npFull && c.Now().Sub(a.fullHintAt) < fullHintFor }
 	bar := c.TitleBar()
-	right, height := bar.Right+14, topBar(c)
-	if groupClose {
-		right = bar.Right + npTopGap
-		if bar.Height > 0 {
-			// GTK's buttons keep their height when the page is zoomed.
-			height = bar.Height
+	height := func() float32 {
+		// GTK's buttons keep their height when the page is zoomed.
+		if h := bar.Get().Height; groupClose && h > 0 {
+			return h
 		}
+		return stripOf(bar.Get())
 	}
-	reveal(ui.Row(c.Key("full-reveal")).Absolute().Top(0).Right(right).Height(height).Gap(npTopGap).AlignItems(ui.Center), shown || hint).Children(func() {
+	right := func() float32 {
 		if groupClose {
-			a.npCloseButton(c, shown)
+			return bar.Get().Right + npTopGap
 		}
-		if iconButton(c.Key("full"), icon, 18, white.Alpha(0.7), label).Clicked() {
-			a.setNpFull(!a.npFull)
+		return bar.Get().Right + 14
+	}
+	row := ui.Row().Key("full-reveal").Style(s.Position(s.Absolute), s.Top(0), s.Gap(npTopGap), s.Align(s.Center),
+		s.Dynamic(now(func() s.Attr { return s.Of(s.Right(right()), s.Height(height())) })))
+	reveal(row, func() bool { return shown() || hint() }).Children(func() {
+		if groupClose {
+			a.npCloseButton(shown)
 		}
+		iconButton(now(func() *ui.SVG {
+			if a.npFull {
+				return iconLeaveFull
+			}
+			return iconFullScreen
+		}), 18, white.Alpha(0.7), now(func() string {
+			if a.npFull {
+				return "退出全屏 (Esc)"
+			}
+			return "全屏 (F11)"
+		})).OnClick(func() { a.setNpFull(!a.npFull) })
 		// The settings at the corner, as on the main window: those of
 		// the tab showing (#111, whose pure music had no way there).
-		gear := iconButton(c.Key("np-settings"), iconSettings, 18, white.Alpha(0.7), "设置")
-		if gear.Clicked() {
+		gear := iconButton(iconSettings, 18, white.Alpha(0.7), "设置")
+		gear.OnClick(func() {
 			a.growFrom("settings", gear, 14)
 			a.openSettingsAt(a.npSettingsAt())
 			a.settingsView.fromNp = true
-		}
+		})
 	})
-	if hint {
+	when(hint, func() {
 		// Under the full screen button, left of the settings.
-		ui.Row(c.Key("full-hint")).Absolute().Top(height-2).Right(right-8+npTopButton+npTopGap).Height(30).PaddingX(12).Radius(999).AlignItems(ui.Center).
-			Background(ui.RGBA(0, 0, 0, 0.55)).Border(0.5, white.Alpha(0.16)).PassThrough().
-			Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Y: -6}, Exit: &ui.Motion{Y: -6}}).
+		ui.Row().Key("full-hint").PassThrough(true).Style(s.Position(s.Absolute), s.Height(30), s.PaddingX(12), s.Radius(999), s.Align(s.Center),
+			s.Background(s.RGBA(0, 0, 0, 0.55)), s.BorderWidth(0.5), s.BorderColor(white.Alpha(0.16)),
+			s.Dynamic(now(func() s.Attr { return s.Of(s.Top(height()-2), s.Right(right()-8+npTopButton+npTopGap)) })),
+			ui.Animate(&ui.Transition{Pose: true, Animation: motionPane}), s.Enter(s.Y(-6)), s.Exit(s.Y(-6))).
 			Children(func() {
-				ui.Text(c, "按 F11 全屏，Esc 退出").FontSize(12.5).TextColor(white.Alpha(0.92)).SingleLine()
+				ui.Text("按 F11 全屏，Esc 退出").Style(s.FontSize(12.5), s.TextColor(white.Alpha(0.92)), s.SingleLine(true))
 			})
-	}
+	})
 }
 
 // npTopButton is how wide a button at Now Playing's top right is

@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -23,47 +24,41 @@ type recentState struct {
 // recentPage lists the songs played on this computer, the one playing and
 // then the latest first. It needs no account: the songs are this
 // computer's own.
-func (a *app) recentPage(c *ui.Context) {
+func (a *app) recentPage() {
+	when(func() bool { return len(a.recentSongs()) == 0 }, func() {
+		a.centered(just("还没有播放记录：在 Cloudy 里听过的歌会出现在这里"), nil)
+	}, func() { a.toolRows(a.recentSongs, true, a.recentHeader) })
+}
+
+func (a *app) recentHeader() {
 	r := &a.recent
-	tracks := a.recentSongs()
-	header := func(c *ui.Context) {
-		p := a.pal
-		sub := "在这台电脑上用 Cloudy 听过的歌曲"
-		if len(tracks) > 0 {
-			sub = fmt.Sprintf("在这台电脑上用 Cloudy 听过的 %d 首", len(tracks))
+	a.heading(just("最近播放"), func() string {
+		if n := len(a.recentSongs()); n > 0 {
+			return fmt.Sprintf("在这台电脑上用 Cloudy 听过的 %d 首", n)
 		}
-		a.heading(c, "最近播放", sub)
-		if len(tracks) > 0 {
-			ui.Row(c).Gap(10).Margin(0, 0, 18, 0).Children(func() {
-				if pillButton(c.Key("play"), iconPlay, "播放全部", p.accent, p.onAccent).Clicked() {
-					a.playList(tracks, false)
-				}
-				if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-					a.playList(tracks, true)
-				}
-				if len(r.played) == 0 {
-					return
-				}
-				label, color := "清空记录", p.text
+		return "在这台电脑上用 Cloudy 听过的歌曲"
+	})
+	ui.Row().Style(s.Gap(10), s.Margin(0, 0, 18, 0)).Children(func() {
+		pillButton(iconPlay, "播放全部", pal.accent, pal.onAccent).OnClick(func() { a.playList(a.recentSongs(), false) })
+		softPill(iconShuffle, "随机播放", pal.text).OnClick(func() { a.playList(a.recentSongs(), true) })
+		when(func() bool { return len(r.played) > 0 }, func() {
+			clear := softPill(iconTrash, now(func() string {
 				if r.sure {
-					label, color = "再点一次清空", p.accent
+					return "再点一次清空"
 				}
-				clear := pillButton(c.Key("clear"), iconTrash, label, p.hover.Over(p.bg), color)
-				if clear.Clicked() {
-					if r.sure {
-						a.clearHistory()
-					}
-					r.sure = !r.sure
-				} else if r.sure && !clear.Hovered() {
+				return "清空记录"
+			}), pal.text)
+			clear.OnClick(func() {
+				if r.sure {
+					a.clearHistory()
+				}
+				r.sure = !r.sure
+			}).OnHover(func(in bool) {
+				if !in {
 					// Moved away from, it asks again from the start.
 					r.sure = false
 				}
 			})
-		}
-	}
-	if len(tracks) == 0 {
-		a.centered(c, "还没有播放记录：在 Cloudy 里听过的歌会出现在这里", nil)
-		return
-	}
-	a.toolRows(c, tracks, true, header)
+		})
+	})
 }

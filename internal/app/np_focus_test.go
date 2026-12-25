@@ -2,9 +2,10 @@ package app
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/audio"
 )
@@ -31,6 +32,7 @@ func TestNowPlayingSpaceWithRetainedSearchFocus(t *testing.T) {
 			}
 			// Equivalent to menu.go's Ctrl+L action; it does not move internal focus.
 			a.nowPlaying = !a.nowPlaying && a.pl.Current() != nil
+			a.redraw()
 			tt.Frame()
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -48,9 +50,11 @@ func TestNowPlayingSpaceWithRetainedSearchFocus(t *testing.T) {
 				t.Fatal("Space did not resume exactly once")
 			}
 			a.nowPlaying = false
+			a.redraw()
 			tt.Frame()
 			tt.Advance(70 * time.Millisecond)
 			a.nowPlaying = true
+			a.redraw()
 			tt.Frame()
 			tt.Advance(40 * time.Millisecond)
 			tt.Key(ui.Cmd, ui.KeyF)
@@ -60,19 +64,21 @@ func TestNowPlayingSpaceWithRetainedSearchFocus(t *testing.T) {
 				t.Fatal("Ctrl+F failed to restore search")
 			}
 			before := a.query
-			tt.TypeKey(0, ui.KeySpace, " ")
+			tt.Key(0, ui.KeySpace)
+			tt.Type(" ")
 			tt.Frame()
 			if a.query != before+" " || !a.pl.Playing() {
 				t.Fatal("visible search Space was intercepted")
 			}
 			tt.Compose("输入法", 2)
-			tt.TypeKey(0, ui.KeySpace, " ")
+			tt.Key(0, ui.KeySpace)
 			tt.Frame()
 			if !a.pl.Playing() {
 				t.Fatal("composition Space paused playback")
 			}
 			tt.Compose("", 0)
 			a.nowPlaying = true
+			a.redraw()
 			tt.Frame()
 			tt.Advance(time.Second)
 			tt.Key(0, ui.KeyEscape)
@@ -95,9 +101,11 @@ func TestNowPlayingSpaceLeavesForegroundInput(t *testing.T) {
 	defer out.Close()
 	tt := ui.NewTester(a.view, 1200, 800)
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	a.naming.open = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -105,16 +113,20 @@ func TestNowPlayingSpaceLeavesForegroundInput(t *testing.T) {
 		t.Fatal("dialog input not focused")
 	}
 	before := a.naming.name
-	tt.TypeKey(0, ui.KeySpace, " ")
+	tt.Key(0, ui.KeySpace)
+	tt.Type(" ")
 	tt.Frame()
 	if a.naming.name != before+" " || !a.pl.Playing() {
 		t.Fatal("dialog Space was intercepted")
 	}
 	a.naming.open = false
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	a.openSettingsAt(settingsShortcuts)
+	a.redraw()
 	a.recordFor("play")
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Key(0, ui.KeySpace)

@@ -32,7 +32,7 @@ func playerBarLayoutApp() *app {
 }
 
 func playerBarTester(a *app, width int) *ui.Tester {
-	tt := ui.NewTester(a.view, width, 780)
+	tt := ui.NewTester(a.view, float32(width), 780)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -92,7 +92,7 @@ func TestPlayerBarKeepsReadableCredits(t *testing.T) {
 				t.Fatalf("overlapping or clipped bar: info=%+v title=%+v heart=%+v comments=%+v prev=%+v play=%+v next=%+v progress=%+v more=%+v", info, title, heart, comments, prev, play, next, progress, more)
 			}
 			// The credits remain a useful target, not just painted text.
-			tt.ClickAt(title.X+title.W/2, title.Y+title.H/2)
+			tt.ClickAt(ui.Point{X: title.X + title.W/2, Y: title.Y + title.H/2})
 			if !a.nowPlaying {
 				t.Fatal("clicking the title did not open Now Playing")
 			}
@@ -108,21 +108,21 @@ func TestPlayerBarCompactCounts(t *testing.T) {
 	if !tt.HasText("230000 人喜欢") || !tt.HasText("999+") {
 		t.Fatalf("wide bar lost counts: %q", tt.Texts())
 	}
-	tt.SetSize(880, 780)
+	tt.Resize(880, 780)
 	tt.Frame()
 	if tt.HasText("230000 人喜欢") || tt.HasText("999+") {
 		t.Fatal("narrow bar still spends space on badges")
 	}
 	for _, tip := range []struct{ button, text string }{{"喜欢", "230000 人喜欢"}, {"评论", "9999 条评论"}} {
 		r := barElement(t, tt, tip.button)
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Advance(time.Second)
 		if !tt.HasText(tip.text) {
 			t.Fatalf("hovering %s did not reveal its count: %q", tip.button, tt.Texts())
 		}
 	}
-	tt.Move(800, 100)
-	tt.SetSize(1180, 780)
+	tt.MoveTo(ui.Point{X: 800, Y: 100})
+	tt.Resize(1180, 780)
 	tt.Frame()
 	if !tt.HasText("230000 人喜欢") || !tt.HasText("999+") {
 		t.Fatal("widening did not restore counts")
@@ -137,7 +137,7 @@ func TestPlayerBarCentered(t *testing.T) {
 		tt := playerBarTester(a, width)
 		play := barElement(t, tt, "播放/暂停")
 		progress := barElement(t, tt, "播放进度")
-		bar := a.barBox
+		bar := a.barBox.Bounds()
 		if d := play.X + play.W/2 - (bar.X + bar.W/2); width >= 1440 && (d > 4 || d < -4) {
 			t.Fatalf("%d: play is %.1f off the bar's center (bar=%+v play=%+v)", width, d, bar, play)
 		}
@@ -167,6 +167,7 @@ func TestPlayerBarCompactActions(t *testing.T) {
 	// Let the menu's close guard expire on the test clock by reopening via
 	// a context-independent frame, rather than relying on a wall-clock wait.
 	a.menu.closedAt = time.Time{}
+	a.redraw()
 	if err := tt.Click("歌曲详情"); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +175,7 @@ func TestPlayerBarCompactActions(t *testing.T) {
 	// scrolls to 添加到歌单, at its foot.
 	tt.Frame()
 	if r, ok := tt.Find("复制链接"); ok {
-		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 600)
+		tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 600)
 		tt.Frame()
 	}
 	if err := chooseItem(tt, "添加到歌单", "新建歌单…"); err != nil {
@@ -184,6 +185,7 @@ func TestPlayerBarCompactActions(t *testing.T) {
 		t.Fatal("playlist action lost the current song")
 	}
 	a.naming.open = false
+	a.redraw()
 	tt.Frame()
 	if err := tt.Click("评论"); err != nil {
 		t.Fatal(err)

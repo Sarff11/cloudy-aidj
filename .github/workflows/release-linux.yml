@@ -47,7 +47,13 @@ jobs:
       # MyGo needs no cgo: both architectures build on this runner.
       - name: Build Linux apps and signed updates
         env:
+          # Keeps what cloudy-dev drives the windows of the new engine through;
+          # the inspector itself stays off in production.
+          MYGO_INSPECTOR: "1"
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          MYGO_UPDATER_DELTA_FEEDS: >-
+            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}-gtk4.json
+            https://github.com/${{ github.repository }}/releases/download/preview/update-{target}-gtk4.json
         run: go tool mygo build -platform "linux/amd64,linux/arm64"
       - name: Wait for release and upload Linux assets
         env:
@@ -85,6 +91,7 @@ jobs:
           mkdir -p "$pkgs"
           cp "$out"/linux-amd64/*.deb "$pkgs/Cloudy-${version}-amd64-linux.deb"
           cp "$out"/linux-arm64/*.deb "$pkgs/Cloudy-${version}-arm64-linux.deb"
+          sh scripts/linux-installer.sh "$out/linux-amd64/install.sh"
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             "$pkgs/Cloudy-${version}-amd64-linux.deb" \
             "$out/linux-amd64/${slug}-${version}-linux-amd64.tar.gz" \
@@ -92,9 +99,23 @@ jobs:
             "$out/linux-arm64/${slug}-${version}-linux-arm64.tar.gz" \
             "$out/linux-amd64/install.sh"
           # The deltas the manifests list; none without an earlier version.
-          for delta in "$out"/linux-*/"${slug}-${version}"-*-from-*.delta; do
+          for delta in "$out"/linux-*/"${slug}"-*-to-"${version}"-*.delta; do
             test ! -e "$delta" || gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$delta"
           done
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            "$out/linux-amd64/update-linux-amd64.json" \
-            "$out/linux-arm64/update-linux-arm64.json"
+          # Cloudy draws with GTK 4.14 now. The versions before it, which draw
+          # with GTK 3, look for updates in update-linux-<arch>.json: that
+          # stays the last one's of theirs, so that a system without GTK 4.14
+          # is never offered an app that cannot start there. This version's
+          # manifests are update-linux-<arch>-gtk4.json (manifestName).
+          gtk3="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            [.[] | select((.draft or .prerelease) | not) | {tag: .tag_name, names: [.assets[].name]}
+              | select((.names | index("update-linux-amd64.json")) and (.names | index("update-linux-amd64-gtk4.json") | not))][0].tag // ""')"
+          test -n "$gtk3"
+          echo "Systems without GTK 4.14 stay on $gtk3"
+          mkdir -p "$RUNNER_TEMP/gtk3"
+          gh release download "$gtk3" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/gtk3" --pattern 'update-linux-*.json'
+          for arch in amd64 arm64; do
+            cp "$out/linux-$arch/update-linux-$arch.json" "$RUNNER_TEMP/update-linux-$arch-gtk4.json"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              "$RUNNER_TEMP/update-linux-$arch-gtk4.json" "$RUNNER_TEMP/gtk3/update-linux-$arch.json"
+          done

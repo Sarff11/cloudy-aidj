@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -79,11 +80,11 @@ func downloadConfirmNote(d *downloadConfirm) string {
 	return ""
 }
 
-func (a *app) downloadConfirmDialog(c *ui.Context) {
+func (a *app) downloadConfirmDialog() {
 	d := &a.dl.confirm
-	a.dialog(c, "download-confirm", 0.35, &d.open, func(panel ui.Element) {
+	a.dialog("download-confirm", 0.35, &d.open, func(panel ui.Element) {
 		ink := a.inkOn(false)
-		panel.Width(420).TextColor(ink.text)
+		panel.Style(s.Width(420), s.TextColor(ink.text))
 		a.dialogPane(panel, 26, false)
 		panel.Children(func() {
 			n := len(d.fresh)
@@ -101,27 +102,22 @@ func (a *app) downloadConfirmDialog(c *ui.Context) {
 			default:
 				sub += "，都还没有下载。"
 			}
-			dialogHeader(c, ink, title, sub, func() { d.open = false })
-			ui.Row(c).Gap(10).Padding(0, 28, 0, 28).Children(func() {
-				downloadConfirmStat(c.Key("have"), ink, "已下载", d.have, ink.muted)
-				downloadConfirmStat(c.Key("fresh"), ink, "未下载", d.chosen-d.have, a.pal.accent)
+			close := func() { d.open = false }
+			dialogHeader(ink, title, sub, close)
+			ui.Row().Style(s.Gap(10), s.Padding(0, 28, 0, 28)).Children(func() {
+				downloadConfirmStat(ink, "已下载", d.have, ink.muted)
+				downloadConfirmStat(ink, "未下载", d.chosen-d.have, pal.accent)
 			})
 			if note := downloadConfirmNote(d); note != "" {
-				ui.Text(c, note).FontSize(12.5).TextColor(ink.muted).LineHeight(1.4).Padding(12, 28, 0, 28)
+				ui.Text(note).Style(s.FontSize(12.5), s.TextColor(ink.muted), s.LineHeight(1.4), s.Padding(12, 28, 0, 28))
 			}
-			dialogFooter(c, func() {
+			dialogFooter(func() {
 				if n == 0 {
-					if primaryButton(c.Key("ok"), "知道了", nil, a.pal, false).Clicked() {
-						d.open = false
-					}
+					primaryButton("知道了", nil).OnClick(close)
 					return
 				}
-				if settingButton(c.Key("cancel"), ink, "取消", nil, false, false).Clicked() {
-					d.open = false
-				}
-				if primaryButton(c.Key("download"), fmt.Sprintf("下载 %d 首", n), iconDownload, a.pal, false).Clicked() {
-					a.downloadConfirmed()
-				}
+				settingButton(ink, "取消", nil, false, false).OnClick(close)
+				primaryButton(fmt.Sprintf("下载 %d 首", n), iconDownload).OnClick(a.downloadConfirmed)
 			})
 		})
 	})
@@ -129,9 +125,9 @@ func (a *app) downloadConfirmDialog(c *ui.Context) {
 
 // downloadConfirmStat is one count of the dialog: the number large, what
 // it counts under it.
-func downloadConfirmStat(c *ui.Context, ink paneInk, label string, n int, tone ui.Color) {
-	ui.Column(c).Grow(1).Basis(0).Gap(2).Padding(12, 16, 12, 16).Radius(14).Background(ink.hover).Children(func() {
-		ui.Textf(c, "%d", n).FontSize(24).FontWeight(700).TextColor(tone)
-		ui.Text(c, label).FontSize(12.5).TextColor(ink.muted)
+func downloadConfirmStat(ink paneInk, label string, n int, tone s.Color) {
+	ui.Column().Style(s.Grow(1), s.Basis(0), s.Gap(2), s.Padding(12, 16, 12, 16), s.Radius(14), s.Background(ink.hover)).Children(func() {
+		ui.Textf("%d", n).Style(s.FontSize(24), s.FontWeight(700), s.TextColor(tone))
+		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(ink.muted))
 	})
 }

@@ -81,6 +81,7 @@ func TestSearchKinds(t *testing.T) {
 		t.Errorf("history %q", a.settings.SearchHistory)
 	}
 
+	a.redraw()
 	tt.Key(0, ui.KeyBack)
 	tt.Key(0, ui.KeyBack)
 	if a.route.page != pageHome {
@@ -128,6 +129,7 @@ func TestSearchPlaylists(t *testing.T) {
 		page: paged{loaded: true},
 	}
 	a.playlists[neteaseRef(42)] = new(fixtureList(music.Playlist{ID: "42", Name: "迷途人偶"})) // so its page loads nothing
+	a.redraw()
 	tt.Frame()
 	if err := tt.Click("迷途人偶"); err != nil {
 		t.Fatal(err)
@@ -214,6 +216,7 @@ func TestSearchSongSuggestionChoice(t *testing.T) {
 			a.suggestions = suggestState{query: query, items: suggestionList(music.Suggestions{
 				Tracks: []music.Track{{Source: music.NetEase, ID: "8", Name: song}},
 			})}
+			a.redraw()
 			settle(tt)
 			want := song
 			switch method {
@@ -225,7 +228,7 @@ func TestSearchSongSuggestionChoice(t *testing.T) {
 				if !ok {
 					t.Fatal("song suggestion was not shown")
 				}
-				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+				tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 				tt.Key(0, ui.KeyEnter)
 			case "click":
 				if err := tt.Click("单曲：" + song); err != nil {
@@ -303,6 +306,7 @@ func TestSearchArtistSuggestionChoice(t *testing.T) {
 				Tracks:  []music.Track{{Source: music.NetEase, ID: "8", Name: query}},
 				Order:   []string{"artists", "tracks"},
 			}, nil)
+			a.redraw()
 			settle(tt)
 			if method == "arrows" {
 				tt.Key(0, ui.KeyDown)
@@ -377,6 +381,7 @@ func TestSuggestionOpensPage(t *testing.T) {
 		Albums: []music.Album{{ID: "8", Name: "迷跡波", Artists: []music.Artist{{Name: "MyGO!!!!!"}}}},
 		Order:  []string{"albums"},
 	})
+	a.redraw()
 	settle(tt)
 	if err := tt.Click("专辑：迷跡波"); err != nil {
 		t.Fatal(err)
@@ -424,6 +429,7 @@ func TestArtistAlbumsAndEvents(t *testing.T) {
 	}
 	d.albums = []music.Album{{ID: "8", Name: "迷跡波"}}
 	d.albumsPage = paged{loaded: true}
+	a.redraw()
 	tt.Frame()
 	if err := tt.Click("迷跡波"); err != nil {
 		t.Fatal(err)
@@ -495,6 +501,7 @@ func TestPlayEpisode(t *testing.T) {
 		t.Fatalf("playing %+v of %d", cur, len(a.pl.Queue()))
 	}
 	a.pl.SetLyrics(nil)
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("打开正在播放"); err != nil {
@@ -521,11 +528,11 @@ func TestEpisodeOpensPodcast(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	// The host, as Now Playing credits them, not the podcast's.
-	r, ok := tt.Find(d.show.Publisher)
-	if !ok {
-		t.Fatal("no host")
+	// The podcast's page, kept under Now Playing, names them too: the click
+	// goes to the one it reaches.
+	if err := tt.Click(d.show.Publisher); err != nil {
+		t.Fatal(err)
 	}
-	tt.ClickAt(r.X+4, r.Y+r.H/2)
 	tt.Frame()
 	if a.nowPlaying || a.route != (route{page: pagePodcast, ref: neteaseRef(5)}) {
 		t.Fatalf("Now Playing open %v over %+v", a.nowPlaying, a.route)
@@ -573,15 +580,15 @@ func TestPodcastCard(t *testing.T) {
 	// The button shows under the pointer, in the corner of the square
 	// cover.
 	x, y := r.X+r.W-29, r.Y+r.W-29
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(time.Second)
 	tt.Frame()
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if cur := a.pl.Current(); cur == nil || cur.EpisodeID != "40" || a.route.page != pagePodcasts {
 		t.Fatalf("playing %+v on %+v", cur, a.route)
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.W/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.W/2})
 	tt.Frame()
 	if a.route != (route{page: pagePodcast, ref: neteaseRef(5)}) {
 		t.Fatalf("opened %+v", a.route)
@@ -628,7 +635,7 @@ func TestAlbumLinkInRow(t *testing.T) {
 	if !ok {
 		t.Fatal("no album")
 	}
-	tt.ClickAt(r.X+8, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + 8, Y: r.Y + r.H/2})
 	tt.Frame()
 	if a.route != (route{page: pageAlbum, ref: neteaseRef(8)}) || a.pl.Current() != nil {
 		t.Fatalf("opened %+v, playing %+v", a.route, a.pl.Current())
@@ -751,7 +758,7 @@ func TestCatalogFrameBudget(t *testing.T) {
 		tt.Advance(time.Second)
 		tt.Frame()
 		tt.Advance(time.Second)
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			t.Errorf("%s asks for frames while idle", s.name)
 		}
 	}

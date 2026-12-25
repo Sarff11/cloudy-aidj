@@ -4,19 +4,23 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // The reveal rounds the composed view without stretching its contents at fractional display scaling.
 func TestNowPlayingRevealKeepsCornersAndContentPosition(t *testing.T) {
 	r := ui.Rect{X: 19.5, Y: 17.5, W: 82, H: 66}
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.Root().Background(ui.RGB(255, 255, 255))
-		ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Clip().Children(func() {
-			ui.Box(c).Absolute().Left(-r.X).Top(-r.Y).Size(160, 100).
-				Effect(nowPlayingReveal{rect: r, radius: 15}).Children(func() {
-				ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Width(74).Background(ui.RGB(0, 0, 255))
-				ui.Box(c).Absolute().Top(0).Bottom(0).Left(74).Right(0).Background(ui.RGB(0, 255, 0))
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(s.RGB(255, 255, 255)))
+		ui.Box().Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H), s.Overflow(s.Clip)).Children(func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(-r.X), s.Top(-r.Y), s.Width(160), s.Height(100)).
+				// Not begun, it shows just the shape it grows from, round as a
+				// pill (there was a shape of its own radius before).
+				Effect(&nowPlayingReveal{a: &app{}, from: func() ui.Rect { return r }}).Children(func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(74), s.Background(s.RGB(0, 0, 255)))
+				ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(74), s.Right(0), s.Background(s.RGB(0, 255, 0)))
 			})
 		})
 	}, 160, 100)

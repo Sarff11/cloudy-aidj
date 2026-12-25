@@ -66,10 +66,10 @@ func TestSidebarPlaylistDragKeepsOrder(t *testing.T) {
 	}
 	before := a.route
 	x, startY, endY := from.X+from.W/2, from.Y+from.H/2, liked.Y+liked.H/2
-	tt.Press(x, startY)
-	tt.Move(x, endY)
+	tt.Press(ui.Point{X: x, Y: startY}, 0)
+	tt.MoveTo(ui.Point{X: x, Y: endY})
 	tt.Frame()
-	tt.Release(x, endY)
+	tt.Release(ui.Point{X: x, Y: endY})
 	tt.Frame()
 	want := []int64{100, 109, 101, 102, 103, 104, 105, 106, 107, 108, 110, 111}
 	if got := playlistIDs(a.orderedMine(a.mine)); !slices.Equal(got, want) || a.route != before {
@@ -101,18 +101,16 @@ func TestSidebarPlaylistDragScrolls(t *testing.T) {
 	a.settings.SidebarAll = true
 	a.motion = motionOff
 	var viewport ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.view(c)
-		viewport = a.navScroll.Bounds(c)
-	}, 1100, 760)
+	tt := ui.NewTester(a.view, 1100, 760)
 	tt.Frame()
+	viewport = a.mineSidebar.view.Bounds()
 	handle, ok := tt.Find("拖动排序 歌单 2")
 	if !ok || handle.Y+handle.H > viewport.Y+viewport.H {
 		t.Fatalf("first movable playlist is outside %v: %v", viewport, handle)
 	}
 	x, start, edge := handle.X+handle.W/2, handle.Y+handle.H/2, viewport.Y+viewport.H-5
-	tt.Press(x, start)
-	tt.Move(x, edge)
+	tt.Press(ui.Point{X: x, Y: start}, 0)
+	tt.MoveTo(ui.Point{X: x, Y: edge})
 	tt.Frame()
 	for range 100 {
 		tt.Advance(16 * time.Millisecond)
@@ -121,10 +119,10 @@ func TestSidebarPlaylistDragScrolls(t *testing.T) {
 			break
 		}
 	}
-	tt.Release(x, edge)
+	tt.Release(ui.Point{X: x, Y: edge})
 	tt.Frame()
 	if got := playlistIDs(a.orderedMine(a.mine)); got[0] != 100 || got[len(got)-1] != 101 {
-		t.Fatalf("drag did not reach the end of the list, order %v, scroll %v", got, a.navScroll.Y)
+		t.Fatalf("drag did not reach the end of the list, order %v, scroll %v", got, a.navScroll.Y())
 	}
 }
 
@@ -202,7 +200,7 @@ func TestSidebarPlaylistCollapse(t *testing.T) {
 			}
 
 			tt.Key(0, ui.KeyEnter)
-			tt.Frame()
+			settle(tt) // the rows grow back before they take clicks
 			if err := tt.Click(tc.row); err != nil {
 				t.Fatalf("the restored playlist cannot be opened: %v", err)
 			}
@@ -298,14 +296,14 @@ func TestSidebarPlaylistDragFrames(t *testing.T) {
 	}
 	x, y := from.X+from.W/2, from.Y+from.H/2
 	step := a.side().row + sidePlaylistGap
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for i := 1; i <= 6; i++ {
-		tt.Move(x, y+float32(i)*step/2)
+		tt.MoveTo(ui.Point{X: x, Y: y + float32(i)*step/2})
 		tt.Advance(40 * time.Millisecond)
 		tt.Frame()
 		save()
 	}
-	tt.Release(x, y+3*step)
+	tt.Release(ui.Point{X: x, Y: y + 3*step})
 	for range 6 {
 		tt.Advance(50 * time.Millisecond)
 		tt.Frame()

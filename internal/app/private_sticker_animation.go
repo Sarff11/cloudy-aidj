@@ -36,7 +36,7 @@ func (a *stickerAnimation) paint(p *ui.Painter, r ui.Rect) {
 	for _, frame := range a.frames {
 		if phase < frame.end {
 			p.Image(frame.bitmap, r, ui.Contain)
-			p.After(frame.end - phase)
+			p.RepaintAfter(frame.end - phase)
 			return
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
@@ -22,7 +23,7 @@ func sweepWords(texts ...string) []lyrics.Word {
 // row by row, never back, over a line wrapped to two rows.
 func TestSweepMovesOn(t *testing.T) {
 	words := sweepWords("Why ", "do ", "the ", "stars ", "shine ", "so ", "bright ", "tonight")
-	l := layoutSweep(words, ui.Font{Size: 40, Weight: 800, LineHeight: 1.25}, 260, npLyricSpacing, false)
+	l := layoutSweep(words, lineFont{size: 40, weight: 800, lineHeight: 1.25}, 260, npLyricSpacing, false)
 	if len(l.rows) < 2 {
 		t.Fatalf("want the line wrapped, got %d rows", len(l.rows))
 	}
@@ -45,10 +46,10 @@ func TestSweepMovesOn(t *testing.T) {
 // ends, not a space's width before.
 func TestSweepLeavesSpaces(t *testing.T) {
 	words := sweepWords("hello ", "world")
-	l := layoutSweep(words, ui.Font{Size: 40, Weight: 800, LineHeight: 1.25}, 0, npLyricSpacing, false)
+	l := layoutSweep(words, lineFont{size: 40, weight: 800, lineHeight: 1.25}, 0, npLyricSpacing, false)
 	_, end := l.sweepTo(0, 1)
 	_, start := l.sweepTo(1, 0)
-	alone := layoutSweep(sweepWords("hello"), ui.Font{Size: 40, Weight: 800, LineHeight: 1.25}, 0, npLyricSpacing, false)
+	alone := layoutSweep(sweepWords("hello"), lineFont{size: 40, weight: 800, lineHeight: 1.25}, 0, npLyricSpacing, false)
 	if abs32(end-alone.w) > 1 {
 		t.Errorf("hello sung through at x %.1f, its letters end at %.1f", end, alone.w)
 	}
@@ -124,12 +125,14 @@ func TestPaintLineSung(t *testing.T) {
 		line := lyrics.Line{Text: "WWWWWWWW", Timed: true, Words: []lyrics.Word{{Text: "WWWWWWWW", Start: 0, End: 2 * time.Second}}}
 		a := &app{sweepPosFixed: time.Second}
 		st := linesStyle{size: 40, weight: 800, lineHeight: 1.25}
-		tt := ui.NewTester(func(c *ui.Context) {
-			c.Root().Background(ui.RGB(0, 0, 0))
-			ui.Box(c).Absolute().Left(20).Top(20).Draw(func(p *ui.Painter, r ui.Rect) {
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			c := ui.Current()
+			c.Root().Style(s.Background(s.RGB(0, 0, 0)))
+			ui.Box().Style(s.Position(s.Absolute), s.Left(20), s.Top(20), s.Width(600), s.Height(80)).Draw(func(p *ui.Painter, r ui.Rect) {
 				lay := a.sweepFor(line.Words, a.sweepFont(st), 0, npLyricSpacing, false)
 				a.paintLineSung(p, ui.Rect{X: r.X, Y: r.Y, W: lay.w, H: lay.h}, line, st)
-			}).Width(600).Height(80)
+			})
 		}, 640, 120)
 		img := tt.Image()
 		lay := a.sweepLaid[0]

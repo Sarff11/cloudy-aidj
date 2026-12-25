@@ -24,12 +24,12 @@ func TestSidebarDrags(t *testing.T) {
 		t.Fatal("no edge to drag")
 	}
 	x, y := r.X+r.W/2, r.Y+r.H/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for i := 1; i <= 10; i++ {
-		tt.Move(x+float32(i*10), y)
+		tt.MoveTo(ui.Point{X: x + float32(i*10), Y: y})
 		tt.Frame()
 	}
-	tt.Release(x+100, y)
+	tt.Release(ui.Point{X: x + 100, Y: y})
 	tt.Frame()
 	if w := a.sideWidth(1180); w < sidebarWidth+90 || w > sidebarWidth+110 {
 		t.Errorf("dragged 100 DIPs, the sidebar is %v wide", w)

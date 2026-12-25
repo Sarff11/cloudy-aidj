@@ -51,7 +51,7 @@ func TestPartitaKeepsAboveTranslation(t *testing.T) {
 				}
 				a.pl.SetLyrics([]lyrics.Line{l, {Text: "下一句歌词在这里", At: at + 10*time.Second, End: at + 12*time.Second}})
 				a.pl.Hold(at + 3500*time.Millisecond)
-				tt := ui.NewTester(a.view, size[0], size[1])
+				tt := ui.NewTester(a.view, float32(size[0]), float32(size[1]))
 				for range 4 {
 					tt.Frame()
 					tt.Advance(700 * time.Millisecond)
@@ -68,12 +68,15 @@ func TestPartitaKeepsAboveTranslation(t *testing.T) {
 					}
 				}
 				n++
+				if !ok || lowest == 0 {
+					t.Fatalf("%v: translation shown %v, words down to %v", size, ok, lowest)
+				}
 				if out := os.Getenv("PARTITA_SHOT"); out != "" && seed == 0 && ti == 1 {
 					f, _ := os.Create(filepath.Join(out, fmt.Sprintf("118-%dx%d.png", size[0], size[1])))
 					png.Encode(f, tt.Image())
 					f.Close()
 				}
-				if ok && lowest > tr.Y {
+				if lowest > tr.Y {
 					bad++
 					if bad == 1 {
 						f, _ := os.Create(filepath.Join(os.Getenv("ZZ_OUT"), fmt.Sprintf("i118-%d-%d.png", size[1], ti)))

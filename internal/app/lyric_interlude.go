@@ -1,8 +1,10 @@
 package app
 
 import (
+	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
@@ -20,20 +22,6 @@ const (
 	interludeGap    = 6               // the gap between the lines (timedLines)
 	interludeBreath = 1300 * time.Millisecond
 )
-
-// interludeKey keys the dots among the lines, by the line they come before.
-type interludeKey int
-
-// lyricDots are the dots the lyrics hold, kept as they close up.
-type lyricDots struct {
-	shown    bool // built: showing, or closing up
-	fresh    bool // first built this frame: they open from nothing
-	next     int  // the line they come before
-	from, to time.Duration
-	// space is the room they took in the lines as built last, with the gap
-	// after them: the line they give way to moves up by as much.
-	space float32
-}
 
 // interludeAfterLine returns the break after line cur, -1 for before the
 // first, as the line it comes before and when the dots show through it,
@@ -73,112 +61,65 @@ func interludeLit(progress float32, i int) float32 {
 	return clamp01(progress*3 - float32(i))
 }
 
-// interludeDots builds the dots before line d.next, open while on and
-// closing up after, and returns them. view and lag place them as the
-// lines are placed.
-func (a *app) interludeDots(c *ui.Context, d *lyricDots, on bool, pos time.Duration, st linesStyle, view ui.Rect, lag float32) ui.Element {
-	dot, full := interludeDot(st), interludeHeight(st)
-	fresh := d.fresh
-	row := ui.Box(c.Key(interludeKey(d.next))).PassThrough()
-	target := float32(0)
-	if on && !d.fresh {
-		target = 1
-	}
-	open := target
+// interludeDots are the dots through a break from from to to, open while on
+// and closing up after: st is how the lines around them are set, and place
+// where they show, as a line is placed.
+func (a *app) interludeDots(on func() bool, from, to time.Duration, pos func() time.Duration, st func() linesStyle, place func() (s.Transform, float32)) {
+	opening := ui.Animation{Duration: 420 * time.Millisecond, Ease: motionEase}
 	switch a.motion {
 	case motionLite:
-		open = row.AnimateTo("open", target, ui.Animation{Duration: 220 * time.Millisecond, Ease: motionEase})
-	case motionFull:
-		open = row.AnimateTo("open", target, ui.Animation{Duration: 420 * time.Millisecond, Ease: motionEase})
+		opening.Duration = 220 * time.Millisecond
+	case motionOff:
+		opening.Duration = time.Millisecond
 	}
-	if d.fresh {
-		d.fresh = false
-		c.AnimationFrame()
-	}
-	if !on && open < 0.01 {
-		d.shown = false
-	}
-	// Their room grows from nothing, the gap after them with it: none
-	// left as they go, the line after them does not jump.
-	space := open * (full + interludeGap)
-	row.Height(max(0, space-interludeGap)).Margin(min(0, space-interludeGap), 0, 0, 0)
-	d.space = space
-	if st.center {
-		row.TransformOrigin(0.5, 0.5)
-	} else {
-		row.TransformOrigin(0, 0.5)
-	}
-	// Through an intro they stand at the pane's top, which the lines fade
-	// by: they are what the lyrics are on, and show whole, closing up too
-	// (fading them by it then would dim them at a stroke).
-	edged := st
-	edged.edges = false
-	a.placeLine(row, edged, view, lag)
-
-	playing := a.pl.Playing()
-	progress := float32(1)
-	if span := d.to - d.from; span > 0 {
-		progress = clamp01(float32((pos - d.from).Seconds() / span.Seconds()))
-	}
-	// The next third begins: the dot it lights heads for full.
-	if on && playing && progress < 1 {
-		third := (d.to - d.from) / 3
-		at := d.from + time.Duration(min(2, int(progress*3))+1)*third
-		c.After(at - pos + 20*time.Millisecond)
-	}
-	breath := float32(1)
-	if a.motion == motionFull && on && playing && !fresh {
-		// They breathe, all together, a half breath at a time.
-		phase := time.Duration(c.Now().UnixMilli()) * time.Millisecond / interludeBreath
-		if phase%2 == 0 {
-			breath = 1.12
-		} else {
-			breath = 0.94
-		}
-		c.After(interludeBreath - time.Duration(c.Now().UnixMilli())*time.Millisecond%interludeBreath + 10*time.Millisecond)
-	}
-	fade := open
-	if st.quiet {
-		// Under a hot comment, with the lines.
-		fade *= quietFaded
-	}
-	justify := ui.Start
-	if st.center {
-		justify = ui.Center
-	}
-	row.Children(func() {
-		dots := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Center).Justify(justify).
-			Padding(0, 12).Gap(dot*0.9).PassThrough().Opacity(fade).Scale(0.6+0.4*open, 0.6+0.4*open)
-		dots.Children(func() {
+	open := ui.AnimateTo(func() float32 { return b2f(on()) }, opening)
+	ui.Show(func() bool { return on() || open.Get() > 0.01 }, func() {
+		// Their room grows from nothing, the gap after them with it: none
+		// left as they go, the line after them does not jump.
+		space := func() float32 { return open.Get() * (interludeHeight(st()) + interludeGap) }
+		row := ui.Row().PassThrough(true).Style(s.Shrink(0), s.Height(func() float32 { return max(0, space()-interludeGap) }), s.MarginTop(func() float32 { return min(0, space()-interludeGap) }),
+			ui.LivePose(func() s.Transform {
+				at, _ := place()
+				at.Scale *= 0.6 + 0.4*open.Get()
+				return at
+			}),
+			ui.LiveOpacity(func() float32 {
+				_, light := place()
+				if st().quiet {
+					// Under a hot comment, with the lines.
+					light *= quietFaded
+				}
+				return light * open.Get()
+			}))
+		// They breathe, all together, while the song plays.
+		breathing := easedOn(func() bool { return a.motion == motionFull && on() && a.pl.Playing() }, ui.Animation{Duration: interludeBreath, Ease: ui.EaseInOut})
+		redrawn(row, func() { st(); on(); breathing.Get() })
+		row.Draw(func(p *ui.Painter, r ui.Rect) {
+			st, on := ui.Untrack(st), ui.Untrack(on)
+			progress := float32(1)
+			if on {
+				progress = clamp01(float32((pos() - from).Seconds() / (to - from).Seconds()))
+			}
+			if on && a.pl.Playing() {
+				p.AnimationFrameRate(a.sweepRate())
+			}
+			phase := float64(p.Now().UnixMilli()%(2*interludeBreath.Milliseconds())) / float64(interludeBreath.Milliseconds())
+			breath := 1 + breathing.Peek()*(0.03+0.09*float32(math.Cos(phase*math.Pi)))
+			dot := interludeDot(st)
+			step := dot * 1.9
+			x := r.X + 12 + dot/2
+			if st.center {
+				x = r.X + r.W/2 - step
+			}
 			for i := range 3 {
 				lit := interludeLit(progress, i)
-				anim := ui.Animation{Duration: 150 * time.Millisecond}
-				switch {
-				case a.motion == motionOff:
+				if a.motion == motionOff {
 					// Still: each lights as its third begins.
-					lit = 0
-					if progress*3 >= float32(i) && on {
-						lit = 1
-					}
-					anim = ui.Animation{Duration: time.Millisecond}
-				case fresh:
-					// They open lit as far as the break has come.
-					anim = ui.Animation{Duration: time.Millisecond}
-				case on && playing && lit > 0 && lit < 1:
-					// Lighting through its third, at the song's pace.
-					third := (d.to - d.from) / 3
-					end := d.from + time.Duration(i+1)*third
-					lit, anim = 1, ui.Animation{Duration: max(time.Millisecond, end-pos), Ease: ui.Linear}
+					lit = b2f(progress*3 >= float32(i))
 				}
-				alpha := 0.28 + 0.72*lit
-				ui.Box(c.Key(i)).Size(dot, dot).TransformOrigin(0.5, 0.5).
-					AnimatePose(ui.Pose{Scale: breath}, ui.Animation{Duration: interludeBreath, Ease: ui.EaseInOut}).
-					Children(func() {
-						ui.Box(c).Size(dot, dot).Radius(999).Background(white).
-							AnimatePose(ui.Pose{Fade: 1 - alpha}, anim)
-					})
+				d := dot * breath
+				p.Fill(ui.Rect{X: x + float32(i)*step - d/2, Y: r.Y + (r.H-d)/2, W: d, H: d}, white.Alpha(0.28+0.72*lit), d/2)
 			}
 		})
 	})
-	return row
 }

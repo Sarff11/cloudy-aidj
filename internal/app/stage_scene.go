@@ -6,6 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
@@ -49,7 +50,7 @@ var sceneGroups = [4][3]int{
 }
 
 // black is the darkest the sets go.
-var black = ui.RGB(0, 0, 0)
+var black = style.RGB(0, 0, 0)
 
 // sceneGroupNames names the groups, as the menu shows them.
 var sceneGroupNames = [4]string{"安静", "复古纸感", "几何科技", "流行高能"}
@@ -205,8 +206,9 @@ type scenePlan struct {
 
 // sceneState is what 换景 keeps between frames.
 type sceneState struct {
-	dim  float32 // how far a hot comment has come over the words
-	plan *scenePlan
+	repaint func()
+	dim     float32 // how far a hot comment has come over the words
+	plan    *scenePlan
 	// The cover, procedural window and sprites, made once.
 	sprites sceneSprites
 	pick    scenePick
@@ -222,54 +224,88 @@ func (a *app) sceneOn(lines []lyrics.Line) bool {
 // bar.
 // art is the song's own cover, nil while it loads, which the group is
 // chosen by; shown is the cover showing, perhaps still the last song's.
-func (a *app) sceneStage(c *ui.Context, tr *music.Track, art, shown *artwork, accent ui.Color) {
-	lines, _ := a.shownLyrics()
-	dur := a.pl.Duration()
-	ui.Box(c.Key("scene")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			if r.W < 2 || r.H < 2 {
+func (a *app) sceneStage(track func() *music.Track, art, shown func() *artwork, accent func() style.Color) {
+	hidden := ui.Current().WindowHidden()
+	el := ui.Box().Style(fills).PassThrough(true)
+	a.scene.repaint = el.Repaint
+	ui.OnCleanup(func() { a.scene.repaint = nil })
+	type sceneView struct {
+		visible, playing, measured bool
+		tr                         *music.Track
+		cover, pic                 *artwork
+		bmp                        *ui.Bitmap
+		lines                      listID
+		pos, dur                   time.Duration
+		family                     string
+		motion, group              int
+		own                        bool
+		amp                        float64
+		ink                        style.Color
+	}
+	var view sceneView
+	follow(func() sceneView {
+		lines, _ := a.shownLyrics()
+		if hidden.Get() || !a.stageVisible() || !a.sceneOn(lines) {
+			return sceneView{}
+		}
+		tr, pic := track(), shown()
+		_, measured := a.pl.LoudnessCurve()
+		group, own := 0, false
+		if tr != nil {
+			group, own = a.sceneOwnGroup(tr)
+		}
+		return sceneView{
+			visible: true, playing: a.pl.Playing(), measured: measured,
+			tr: tr, cover: art(), pic: pic, bmp: bitmap(pic), lines: sliceID(lines),
+			pos: a.lyricPos(), dur: a.pl.Duration(), family: a.lyricFamily(),
+			motion: a.motion, group: group, own: own, amp: a.stageAmp(), ink: accent(),
+		}
+	}, func(v, _ sceneView) { view = v; el.Repaint() })
+	el.Draw(func(p *ui.Painter, r ui.Rect) {
+		if !view.visible || r.W < 2 || r.H < 2 {
+			return
+		}
+		lines, _ := a.shownLyrics()
+		// The stage is painted again, not the view built again: as a
+		// video is, at 60 frames a second or as near as the display
+		// shows evenly.
+		if a.pl.Playing() {
+			switch a.motion {
+			case motionFull:
+				p.AnimationFrameRate(60)
+			case motionLite:
+				p.RepaintAfter(33 * time.Millisecond)
+			default:
+				p.RepaintAfter(66 * time.Millisecond)
+			}
+		}
+		t := a.lyricNow(p.Now(), a.pl).Seconds()
+		plan := a.scenePlanFor(view.tr, lines, view.dur, t)
+		plan.size(float64(r.W), float64(r.H), view.family, view.amp)
+		group, from := a.sceneGroup(view.tr, lines, view.cover, plan, t)
+		lyricA := 1 - (1-quietFaded)*float64(a.scene.dim)
+		if a.scene.dim > 0.98 {
+			lyricA = 0
+		}
+		g := &sceneG{
+			p: p, W: float64(r.W), H: float64(r.H), a: 1,
+			t:     t,
+			still: a.motion != motionFull, off: a.motion == motionOff,
+			plan: plan, group: group, from: from, lyricA: lyricA, pal: scenePalette(view.ink),
+			art: view.pic, sp: &a.scene.sprites, beat: 1,
+		}
+		// The clip outside the move: a clip moved is drawn through a
+		// mask, which everything in it would be.
+		p.Clip(r, 0, func() {
+			if r.X == 0 && r.Y == 0 {
+				// Unmoved, the transitions' slats and strips are cut
+				// straight too.
+				g.frame()
 				return
 			}
-			// The stage is painted again, not the view built again: as a
-			// video is, at 60 frames a second or as near as the display
-			// shows evenly.
-			if a.pl.Playing() {
-				switch a.motion {
-				case motionFull:
-					p.AnimationFrameRate(60)
-				case motionLite:
-					p.After(33 * time.Millisecond)
-				default:
-					p.After(66 * time.Millisecond)
-				}
-			}
-			t := a.lyricNow(p.Now(), a.pl).Seconds()
-			plan := a.scenePlanFor(tr, lines, dur, t)
-			plan.size(float64(r.W), float64(r.H), a.lyricFamily(), a.stageAmp())
-			group, from := a.sceneGroup(tr, lines, art, plan, t)
-			lyricA := 1 - (1-quietFaded)*float64(a.scene.dim)
-			if a.scene.dim > 0.98 {
-				lyricA = 0
-			}
-			g := &sceneG{
-				p: p, W: float64(r.W), H: float64(r.H), a: 1,
-				t:     t,
-				still: a.motion != motionFull, off: a.motion == motionOff,
-				plan: plan, group: group, from: from, lyricA: lyricA, pal: scenePalette(accent),
-				art: shown, sp: &a.scene.sprites, beat: 1,
-			}
-			// The clip outside the move: a clip moved is drawn through a
-			// mask, which everything in it would be.
-			p.Clip(r, 0, func() {
-				if r.X == 0 && r.Y == 0 {
-					// Unmoved, the transitions' slats and strips are cut
-					// straight too.
-					g.frame()
-					return
-				}
-				p.Transform(ui.Translation(r.X, r.Y), 0, 0, g.frame)
-			})
+			p.Transform(ui.Translation(r.X, r.Y), g.frame)
 		})
+	})
 }
 
 // scenePlanFor returns the plan of the song playing, with lines, made
@@ -671,7 +707,7 @@ func (g *sceneG) transition(tr, from, to int, p float64) {
 		}
 		g.in(sim{x: x, y: H / 2, r: rot, s: 1}, func() {
 			g.rect(-bw, -H*2, bw, H*4, g.pal.b)
-			g.rect(-bw*1.22, -H*2, bw*0.1, H*4, ui.Hex("#111111"))
+			g.rect(-bw*1.22, -H*2, bw*0.1, H*4, style.Hex("#111111"))
 		})
 	case trGlitch:
 		g.drawPrev(from)
@@ -681,7 +717,7 @@ func (g *sceneG) transition(tr, from, to int, p float64) {
 			xs[i] = xs[i-1] + W/n*(0.4+rnd(float64(i), 9)*1.2)
 		}
 		xs[n] = xs[n-1] + W/n
-		cols := []ui.Color{g.pal.bg, g.pal.ink, g.pal.slab, white, ui.Hex("#111111")}
+		cols := []style.Color{g.pal.bg, g.pal.ink, g.pal.slab, white, style.Hex("#111111")}
 		pp := p * 0.85
 		// Strips all the way in are drawn together, the new set once.
 		run := -1.0
@@ -731,7 +767,7 @@ func (g *sceneG) transition(tr, from, to int, p float64) {
 		})
 		if a > 0.001 {
 			g.in(card, func() {
-				g.p.Stroke(ui.Rect{X: f32(-W / 2), Y: f32(-H / 2), W: f32(W), H: f32(H)}, ui.Hex("#f4f1ea"), 0, f32(14*a))
+				g.p.Border(ui.Rect{X: f32(-W / 2), Y: f32(-H / 2), W: f32(W), H: f32(H)}, style.Hex("#f4f1ea"), f32(14*a), 0)
 			})
 		}
 	default: // trBlinds
@@ -773,15 +809,15 @@ func (g *sceneG) transition(tr, from, to int, p float64) {
 // A scenePalette is the colors of the sets, from the cover's: a its
 // accent, b a red, bg/ink/slab the loud sets' ground, letters and bands.
 type scenePal struct {
-	a, b, bg, ink, slab ui.Color
+	a, b, bg, ink, slab style.Color
 }
 
-func scenePalette(accent ui.Color) scenePal {
+func scenePalette(accent style.Color) scenePal {
 	h, s, _ := hslOf(accent)
 	s = clamp(s, 0.45, 0.9)
 	return scenePal{
 		a:    hsl(h, s, 0.6),
-		b:    ui.Hex("#c7362f"),
+		b:    style.Hex("#c7362f"),
 		bg:   hsl(h, s, 0.6),
 		ink:  hsl(h+0.55, 0.65, 0.2),
 		slab: hsl(h+0.42, 0.7, 0.6),
@@ -789,7 +825,7 @@ func scenePalette(accent ui.Color) scenePal {
 }
 
 // hslOf returns the hue (0 to 1), saturation and lightness of c.
-func hslOf(c ui.Color) (h, s, l float64) {
+func hslOf(c style.Color) (h, s, l float64) {
 	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 	mx, mn := max(r, g, b), min(r, g, b)
 	l = (mx + mn) / 2
@@ -817,7 +853,7 @@ func hslOf(c ui.Color) (h, s, l float64) {
 }
 
 // hsl is the color of hue h (0 to 1, turning), saturation s, lightness l.
-func hsl(h, s, l float64) ui.Color {
+func hsl(h, s, l float64) style.Color {
 	h -= math.Floor(h)
 	q := l * (1 + s)
 	if l >= 0.5 {
@@ -839,5 +875,5 @@ func hsl(h, s, l float64) ui.Color {
 		}
 		return uint8(clamp(v*255+0.5, 0, 255))
 	}
-	return ui.RGB(ch(h+1.0/3), ch(h), ch(h-1.0/3))
+	return style.RGB(ch(h+1.0/3), ch(h), ch(h-1.0/3))
 }

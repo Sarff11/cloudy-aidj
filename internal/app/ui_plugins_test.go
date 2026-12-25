@@ -21,6 +21,7 @@ func TestPluginInstallAsksFirst(t *testing.T) {
 	p := &plugin.Pending{Manifest: plugin.Manifest{ID: "demo", Name: "Demo", Version: "1.2.0",
 		Permissions: plugin.Permissions{Network: []string{"example.com"}}}, Release: plugin.Release{Repo: "someone/demo"}}
 	a.plugins.pending = p
+	a.redraw()
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("安装插件"); !ok {

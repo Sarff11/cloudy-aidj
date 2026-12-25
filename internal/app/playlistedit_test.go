@@ -104,7 +104,7 @@ func TestAddSongToSameNamePlaylists(t *testing.T) {
 			// The next row: rows are 38 high, a gap of 1 between them.
 			want, y = 12, y+39
 		}
-		tt.ClickAt(r.X+r.W/2, y)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: y})
 		tt.Frame()
 		select {
 		case got := <-calls:
@@ -132,12 +132,13 @@ func TestMenuRowsOfOneLabel(t *testing.T) {
 		{label: "同名", do: func() { chose = append(chose, 1) }},
 		{label: "同名", do: func() { chose = append(chose, 2) }},
 	}}, nil)
+	a.redraw()
 	settle(tt) // it panicked here, two keys one
 	r, ok := tt.Find("同名")
 	if !ok {
 		t.Fatalf("no row in %q", tt.Texts())
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2+39)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2 + 39})
 	tt.Frame()
 	if len(chose) != 1 || chose[0] != 2 {
 		t.Errorf("chose %v, want the second row", chose)
@@ -163,7 +164,7 @@ func TestRemoveSongFromPlaylist(t *testing.T) {
 	if err := chooseItem(tt, "从歌单中移除"); err != nil {
 		t.Fatalf("%v; the menu shows %q", err, tt.Texts())
 	}
-	tt.Frame()
+	settle(tt) // the menu that goes still names the song
 	if got := <-calls; got != (del{10, 2}) {
 		t.Errorf("removed %+v, want song 2 from playlist 10", got)
 	}
@@ -382,12 +383,15 @@ func TestPlaylistEditFrames(t *testing.T) {
 		tt.SetDark(dark)
 		save("playlist" + suffix)
 		a.newPlaylist(nil)
+		a.redraw()
 		save("create" + suffix)
 		a.naming.open = false
 		a.startRename(a.editable(neteaseRef(11)))
+		a.redraw()
 		save("rename" + suffix)
 		a.naming.open = false
 		a.confirmDelete(a.editable(neteaseRef(11)))
+		a.redraw()
 		save("delete" + suffix)
 		a.deleting.open = false
 	}
@@ -492,6 +496,7 @@ func TestSongMenuClosesOnRightClickAndScroll(t *testing.T) {
 	if a.menu.open {
 		t.Fatal("a second right click opened another menu rather than close it")
 	}
+	a.menu.closedAt = time.Time{} // long since: a Tester's clock is not this one
 	if err := tt.RightClick("填充2"); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +505,7 @@ func TestSongMenuClosesOnRightClickAndScroll(t *testing.T) {
 		t.Fatal("a right click after the menu closed did not open it again")
 	}
 	r, _ := tt.Find("填充3")
-	tt.Wheel(r.X+r.W/2, r.Y+r.H/2, 0, 240)
+	tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 240)
 	settle()
 	if a.menu.open {
 		t.Error("the menu stayed open as the list scrolled")

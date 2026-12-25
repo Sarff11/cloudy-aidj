@@ -92,8 +92,10 @@ func TestTrackCoverKeepsDisplayedImageAcrossPlaylistRefresh(t *testing.T) {
 
 	// Switch A -> B -> A; returning to A renders cached data and starts refresh.
 	a.open(route{page: pagePlaylist, ref: neteaseRef(2)})
+	a.redraw()
 	tt.Frame()
 	a.open(route{page: pagePlaylist, ref: neteaseRef(1)})
+	a.redraw()
 	tt.Frame()
 
 	rowRect, ok := tt.Find("Song One")
@@ -133,6 +135,7 @@ func TestTrackCoverKeepsDisplayedImageAcrossPlaylistRefresh(t *testing.T) {
 		t.Fatal("background playlist refresh did not run")
 	}
 	a.playlistAnswered(a.accountGen, neteaseRef(1), refreshed, nil)
+	a.redraw()
 	tt.Frame()
 	checkColor("while replacement loads", green)
 
@@ -145,6 +148,7 @@ func TestTrackCoverKeepsDisplayedImageAcrossPlaylistRefresh(t *testing.T) {
 			t.Fatal("replacement cover image did not load")
 		}
 	}
+	a.redraw()
 	tt.Frame()
 	checkColor("after replacement loads", red)
 }
@@ -168,16 +172,19 @@ func TestTrackCoverKeepsImageOnlyForSameIdentity(t *testing.T) {
 			a.art.add("loaded-cover", &artwork{bmp: ui.NewBitmap(solidImage(green)), used: time.Now(), size: 1})
 			a.art.add("waiting-cover", &artwork{failed: true, retryAt: time.Now().Add(time.Hour)})
 			tr := music.Track{Source: "netease", ID: "42", Album: music.Album{ImageURL: "loaded-cover"}}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				a.liveHere()
+				c := ui.Current()
 				a.pal = paletteFor(c.Theme())
-				ui.Row(c).Children(func() {
-					a.trackCover(c, &tr, 96, 38, 8)
+				ui.Row().Children(func() {
+					a.trackCover(func() *music.Track { return &tr }, 96, 38, 8)
 				})
 			}, 100, 100)
 			if got := tt.Image().RGBAAt(19, 19); got != green {
 				t.Fatalf("initial cover pixel = %v, want %v", got, green)
 			}
 			tc.mutate(a, &tr)
+			a.redraw()
 			tt.Frame()
 			if got := tt.Image().RGBAAt(19, 19); got == green {
 				t.Fatalf("%s unexpectedly inherited previous song cover", tc.name)
@@ -228,6 +235,7 @@ func TestCoverStackUsesCachedThumbnailWhileFullSizeLoads(t *testing.T) {
 	// Switch B -> A: first frame must render the cached 96px fallback (green),
 	// not a grey placeholder, while 240px loads asynchronously.
 	a.open(route{page: pagePlaylist, ref: neteaseRef(1)})
+	a.redraw()
 	tt.Frame()
 	stackRect, ok := tt.Find("页面中的封面")
 	if !ok {
@@ -250,6 +258,7 @@ func TestCoverStackUsesCachedThumbnailWhileFullSizeLoads(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("240px cover image did not load")
 	}
+	a.redraw()
 	tt.Frame()
 	check("after 240px loads", red)
 }

@@ -66,6 +66,17 @@ func TestSongMenuPlaylists(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
+	// The sidebar names the playlist too, kept under Now Playing: what the
+	// menu shows is over and above it.
+	named := func() (n int) {
+		for _, s := range tt.Texts() {
+			if s == "钢琴曲" {
+				n++
+			}
+		}
+		return n
+	}
+	beside := named()
 	// The menu's row, under 下载歌词: by the heart, Now Playing has a
 	// button of the same name (#403), which comes first.
 	above, ok1 := tt.Find("下载到本机")
@@ -73,16 +84,16 @@ func TestSongMenuPlaylists(t *testing.T) {
 	if !ok1 || !ok2 {
 		t.Fatalf("the menu shows %q", tt.Texts())
 	}
-	tt.ClickAt(lyrics.X+lyrics.W/2, lyrics.Y+lyrics.H/2+(lyrics.Y-above.Y))
+	tt.ClickAt(ui.Point{X: lyrics.X + lyrics.W/2, Y: lyrics.Y + lyrics.H/2 + (lyrics.Y - above.Y)})
 	tt.Frame()
-	if !tt.HasText("钢琴曲") || tt.HasText("复制歌名") {
+	if named() == beside || tt.HasText("复制歌名") {
 		t.Errorf("the playlists are not all it shows: %q", tt.Texts())
 	}
 	if err := tt.Click("返回"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if !tt.HasText("复制歌名") || tt.HasText("钢琴曲") {
+	settle(tt) // the menu's first page comes back in
+	if !tt.HasText("复制歌名") || named() != beside {
 		t.Errorf("back did not show the menu: %q", tt.Texts())
 	}
 }
@@ -162,6 +173,7 @@ func TestPlayerBarDetailsMenuTakesTheTheme(t *testing.T) {
 	}
 
 	a, tt = coverMenuApp(true)
+	a.redraw()
 	if err := tt.Click("更多"); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +198,7 @@ func TestMenuFollowsWindowResize(t *testing.T) {
 	if !ok {
 		t.Fatal("the details menu did not open")
 	}
-	tt.SetSize(1500, 900)
+	tt.Resize(1500, 900)
 	tt.Frame()
 	after, ok := tt.Find("复制歌名")
 	if !ok {

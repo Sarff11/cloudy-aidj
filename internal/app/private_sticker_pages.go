@@ -1,6 +1,8 @@
 package app
 
-import "github.com/nya-owo/cloudy/internal/music"
+import (
+	"github.com/nya-owo/cloudy/internal/music"
+)
 
 // Three API pages cover all full rows at the smallest tile size without
 // traversing the pack.
@@ -120,7 +122,10 @@ func (p *privateStickerPicker) firstGroup() string {
 
 func (a *app) selectPrivateStickerGroup(id string) {
 	p := &a.dm.stickers
-	p.group, p.err, p.scroll.Y = id, "", 0
+	p.group, p.err = id, ""
+	if p.scroll != nil {
+		p.scroll.ScrollTo(0, 0)
+	}
 	p.loading = p.pageRequests[id].pending
 	if page, ok := p.pages[id]; ok {
 		p.page, p.pageGroup = page, id
@@ -203,7 +208,9 @@ func (a *app) privateStickerPageAnswered(account, epoch int, group, cursor strin
 	}
 	p.page, p.pageGroup = page, group
 	if cursor == "" {
-		p.scroll.Y = 0
+		if p.scroll != nil {
+			p.scroll.ScrollTo(0, 0)
+		}
 	}
 }
 

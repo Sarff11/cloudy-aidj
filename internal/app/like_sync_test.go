@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -55,7 +56,8 @@ func TestUnlikeKeepsPlaylistAndScroll(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
 	tt.Advance(time.Second)
-	a.trackList.ScrollTo(40, ui.Start)
+	a.trackList.ScrollTo(40, s.Start)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -68,7 +70,7 @@ func TestUnlikeKeepsPlaylistAndScroll(t *testing.T) {
 		if r, ok := tt.Find(fmt.Sprintf("歌曲%03d", i)); ok && r.Y > 240 && r.Y+r.H < 600 {
 			// The first virtual row can be under the sticky heading. Use a
 			// visible row's heart, beside its duration column.
-			tt.ClickAt(r.X+r.W-86, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + r.W - 86, Y: r.Y + r.H/2})
 			clicked = true
 			break
 		}
@@ -89,6 +91,7 @@ func TestUnlikeKeepsPlaylistAndScroll(t *testing.T) {
 		t.Fatalf("lost scroll/search/sort: before=%d after=%d", first, after)
 	}
 	a.likeAnswered(a.accountGen, neteaseRef(id), false, errors.New("offline"))
+	a.redraw()
 	tt.Frame()
 	if a.playlists[neteaseRef(99)] != pl || !slices.EqualFunc(original, pl.Tracks, func(x, y music.Track) bool { return x.ID == y.ID }) || a.mine[0].TrackCount != 80 {
 		t.Fatal("failed unlike did not restore just that song in its old position")

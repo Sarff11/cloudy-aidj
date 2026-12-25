@@ -69,7 +69,7 @@ func TestAccountMenuMorphs(t *testing.T) {
 	if foot := menu.Y + menu.H; abs32(foot-(row.Y+row.H+accountPad)) > 0.5 || abs32(menu.X-(row.X-accountPad)) > 0.5 {
 		t.Fatalf("menu %+v is not round the row %+v", menu, row)
 	}
-	if menu.H < 4*30+row.H {
+	if menu.H < 5*30+row.H {
 		t.Fatalf("menu is %v tall: its rows and the account row do not fit", menu.H)
 	}
 
@@ -86,7 +86,7 @@ func TestAccountMenuMorphs(t *testing.T) {
 		t.Fatal("the menu went at once, without shrinking back")
 	}
 	if r, ok := tt.Find("我的主页"); ok {
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Frame()
 		if a.route.page == pageUser {
 			t.Fatal("a row of the menu going away took a click")

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -144,10 +145,10 @@ func TestPrivateUnreadFrames(t *testing.T) {
 		tt.Advance(time.Second)
 		save("conversations")
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Grow(1).Padding(20).Gap(20).AlignItems(ui.Center).Background(ui.RGB(35, 35, 37)).Children(func() {
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Grow(1), s.Padding(20), s.Gap(20), s.Align(s.Center), s.Background(s.RGB(35, 35, 37))).Children(func() {
 			for _, count := range []int{1, 2, 8, 10, 99, 108} {
-				privateUnreadBadge(c, count, fmt.Sprint(count))
+				privateUnreadBadge(just(count), just(fmt.Sprint(count)))
 			}
 		})
 	}, 300, 60)
@@ -221,6 +222,7 @@ func TestPrivateInboxPanelLifetime(t *testing.T) {
 	if a.dm.inbox != nil || len(backend.contacts) != 0 {
 		t.Fatal("signed-in main view started the inbox")
 	}
+	a.redraw()
 	if err := chooseItem(tt, "演示账号", "私信"); err != nil {
 		t.Fatal(err)
 	}
@@ -570,6 +572,7 @@ func TestPrivateInboxStableContactPreviews(t *testing.T) {
 	alternate.User.Name = "新昵称"
 	alternate.User.ImageURL = "fixture-avatar.webp"
 	a.art.add(alternate.User.ImageURL, &artwork{failed: true, retryAt: time.Now().Add(time.Hour)})
+	a.redraw()
 	if !reply(alternate) || a.dm.contacts[0].User != alternate.User || a.dm.contacts[0].Summary != first.Summary {
 		t.Fatal("same-time profile changes were not applied independently of the summary")
 	}
@@ -578,6 +581,7 @@ func TestPrivateInboxStableContactPreviews(t *testing.T) {
 	}
 	history := music.HistoryPage{Items: []music.PrivateMessage{message}}
 	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: first.User.ID, after: -1}, music.ConversationsPage{}, history, nil, now)
+	a.redraw()
 	if a.dm.contacts[0].Summary != message.Text || reply(alternate) || in.pending != nil {
 		t.Fatal("a same-time snapshot overrode authoritative message history or queued redundant History")
 	}
@@ -602,6 +606,8 @@ func TestPrivateInboxLifecycleAndBaseline(t *testing.T) {
 	answer := func(request privateInboxChange, contacts music.ConversationsPage, history music.HistoryPage) {
 		in.gen++
 		a.privateInboxAnswered(in, a.accountGen, in.gen, request, contacts, history, nil, now)
+
+		a.redraw()
 	}
 	user := a.dm.contacts[0].User
 	chat := a.dm.chats["90002"]
@@ -707,12 +713,13 @@ func TestPrivateIncomingUI(t *testing.T) {
 	if entrance == nil || !entrance.at.IsZero() || chat.unread != 0 || a.toast != "" {
 		t.Fatal("active reader was notified or incoming entrance was not prepared")
 	}
+	a.redraw()
 	tt.Frame()
 	if _, visible := tt.Find("合成自然来信"); !visible {
 		t.Fatal("merged tail did not construct its new row on the next frame")
 	}
 	tt.Advance(80 * time.Millisecond)
-	if entrance.at.IsZero() || entrance.done || !tt.FramePending() {
+	if entrance.at.IsZero() || entrance.done || !tt.FrameRequested() {
 		t.Fatal("incoming entrance did not run on visible frames")
 	}
 	tt.Advance(time.Second)
@@ -735,6 +742,7 @@ func TestPrivateIncomingUI(t *testing.T) {
 	if own == nil || other == nil || !own.at.IsZero() || chat.unread != 0 {
 		t.Fatal("visible arrivals were missed, alerted or started before layout")
 	}
+	a.redraw()
 	tt.Frame()
 	for _, label := range []string{"合成跨端同步", "合成对方同步"} {
 		if r, ok := tt.Find(label); !ok || r.H == 0 {
@@ -753,6 +761,7 @@ func TestPrivateIncomingUI(t *testing.T) {
 	newMessage.ID, newMessage.Key, newMessage.Time = "104", "104", 2003
 	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: "90002", after: 2000}, music.ConversationsPage{}, music.HistoryPage{Items: []music.PrivateMessage{newMessage}}, nil, time.Now())
 	waiting := chat.arriving[privateMessageID(newMessage)]
+	a.redraw()
 	tt.Frame()
 	if current, ok := tt.Find("合成历史 20"); !ok || current != anchor || chat.unread != 1 || chat.history.AtEnd() || waiting == nil || !waiting.at.IsZero() {
 		t.Fatal("incoming history pulled the middle reader or lost unread")
@@ -785,8 +794,10 @@ func TestPrivateIncomingUI(t *testing.T) {
 		t.Fatal("history loaded on conversation switch started a live entrance")
 	}
 	a.closePrivateMessages()
+	a.redraw()
 	tt.Frame()
 	a.openPrivateMessages(nil)
+	a.redraw()
 	tt.Frame()
 	privateShowContents(tt)
 	tt.Advance(time.Second)
@@ -811,7 +822,8 @@ func TestPrivateOutgoingFirstVisible(t *testing.T) {
 	tt.Advance(time.Second)
 	for i := range 3 {
 		chat.draft = fmt.Sprintf("合成连续发送 %d", i)
-		clickClock := tt.Now().Add(-2 * time.Second)
+		a.redraw()
+		clickClock := testerNow(tt).Add(-2 * time.Second)
 		a.sendPrivateMessage(clickClock)
 		select {
 		case <-backend.sent:
@@ -819,9 +831,10 @@ func TestPrivateOutgoingFirstVisible(t *testing.T) {
 			t.Fatal("no synthetic send")
 		}
 		out := chat.activeOutgoing
+		a.redraw()
 		tt.Frame()
 		tt.Advance(40 * time.Millisecond)
-		if out.entrance.at.Before(tt.Now().Add(-80*time.Millisecond)) || out.entrance.done || !tt.FramePending() {
+		if out.entrance.at.Before(testerNow(tt).Add(-80*time.Millisecond)) || out.entrance.done || !tt.FrameRequested() {
 			t.Fatal("delayed first paint consumed the local entrance")
 		}
 		tt.Advance(privateBubbleDuration)
@@ -850,6 +863,7 @@ func TestPrivateOutgoingFirstVisible(t *testing.T) {
 		if len(chat.arriving) != 0 {
 			t.Fatal("confirmed local echo was scheduled for a second entrance")
 		}
+		a.redraw()
 		tt.Frame()
 		tt.Advance(time.Second)
 		if out.confirmed == nil || out.entrance.at != started || !out.entrance.done {
@@ -1287,7 +1301,8 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	// 3) While the gap is still open, viewing the bottom must neither clear unread nor send Read ACK.
 	tt := ui.NewTester(a.view, 1180, 780)
 	tt.Frame()
-	chat.history.ScrollToEnd()
+	chat.bottom = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Millisecond)
 	tt.Frame()
@@ -1308,6 +1323,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	if chat.gapUntil != 100 || chat.before != 130 || !chat.more {
 		t.Fatalf("lagging before==0 Exhausted empty page broke gap protection: gap=%d before=%d more=%t", chat.gapUntil, chat.before, chat.more)
 	}
+	a.redraw()
 	for _, bad := range []music.HistoryPage{
 		{Items: nil, Before: 0, More: false},
 		{Items: []music.PrivateMessage{makeMsg(3, 130, "dup130")}, Before: 130, More: false},
@@ -1317,6 +1333,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 		if chat.gapUntil != 100 || chat.before != 130 || !chat.more {
 			t.Fatalf("non-advancing older page %+v broke gap protection: gap=%d before=%d more=%t", bad, chat.gapUntil, chat.before, chat.more)
 		}
+		a.redraw()
 		tt.Frame()
 		select {
 		case <-backend.reads:
@@ -1338,6 +1355,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 		t.Fatalf("intermediate gap page closed gap prematurely or mutated unread: before=%d more=%t gap=%d unread=%d",
 			chat.before, chat.more, chat.gapUntil, chat.unread)
 	}
+	a.redraw()
 	tt.Frame()
 	select {
 	case <-backend.reads:
@@ -1364,7 +1382,8 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	}
 
 	// 5) After the gap is closed, reading at the bottom clears unread and sends Read ACK once.
-	chat.history.ScrollToEnd()
+	chat.bottom = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Millisecond)
 	tt.Frame()
@@ -1395,6 +1414,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	// Stale cold History reaching only Time=400 < 500 must NOT clear unread or send Read.
 	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, coldUser.ID, coldChat.gen, 0,
 		music.HistoryPage{Items: []music.PrivateMessage{{ID: "1", To: music.User{System: true}, Key: "1", Time: 400, From: coldUser, Text: "暂不支持的消息类型"}}, Before: 400, More: true}, nil)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Millisecond)
 	tt.Frame()
@@ -1408,6 +1428,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	}
 	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, coldUser.ID, coldChat.gen, 0,
 		music.HistoryPage{Items: latest30, Before: 210, More: true, Authoritative: true}, nil)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Millisecond)
 	tt.Frame()
@@ -1419,6 +1440,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	// (More=false, Exhausted=false) must keep chat.more=true so manual paging stays reachable,
 	// whereas an explicit Exhausted=true page still closes both gapUntil and chat.more cleanly.
 	chat.gapUntil, chat.before, chat.more = 100, 130, true
+	a.redraw()
 	a.updatePrivateHistory(user.ID, 130, music.HistoryPage{
 		Items:  []music.PrivateMessage{makeMsg(15, 120, "omitted-more")},
 		Before: 120, More: false, Exhausted: false,
@@ -1426,6 +1448,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	if chat.gapUntil != 100 || chat.before != 120 || !chat.more {
 		t.Fatalf("omitted more during open gap dropped manual paging entry: gap=%d before=%d more=%t", chat.gapUntil, chat.before, chat.more)
 	}
+	a.redraw()
 	a.updatePrivateHistory(user.ID, 120, music.HistoryPage{
 		Items:  []music.PrivateMessage{makeMsg(16, 115, "explicit-end")},
 		Before: 115, More: false, Exhausted: true,

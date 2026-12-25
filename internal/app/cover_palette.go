@@ -5,7 +5,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // coverPalette returns the colors a cover is made of, as a painter would
@@ -16,7 +16,7 @@ import (
 // The cover's pixels, a few hundred of them, are grouped by k-means,
 // begun from the colors farthest apart, so that a cover always gives the
 // same; groups nearly alike are taken as one.
-func coverPalette(img image.Image) []ui.Color {
+func coverPalette(img image.Image) []s.Color {
 	small := shrink(img, 32)
 	px := make([][3]float64, 0, len(small.Pix)/4)
 	for i := 0; i < len(small.Pix); i += 4 {
@@ -54,7 +54,7 @@ func coverPalette(img image.Image) []ui.Color {
 		}
 		return 0
 	})
-	out := []ui.Color{paletteColor(ground.c)}
+	out := []s.Color{paletteColor(ground.c)}
 	for i := 0; i < len(picks) && i < 4; i++ {
 		out = append(out, paletteColor(picks[i].c))
 	}
@@ -155,7 +155,7 @@ func paletteChroma(c [3]float64) float64 {
 	return (max(c[0], c[1], c[2]) - min(c[0], c[1], c[2])) / 255
 }
 
-func paletteColor(c [3]float64) ui.Color {
+func paletteColor(c [3]float64) s.Color {
 	ch := func(v float64) uint8 { return uint8(min(255, max(0, v)) + 0.5) }
-	return ui.RGB(ch(c[0]), ch(c[1]), ch(c[2]))
+	return s.RGB(ch(c[0]), ch(c[1]), ch(c[2]))
 }

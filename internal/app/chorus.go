@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
@@ -283,7 +284,7 @@ func chorusSegments(official *songChorus, lines []lyrics.Line) []songChorus {
 // this one): a wash of the bar's own color over the track, its ends soft,
 // so that it reads as a place in the song rather than a part loaded,
 // under what has played.
-func drawChorus(p *ui.Painter, x0, x1, y, thick float32, color ui.Color, alpha, hot float32) {
+func drawChorus(p painter, x0, x1, y, thick float32, color s.Color, alpha, hot float32) {
 	w := x1 - x0
 	if w < 1 || alpha <= 0.01 {
 		return
@@ -298,7 +299,7 @@ func drawChorus(p *ui.Painter, x0, x1, y, thick float32, color ui.Color, alpha, 
 
 // chorusColor is the color a bar marks its choruses in: its smoke's, the
 // color it glows in, or, for a bar with none, its fill's.
-func chorusColor(fill, smoke ui.Color) ui.Color {
+func chorusColor(fill, smoke s.Color) s.Color {
 	if smoke.A > 0 {
 		return smoke
 	}
@@ -308,14 +309,14 @@ func chorusColor(fill, smoke ui.Color) ui.Color {
 // drawChorusName names the chorus with the pointer over it, k of the way
 // in: 副歌 and when it is, in a bubble over its middle, x, as the time the
 // bar is dragged to shows, in r.
-func drawChorusName(p *ui.Painter, r ui.Rect, x, top float32, span songChorus, k float32) {
-	sp := ui.Span{Text: "副歌  " + clock(span.Start) + "–" + clock(span.End), Size: 12, Weight: 700, Color: white.Alpha(k), Features: "tnum"}
+func drawChorusName(p painter, r ui.Rect, x, top float32, span songChorus, k float32) {
+	sp := ui.Span{Text: "副歌  " + clock(span.Start) + "–" + clock(span.End), Style: s.Of(s.FontSize(12), s.FontWeight(700), s.TextColor(white.Alpha(k)), s.FontFeatures("tnum"))}
 	tw, th := p.MeasureText(200, sp)
 	w, h := tw+16, th+8
 	bx := min(max(x-w/2, r.X), r.X+r.W-w)
 	b := ui.Rect{X: bx, Y: top - 8 - h + 4*(1-k), W: w, H: h}
-	p.Shadow(b, h/2, 0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.3*k))
-	p.Fill(b, ui.RGBA(24, 24, 28, 0.92*k), h/2)
+	p.Shadow(b, h/2, 0, 2, 8, 0, s.RGBA(0, 0, 0, 0.3*k))
+	p.Fill(b, s.RGBA(24, 24, 28, 0.92*k), h/2)
 	p.RichText(b.X+8, b.Y+4, 200, sp)
 }
 

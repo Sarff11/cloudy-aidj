@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -107,62 +108,74 @@ func (a *app) saveRecognized() {
 }
 
 // recognizedList is the songs recognized, in the dialog.
-func (a *app) recognizedList(c *ui.Context, ink paneInk) {
+func (a *app) recognizedList(ink paneInk) {
 	a.loadRecognized()
-	songs := a.recognized.songs
-	if len(songs) == 0 {
-		ui.Column(c.Key("no-records")).Padding(4, 28, 4, 28).MinHeight(72).Justify(ui.Center).Children(func() {
-			ui.Text(c, "还没有识曲记录：认出来的歌会出现在这里").FontSize(13).TextColor(ink.muted)
+	// The songs with their privileges, made again once they are dropped.
+	tracks := func() []music.Track {
+		songs := a.recognized.songs
+		if a.recognized.list == nil && len(songs) > 0 {
+			list := make([]music.Track, len(songs))
+			for i := range songs {
+				list[i] = songs[i].Track.Track
+			}
+			a.recognized.list = withPrivileges(list, a.privKnown)
+		}
+		return a.recognized.list
+	}
+	by(func() listID { return sliceID(tracks()) }, func(listID) {
+		songs, tracks := a.recognized.songs, tracks()
+		if len(songs) == 0 {
+			ui.Column().Style(s.Padding(4, 28, 4, 28), s.MinHeight(72), s.Justify(s.Center)).Children(func() {
+				ui.Text("还没有识曲记录：认出来的歌会出现在这里").Style(s.FontSize(13), s.TextColor(ink.muted))
+			})
+			return
+		}
+		a.recheckPlayable(tracks, true, nil)
+		ui.ScrollView().Style(s.MaxHeight(func() float32 { return max(a.winHeight()-300, 150) }), s.Padding(4, 28, 4, 28), s.Gap(8)).Children(func() {
+			for i := range tracks {
+				when := commentTime(time.UnixMilli(songs[i].At), time.Now())
+				a.recognizedRow(i, recognition.Result{Track: tracks[i]}, when, ink)
+			}
 		})
-		return
-	}
-	if a.recognized.list == nil {
-		list := make([]music.Track, len(songs))
-		for i := range songs {
-			list[i] = songs[i].Track.Track
-		}
-		a.recognized.list = withPrivileges(list, a.privKnown)
-	}
-	tracks := a.recognized.list
-	a.recheckPlayable(tracks, true, nil)
-	ui.Scroll(c.Key("records")).MaxHeight(max(a.winHeight(c)-300, 150)).Padding(4, 28, 4, 28).Gap(8).Children(func() {
-		for i := range tracks {
-			when := commentTime(time.UnixMilli(songs[i].At), c.Now())
-			a.recognizedRow(c, i, recognition.Result{Track: tracks[i]}, when, ink)
-		}
 	})
 }
 
 // recognizedFooter is the foot of the dialog as it shows the songs recognized.
-func (a *app) recognizedFooter(c *ui.Context, ink paneInk) {
+func (a *app) recognizedFooter(ink paneInk) {
 	r := &a.recognized
-	if len(r.songs) > 0 {
-		label, color := "清空记录", ink.muted
-		if r.sure {
-			label, color = "再点一次清空", dangerColor
-		}
-		clear := a.footText(c.Key("clear-records"), label, color, ink)
-		if clear.Clicked() {
+	when(func() bool { return len(r.songs) > 0 }, func() {
+		b := a.footText(now(func() string {
+			if r.sure {
+				return "再点一次清空"
+			}
+			return "清空记录"
+		}), now(func() s.Color {
+			if r.sure {
+				return dangerColor
+			}
+			return ink.muted
+		}), ink)
+		b.OnClick(func() {
 			if r.sure {
 				a.clearRecognized()
 			}
 			r.sure = !r.sure
-		} else if r.sure && !clear.Hovered() {
-			// Moved away from, it asks again from the start.
-			r.sure = false
-		}
-	}
-	ui.Spacer(c)
-	fillButton(c.Key("back"), "返回", nil, ink.hover, ink.text, !a.songRecognition.open).OnClick(func() { r.open, r.sure = false, false })
+		})
+		// The pointer gone, it asks again.
+		b.OnHover(func(in bool) {
+			if !in {
+				r.sure = false
+			}
+		})
+	})
+	ui.Spacer()
+	fillButton("返回", nil, ink.hover, ink.text).OnClick(func() { r.open, r.sure = false, false })
 }
 
 // footText is a word in a dialog's foot that is pressed, with no capsule.
-func (a *app) footText(c *ui.Context, label string, color ui.Color, ink paneInk) ui.Element {
-	b := ui.ButtonBase(c).Height(32).PaddingX(2).Center().FocusRing(false).Label(label)
-	if b.Hovered() && color == ink.muted {
-		color = ink.text
-	}
-	b.TextColor(b.AnimateColor("ink", color, motionHover))
-	b.Children(func() { ui.Text(c, label).FontSize(13).FontWeight(600) })
-	return b
+func (a *app) footText(label func() string, color func() s.Color, ink paneInk) ui.Element {
+	return ui.ButtonBase().Label(label).FocusRing(false).Style(s.Height(32), s.PaddingX(2), s.Align(s.Center), s.TextColor(color),
+		s.When(func() bool { return color() == ink.muted }, s.Hover(s.TextColor(ink.text))), turnColors).Children(func() {
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(600))
+	})
 }

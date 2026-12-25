@@ -1,6 +1,8 @@
 package app
 
-import "unsafe"
+import (
+	"unsafe"
+)
 
 var procDwmSetWindowAttrFly = dwmapi.NewProc("DwmSetWindowAttribute")
 

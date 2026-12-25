@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -170,7 +171,8 @@ func TestUnlikeRowsGlideIntoGap(t *testing.T) {
 			tt := ui.NewTester(a.view, 1200, 800)
 			tt.Frame()
 			tt.Advance(time.Second)
-			a.trackList.ScrollTo(25, ui.Start)
+			a.trackList.ScrollTo(25, style.Start)
+			a.redraw()
 			tt.Frame()
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -189,8 +191,15 @@ func TestUnlikeRowsGlideIntoGap(t *testing.T) {
 			name := pl.Tracks[index+1].Name
 			e := a.newLikeEdit(&pl.Tracks[index])
 			a.applyLike(e, false)
+			a.redraw()
 			tt.Frame()
 			start, _ := tt.Find(name)
+			if reduced {
+				// A list moves its rows, at once too, from the frame after
+				// the one that reads them again.
+				tt.Frame()
+				start, _ = tt.Find(name)
+			}
 			tt.Advance(60 * time.Millisecond)
 			tt.Frame()
 			middle, _ := tt.Find(name)
@@ -225,11 +234,13 @@ func TestHeartReferenceFrames(t *testing.T) {
 		neteaseRef(1): {known: true, value: music.RedCount{Count: 270000, Description: "27w+"}},
 		neteaseRef(2): {known: true, value: music.RedCount{Count: 270000, Description: "27w+"}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
 		a.pal = paletteFor(c.Theme())
-		ui.Row(c).Fill().Center().Gap(100).Background(ui.Hex("#180006")).Children(func() {
-			a.likeCountButton(c.Key("liked"), new(fixtureSong(1)), 56, ui.Hex("#c4b9bd"))
-			a.likeCountButton(c.Key("unliked"), new(fixtureSong(2)), 56, ui.Hex("#c4b9bd"))
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(100), style.Background(style.Hex("#180006"))).Children(func() {
+			a.likeCountButton(just(new(fixtureSong(1))), 56, just(style.Hex("#c4b9bd")))
+			a.likeCountButton(just(new(fixtureSong(2))), 56, just(style.Hex("#c4b9bd")))
 		})
 	}, 600, 220)
 	tt.SetDark(true)

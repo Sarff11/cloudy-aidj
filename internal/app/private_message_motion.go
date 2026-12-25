@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -93,28 +94,60 @@ func privateRowProgress(elapsed, duration time.Duration) float32 {
 	return 1 - t*t*t
 }
 
-func (in *privateRowEntrance) progress(c *ui.Context, key privateMessageIdentity, mode int) float32 {
-	if len(in.order) == 0 {
-		return 1
-	}
-	intervals := time.Duration(len(in.order) - 1)
-	step := min(rowStep, 360*time.Millisecond/max(1, intervals))
-	if mode == motionOff || c.Now().Sub(in.at) >= rowTime+intervals*step {
-		in.order = nil
-		return 1
-	}
-	i, ok := in.order[key]
-	if !ok {
-		return 1
-	}
-	elapsed := c.Now().Sub(in.at) - time.Duration(i)*step
-	if elapsed < rowTime {
-		c.AnimationFrame()
-	}
-	return privateRowProgress(elapsed, rowTime)
+func (in *privateRowEntrance) progress(key privateMessageIdentity, mode int) func() float32 {
+	c := ui.Current()
+	value := ui.NewSignal(float32(1))
+	var loop *ui.FrameLoop
+	follow(func() time.Time { return in.at }, func(start, _ time.Time) {
+		if loop != nil {
+			loop.Stop()
+		}
+		i, ok := in.order[key]
+		if !ok || mode == motionOff {
+			value.Set(1)
+			return
+		}
+		intervals := time.Duration(len(in.order) - 1)
+		step := min(rowStep, 360*time.Millisecond/max(1, intervals))
+		show := func(t time.Time) bool {
+			if _, ok := in.order[key]; !ok {
+				value.Set(1)
+				return false
+			}
+			// The batch is forgotten once its last row is in.
+			if t.Sub(start) >= rowTime+intervals*step {
+				in.order = nil
+				value.Set(1)
+				return false
+			}
+			elapsed := t.Sub(start) - time.Duration(i)*step
+			value.Set(privateRowProgress(elapsed, rowTime))
+			return elapsed < rowTime
+		}
+		if show(c.Now()) {
+			loop = ui.OnFrame(func(f ui.Frame) bool { return show(f.Now) })
+		}
+	})
+	ui.OnCleanup(func() {
+		if loop != nil {
+			loop.Stop()
+		}
+	})
+	return now(func() float32 {
+		if mode == motionOff {
+			return 1
+		}
+		if in.pending {
+			return 0
+		}
+		if in.order == nil {
+			return 1
+		}
+		return value.Get()
+	})
 }
 
-func (a *app) preparePrivateContactsIn(c *ui.Context, query string, keys []privateMessageIdentity, laidOut bool) {
+func (a *app) preparePrivateContactsIn(query string, keys []privateMessageIdentity, laidOut bool) {
 	d, in := &a.dm, &a.dm.contactsIn
 	if !in.pending {
 		if in.query != query {
@@ -130,14 +163,15 @@ func (a *app) preparePrivateContactsIn(c *ui.Context, query string, keys []priva
 		return
 	}
 	if !laidOut {
-		c.AnimationFrame()
+
 		return
 	}
 	in.query = query
-	in.start(keys, c.Now())
+	in.start(keys, ui.Current().Now())
 }
 
-func (a *app) preparePrivateMessagesIn(c *ui.Context, chat *privateChat, historyReady bool) {
+func (a *app) preparePrivateMessagesIn(chat *privateChat, historyReady bool) {
+	c := ui.Current()
 	in := &a.dm.messagesIn
 	if !in.pending || !a.dm.open {
 		return
@@ -157,7 +191,7 @@ func (a *app) preparePrivateMessagesIn(c *ui.Context, chat *privateChat, history
 		in.at = c.Now()
 	}
 	if !c.Now().After(in.at) {
-		c.After(time.Millisecond) // Same-frame rebuilds can still see the old viewport.
+		c.After(time.Millisecond, a.redraw) // Same-frame rebuilds can still see the old viewport.
 		return
 	}
 	last = min(last, len(chat.historyRows)-1)
@@ -183,24 +217,24 @@ func (a *app) preparePrivateMessagesIn(c *ui.Context, chat *privateChat, history
 	in.start(keys, at)
 }
 
-func (a *app) privateEntranceStyle(e ui.Element, shown, rise float32) {
-	if shown >= 1 {
-		return
-	}
+func (a *app) privateEntranceStyle(e ui.Element, shown func() float32, rise float32) {
+	e.Style(ui.LiveOpacity(shown))
 	if a.motion == motionFull {
-		e.Translate(0, rise*(1-shown))
+		e.Style(ui.LivePose(func() s.Transform { return s.Transform{Y: rise * (1 - shown())} }))
 	}
-	e.Opacity(shown)
 }
 
-func (a *app) privateMessageMotion(c *ui.Context, e ui.Element, chat *privateChat, msg music.PrivateMessage) {
+func (a *app) privateMessageMotion(e ui.Element, chat *privateChat, msg music.PrivateMessage) {
 	key := privateMessageID(msg)
 	if in := chat.arriving[key]; in != nil {
-		a.privateBubbleMotion(c, e, in, &chat.history)
-		if in.done {
-			delete(chat.arriving, key)
-		}
+		a.privateBubbleMotion(e, in, &chat.history)
+		follow(func() bool { return in.done }, func(done, _ bool) {
+			if done {
+				delete(chat.arriving, key)
+				a.redraw()
+			}
+		})
 		return
 	}
-	a.privateEntranceStyle(e, a.dm.messagesIn.progress(c, key, a.motion), 8)
+	a.privateEntranceStyle(e, a.dm.messagesIn.progress(key, a.motion), 8)
 }

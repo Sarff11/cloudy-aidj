@@ -139,7 +139,10 @@ func TestPlaybackQualityOfTheMainSource(t *testing.T) {
 		return names
 	}
 	vip := func() bool {
-		tt := ui.NewTester(a.settingsBody, 760, 1600)
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			a.settingsBody()
+		}, 760, 1600)
 		settle(tt)
 		if _, ok := tt.Find("播放音质"); !ok {
 			t.Error("no 播放音质")

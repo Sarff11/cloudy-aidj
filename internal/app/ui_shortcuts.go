@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,7 +21,7 @@ import (
 type shortcutEditor struct {
 	recording string
 	since     time.Time
-	capture   ui.Handle
+	capture   ui.Element
 	focus     bool // the field is to take the keys, on its next build
 	err       string
 	errFor    string
@@ -72,7 +73,7 @@ func holderWords(who string) string {
 
 // holderColor is the color a key held is marked in: the caution's, where
 // Cloudy knows who has it; muted, where it can only say 其他软件.
-func (a *app) holderColor(ink paneInk) ui.Color {
+func (a *app) holderColor(ink paneInk) s.Color {
 	if a.keys.holder != "" {
 		return warnColor
 	}
@@ -90,25 +91,26 @@ func (a *app) recordFor(id string) {
 // shortcutRecording ends a recording whose page is gone, or whose field the
 // keys no longer go to, a press elsewhere having taken them; and lets the
 // global keys go while one goes on, so that the system does not run them in
-// place of recording them.
-func (a *app) shortcutRecording(c *ui.Context) {
-	st := &a.keys.setup
-	if st.recording != "" {
-		away := !st.focus && !st.capture.Focused(c) && time.Since(st.since) > 300*time.Millisecond
-		if !a.settingsView.open || away {
-			st.recording = ""
+// place of recording them. It follows the app from the window's view.
+func (a *app) shortcutRecording() {
+	follow(func() bool {
+		st := &a.keys.setup
+		if st.recording != "" {
+			away := !st.focus && st.capture != (ui.Element{}) && !st.capture.Focused() && time.Since(st.since) > 300*time.Millisecond
+			if !a.settingsView.open || away {
+				st.recording = ""
+			}
 		}
-	}
-	a.pauseKeys(st.recording != "")
+		return st.recording != ""
+	}, func(on, _ bool) { a.pauseKeys(on) })
 }
 
 // keycaps shows a combination as keys, each on a cap of its own: Ctrl,
 // Alt, then the key.
-func keycaps(c *ui.Context, keys string, ink paneInk) {
+func keycaps(keys string, ink paneInk) {
 	for i, key := range strings.Split(keys, "+") {
-		ui.Box(c.Key(i)).Height(24).MinWidth(24).PaddingX(7).Radius(8).Center().
-			Background(ink.hover).Border(0.5, ink.line).Shadow(0, 1, 0, 0, ink.line).Children(func() {
-			ui.Text(c, strings.TrimSpace(key)).FontSize(11.5).FontWeight(600).FontFeatures("tnum").SingleLine()
+		ui.Box().Key(i).Style(s.Height(24), s.MinWidth(24), s.Padding(0, 7, 0, 7), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Background(ink.hover), s.BorderWidth(0.5), s.BorderColor(ink.line), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: ink.line})).Children(func() {
+			ui.Text(strings.TrimSpace(key)).Style(s.FontSize(11.5), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true))
 		})
 	}
 }
@@ -200,15 +202,17 @@ var shortcutKeyNames = map[ui.Key]string{
 
 // keypadKeyNames name the keypad's keys as accelerators do: the system
 // tells them from the keys they type the same as (#93).
-var keypadKeyNames = map[ui.Key]string{
-	ui.Key0: "Num0", ui.Key1: "Num1", ui.Key2: "Num2", ui.Key3: "Num3", ui.Key4: "Num4",
-	ui.Key5: "Num5", ui.Key6: "Num6", ui.Key7: "Num7", ui.Key8: "Num8", ui.Key9: "Num9",
-	ui.KeyEqual: "NumAdd", ui.KeyMinus: "NumSub", ui.KeyPeriod: "NumDec", ui.KeySlash: "NumDiv",
+var keypadKeyNames = map[ui.KeyCode]string{
+	ui.CodeNumpad0: "Num0", ui.CodeNumpad1: "Num1", ui.CodeNumpad2: "Num2", ui.CodeNumpad3: "Num3", ui.CodeNumpad4: "Num4",
+	ui.CodeNumpad5: "Num5", ui.CodeNumpad6: "Num6", ui.CodeNumpad7: "Num7", ui.CodeNumpad8: "Num8", ui.CodeNumpad9: "Num9",
+	ui.CodeNumpadAdd: "NumAdd", ui.CodeNumpadSubtract: "NumSub", ui.CodeNumpadDecimal: "NumDec", ui.CodeNumpadDivide: "NumDiv",
 }
 
 func shortcutFromEvent(ev ui.InputEvent) (string, bool) {
 	name := shortcutKeyNames[ev.Key]
-	if n := keypadKeyNames[ev.Key]; ev.Keypad && n != "" {
+	// A keypad key types a character or comes with no name; with NumLock
+	// off it is the arrow or whatever it is named.
+	if n := keypadKeyNames[ev.Code]; n != "" && len(name) <= 1 {
 		name = n
 	}
 	if name == "" {

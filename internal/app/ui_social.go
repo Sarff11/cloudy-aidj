@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -41,14 +42,7 @@ type pageSocial struct {
 	at      route        // the page the comments are of
 	cs      commentState // the comments, kept as the drawer goes back
 	gen     int          // the login they were loaded for
-	k       float32      // how far out the drawer is, eased, 0 to 1
-	lift    float32      // how far up its foot is, over the bar of a batch
-	head    rollState    // the count over the comments
-	rolls   map[string]*rollState
-	rollsOf route // the page rolls are of
-	// stackOf is the page whose covers showed beside it, and in which frame.
-	stackOf    route
-	stackFrame uint64
+	k, lift *ui.Animated // how far out the drawer is, 0 to 1, and how far up its foot is, over the bar of a batch
 	// song is the song whose comments are out in place of the page's, from
 	// its row's button (#245); songOn, whether they are.
 	song   music.Track
@@ -104,21 +98,39 @@ func (a *app) loadDrawerComments() {
 
 // pageThread names the comments of what the page shown is about, or "" if
 // it has none.
-func (a *app) pageThread() string {
-	ref := a.route.ref
-	if ref.Source != music.NetEase {
-		return ""
-	}
+func (a *app) pageThread() string { return a.threadOf(a.route) }
+
+// threadOf is pageThread for the page of r.
+func (a *app) threadOf(r route) string {
+	ref := r.ref
 	if sourceExtensions(ref).Threads == nil {
 		return ""
 	}
-	switch a.route.page {
+	// NetEase's go by its IDs, known before the page comes; another
+	// source's page names its own.
+	netease := ref.Source == music.NetEase
+	switch r.page {
 	case pageAlbum:
-		return "R_AL_3_" + ref.ID
+		if netease {
+			return "R_AL_3_" + ref.ID
+		}
+		if d := a.albums[ref]; d != nil && d.album != nil {
+			return d.album.Album.Thread
+		}
 	case pagePlaylist:
-		return "A_PL_0_" + ref.ID
+		if netease {
+			return "A_PL_0_" + ref.ID
+		}
+		if pl := a.playlists[ref]; pl != nil {
+			return pl.Thread
+		}
 	case pagePodcast:
-		return "A_DR_14_" + ref.ID
+		if netease {
+			return "A_DR_14_" + ref.ID
+		}
+		if d := a.podcasts[ref]; d != nil && d.show != nil {
+			return d.show.Thread
+		}
 	}
 	return ""
 }
@@ -178,23 +190,29 @@ func headFitFor(w float32, tight bool) headFit {
 	return headFit{pad: 15, gap: 10}
 }
 
-// eased is fit as the buttons of row come to it.
-func (fit headFit) eased(a *app, row ui.Element) headFit {
-	if a.motion == motionFull {
-		fit.pad, fit.gap = row.AnimateTo("pad", fit.pad, npDrawerMove), row.AnimateTo("gap", fit.gap, npDrawerMove)
+// A headFitting is a headFit on its way to what the page has room for.
+type headFitting struct{ pad, gap func() float32 }
+
+// bareGap is the margin before a button with no fill of its own at rest: its
+// padding reads as space, so it stands closer than the capsules do.
+func (fit headFitting) bareGap() float32 { return min(0, 4-fit.gap()) }
+
+// fitting is fit followed, as the buttons come to it.
+func (a *app) fitting(fit func() headFit) headFitting {
+	pad, gap := now(func() float32 { return fit().pad }), now(func() float32 { return fit().gap })
+	if a.motion != motionFull {
+		return headFitting{pad, gap}
 	}
-	return fit
+	return headFitting{eased(pad, npDrawerMove).Get, eased(gap, npDrawerMove).Get}
 }
 
-// headRow is the row of a header's buttons on a page w wide, in a line
-// where they fit in one.
-func (a *app) headRow(c *ui.Context, w float32, tight bool) (ui.Element, headFit) {
-	row := ui.Row(c.Key("head-buttons"))
-	fit := headFitFor(w, tight).eased(a, row)
-	if w < 860 {
-		row.Wrap()
-	}
-	return row.GapX(fit.gap).GapY(8).Margin(10, 0, 0, 0), fit
+// headRow is the row of a header's buttons, in a line where they fit in
+// one.
+func (a *app) headRow(tight func() bool) (ui.Element, headFitting) {
+	w := now(a.pageWidth)
+	fit := a.fitting(func() headFit { return headFitFor(w(), tight()) })
+	row := ui.Row().Style(s.Wrap(func() bool { return w() < 860 }), s.GapX(fit.gap), s.GapY(8), s.Margin(10, 0, 0, 0))
+	return row, fit
 }
 
 // playlistTight reports whether the buttons of a playlist's page w wide do
@@ -205,52 +223,58 @@ func playlistTight(w float32) bool {
 
 // wordPill is a pillButton that closes up round its icon, its words going,
 // where there is no room for them.
-func (a *app) wordPill(c *ui.Context, icon *ui.SVG, label string, words bool) ui.Element {
-	return a.countPill(c, icon, label, 0, words)
+func (a *app) wordPill(icon *ui.SVG, label func() string, words func() bool) ui.Element {
+	return a.countPill(icon, label, just(0), words)
 }
 
 // countPill is a wordPill with how many things wait in what it opens (下载队列,
 // 上传列表) as a badge: after its words, or on the corner of its icon once
 // they go. A plain number after the words read as which queue it was.
-func (a *app) countPill(c *ui.Context, icon *ui.SVG, label string, n int, words bool) ui.Element {
-	p := a.pal
-	name := label
-	if n > 0 {
-		name = fmt.Sprintf("%s，%d 首", label, n)
+func (a *app) countPill(icon *ui.SVG, label func() string, n func() int, words func() bool) ui.Element {
+	label, n, words = now(label), now(n), now(words)
+	name := func() string {
+		if n := n(); n > 0 {
+			return fmt.Sprintf("%s，%d 首", label(), n)
+		}
+		return label()
 	}
-	b := pillBase(c, p.hover.Over(p.bg), p.text).Gap(0).Label(name)
-	k := b2f(words)
+	k := func() float32 { return b2f(words()) }
 	if a.motion == motionFull {
-		k = b.AnimateTo("words", k, npDrawerMove)
+		k = easedOn(words, npDrawerMove).Get
 	}
-	b.PaddingX(lerp(11, 18, k))
-	if !words {
-		b.Tooltip(name)
-	}
-	b.Children(func() {
-		ui.Box(c.Key("icon")).Size(14, 14).Shrink(0).Children(func() {
-			ui.Icon(c, icon).Size(14, 14)
-			if n > 0 && k < 0.5 {
-				countBadge(c.Key("corner"), n, p.accent, p.onAccent).Absolute().Top(-7).Left(9)
-			}
+	b := softBase(pal.text).Label(name).Style(s.Gap(0), s.PaddingX(func() float32 { return lerp(11, 18, k()) }))
+	b.Tooltip(func() string {
+		if words() {
+			return ""
+		}
+		return name()
+	})
+	return b.Children(func() {
+		ui.Box().Style(square(14), s.Shrink(0)).Children(func() {
+			ui.Icon(icon).Style(square(14))
+			ui.Show(func() bool { return n() > 0 && k() < 0.5 }, func() {
+				countBadge(n, pal.accent, pal.onAccent).Style(s.Position(s.Absolute), s.Top(-7), s.Left(9))
+			})
 		})
-		if k <= 0.01 {
-			return
-		}
-		// The words stay whole, cut off by the pill as it closes.
-		room := max(0, (wordPillText(label)+8+countBadgeWidth(n))*k)
-		row := ui.Row(c.Key("words")).Width(room).Height(20).Shrink(0).Clip().AlignItems(ui.Center).Opacity(easeRange(k, 0.2, 0.9))
-		if k < 0.99 {
-			row.Effect(sideEdgeFade{depth: 22 * clamp01((1-k)*5)})
-		}
-		row.Children(func() {
-			ui.Text(c, label).FontSize(14).FontWeight(600).SingleLine().Width(wordPillText(label)).Shrink(0).Margin(0, 0, 0, 8)
-			if n > 0 && k >= 0.5 {
-				countBadge(c.Key("after"), n, p.accent, p.onAccent).Margin(0, 0, 0, 6)
-			}
+		ui.Show(func() bool { return k() > 0.01 }, func() {
+			// The words stay whole, cut off by the pill as it closes.
+			room := func() float32 { return max(0, (wordPillText(label())+8+countBadgeWidth(n()))*k()) }
+			row := ui.Row().Style(s.Width(room), s.Height(20), s.Shrink(0), s.Overflow(s.Clip), s.Align(s.Center), ui.LiveOpacity(func() float32 { return easeRange(k(), 0.2, 0.9) }))
+			ui.Effect(func() {
+				if k := k(); k < 0.99 {
+					row.Effect(sideEdgeFade{depth: 22 * clamp01((1-k)*5)})
+				} else {
+					row.Effect(nil)
+				}
+			})
+			row.Children(func() {
+				ui.Text(label).Style(s.FontSize(14), s.FontWeight(600), s.SingleLine(true), s.Width(func() float32 { return wordPillText(label()) }), s.Shrink(0), s.Margin(0, 0, 0, 8))
+				ui.Show(func() bool { return n() > 0 && k() >= 0.5 }, func() {
+					countBadge(n, pal.accent, pal.onAccent).Style(s.Margin(0, 0, 0, 6))
+				})
+			})
 		})
 	})
-	return b
 }
 
 // sideEdgeFade fades the right end of what it is on, depth DIPs of it.
@@ -311,123 +335,122 @@ func (a *app) pageRoomNow(w float32) float32 {
 		// It only fades: the songs make room at once.
 		return pageRoom(w, b2f(a.pageCommentsOut()))
 	}
-	return pageRoom(w, a.more.social.k)
+	return pageRoom(w, a.more.social.out01())
 }
 
 // pageWidth is how wide the page is, beside the sidebar and the drawer, as
 // it will be once the drawer has come to rest: what shows for a width
 // changes as the drawer starts, not somewhere on its way.
-func (a *app) pageWidth(c *ui.Context) float32 {
-	w, _ := c.Size()
+func (a *app) pageWidth() float32 {
+	w := a.wc.Size().Get().Width
 	w -= a.sideWidth(w)
 	return w - pageRoom(w, b2f(a.pageCommentsOut()))
 }
 
 // stackFits reports whether the covers beside a playlist have room: those
 // showing stay while the drawer moves, others come once it made room.
-func (a *app) stackFits(c *ui.Context) bool {
-	s := &a.more.social
-	to := a.pageWidth(c)
-	if to < playlistStack {
-		return false
-	}
-	w, _ := c.Size()
-	w -= a.sideWidth(w)
-	kept := s.stackOf == a.route && s.stackFrame+1 >= a.mk.frame
-	if !kept && w-a.pageRoomNow(w) < to-60 {
-		return false
-	}
-	s.stackOf, s.stackFrame = a.route, a.mk.frame
-	return true
+func (a *app) stackFits() func() bool {
+	kept := false
+	return now(func() bool {
+		to := a.pageWidth()
+		w := a.wc.Size().Get().Width
+		w -= a.sideWidth(w)
+		kept = to >= playlistStack && (kept || w-a.pageRoomNow(w) >= to-60)
+		return kept
+	})
 }
 
-// pageDrawerStep moves the drawer, on main, the box of the page.
-func (a *app) pageDrawerStep(main ui.Element) {
-	s := &a.more.social
-	to := b2f(a.pageCommentsOut())
+// pageDrawerStep has the drawer come out and go back.
+func (a *app) pageDrawerStep() {
+	d := &a.more.social
+	move := npDrawerMove
 	switch a.motion {
 	case motionOff:
-		s.k = to
+		move = ui.Animation{Duration: time.Nanosecond}
 	case motionLite:
-		s.k = main.AnimateTo("page-comments", to, motionFade)
-	default:
-		s.k = main.AnimateTo("page-comments", to, npDrawerMove)
+		move = motionFade
 	}
-	if to == 0 && s.k < 0.001 {
-		s.k = 0
-	}
+	d.k = easedOn(a.pageCommentsOut, move)
 	// Above the bar of a batch, too.
-	s.lift = b2f(a.batch.on) * 60
-	if a.motion == motionFull {
-		s.lift = main.AnimateTo("page-comments-lift", s.lift, motionPane)
+	d.lift = eased(func() float32 { return b2f(a.batch.on) * 60 }, motionPane)
+}
+
+// out01 is how far out the drawer is, 0 to 1.
+func (d *pageSocial) out01() float32 {
+	if d.k == nil {
+		return 0
 	}
+	if k := d.k.Get(); k >= 0.001 {
+		return k
+	}
+	return 0
 }
 
 // pageDrawer is the drawer of the page's comments, over the page and under
 // the player's bar.
-func (a *app) pageDrawer(c *ui.Context, foreground float32) {
-	s := &a.more.social
-	if s.k <= 0.001 || foreground == 0 {
-		return
-	}
-	out := a.pageCommentsOut()
-	w, _ := c.Size()
-	a.drawComments(c, commentDrawerLook{
-		key: "page-comments", k: s.k, opacity: foreground, out: out,
-		w: pageDrawerWidth(w - a.sideWidth(w)), top: topBar(c) + 4, bottom: playerBarHeight + 12 + s.lift,
-		still: a.motion == motionLite,
-		cs:    &s.cs, count: s.cs.total, roll: &s.head, close: func() { s.out = false },
-		about: a.drawerAbout(),
+func (a *app) pageDrawer() {
+	d := &a.more.social
+	win := ui.Current().Size()
+	ui.Show(func() bool { return d.out01() > 0 }, func() {
+		a.drawComments(commentDrawerLook{
+			key: "page-comments", k: d.out01, opacity: a.npFore, out: now(a.pageCommentsOut),
+			w:   now(func() float32 { w := win.Get().Width; return pageDrawerWidth(w - a.sideWidth(w)) }),
+			top: topBar() + 4, bottom: func() float32 { return playerBarHeight + 12 + d.lift.Get() },
+			still: a.motion == motionLite,
+			cs:    &d.cs, count: now(func() int { return d.cs.total }), close: func() { d.out = false },
+			about: now(a.drawerAbout),
+		})
 	})
-	if out && !a.nowPlaying && !a.menu.open && !a.batch.on {
-		c.OnShortcut(0, ui.KeyEscape, func() { s.out = false })
-	}
 }
 
 // socialPill is a button of a page's header with how many did what it does:
 // the label where none did, or NetEase has not said, or its icon alone
 // where bare. what is said of the number as the pointer rests on it, as
-// 人收藏.
-func (a *app) socialPill(c *ui.Context, key string, icon *ui.SVG, label string, bare bool, n int, what string, fg ui.Color, on bool, fit headFit) ui.Element {
-	p, s := a.pal, &a.more.social
-	bg := p.hover.Over(p.bg)
-	if on {
-		bg = p.press.Over(p.bg)
+// 人收藏. It has a softPill's veil where soft, its icon in the accent while
+// on; else none until the pointer is on it or what it opens is out (on).
+func (a *app) socialPill(icon func() *ui.SVG, label func() string, bare bool, n func() int, what func() string, soft bool, on func() bool, fit headFitting) ui.Element {
+	icon, label, n, what, on = now(icon), now(label), now(n), now(what), now(on)
+	round := func() bool { return bare && n() == 0 }
+	base := bareBase
+	if soft {
+		base = softBase
 	}
-	if s.rolls == nil || s.rollsOf != a.route {
-		s.rolls, s.rollsOf = map[string]*rollState{}, a.route
-	}
-	st := s.rolls[key]
-	if st == nil {
-		st = &rollState{n: n}
-		s.rolls[key] = st
-	}
-	b := pillBase(c.Key(key), bg, fg).Label(label)
-	if bare && n == 0 {
-		// A round button, as wide as it is high.
-		b.Width(36).PaddingX(0).Justify(ui.Center).Shrink(0)
-		b.Children(func() { ui.Icon(c, icon).Size(15, 15) })
-		return b.Tooltip(label)
-	}
-	b.PaddingX(fit.pad)
-	b.Children(func() {
-		ui.Icon(c, icon).Size(15, 15)
-		text := label
-		if n > 0 {
-			text = count(n)
+	b := base(pal.text).Label(label).Tooltip(func() string {
+		if n := n(); n > 0 {
+			return grouped(n) + " " + what()
 		}
-		if a.motion != motionFull {
-			ui.Text(c, text).FontSize(14).FontWeight(600).FontFeatures("tnum").SingleLine()
-			return
+		return label()
+	}).Style(s.PaddingX(func() float32 {
+		if round() {
+			return 0
 		}
-		rollText(c, st, n, text, fg, 14)
+		return fit.pad()
+	}))
+	if !soft {
+		b.Style(s.MarginLeft(fit.bareGap), s.When(on, s.Background(pal.press), s.Hover(s.Background(pal.press))))
+	}
+	// A round button, as wide as it is high.
+	b.Style(s.When(round, s.Width(36), s.Justify(s.Center), s.Shrink(0)))
+	return b.Children(func() {
+		glyph := ui.Icon(func() *ui.SVG { return icon() }).Style(square(15))
+		if soft {
+			// The icon alone: words in the accent are lost on a backdrop near it.
+			glyph.Style(s.When(on, s.TextColor(pal.accent)))
+		}
+		ui.Show(func() bool { return !round() }, func() {
+			text := func() string {
+				if n := n(); n > 0 {
+					return count(n)
+				}
+				return label()
+			}
+			if a.motion != motionFull {
+				ui.Text(text).Style(s.FontSize(14), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true))
+				return
+			}
+			rollText(n, text, just(pal.text), 14)
+		})
 	})
-	if n > 0 {
-		b.Tooltip(grouped(n) + " " + what)
-	} else {
-		b.Tooltip(label)
-	}
-	return b
 }
 
 // grouped writes n with its thousands apart, as 15,381.
@@ -439,28 +462,43 @@ func grouped(n int) string {
 	return s
 }
 
-// commentPill brings out the comments of the page, n of them.
-func (a *app) commentPill(c *ui.Context, n int, fit headFit) {
-	if a.socialPill(c, "comments", iconComment, "评论", false, a.pageCommentCount(n), "条评论", a.pal.text, a.ownCommentsOut(), fit).Clicked() {
-		a.togglePageComments()
-	}
+// commentPill brings out the comments of the page, n of them, where it has
+// any to bring.
+func (a *app) commentPill(n func() int, fit headFitting) {
+	r := a.route
+	when(func() bool { return a.threadOf(r) != "" }, func() {
+		a.socialPill(just(iconComment), just("评论"), false, func() int { return a.pageCommentCount(n()) }, just("条评论"), false, a.ownCommentsOut, fit).OnClick(a.togglePageComments)
+	})
 }
 
-// sharePill offers the link of a page, of kind, named name, shared n times.
-func (a *app) sharePill(c *ui.Context, kind, name, url string, n int, fit headFit) {
-	b := a.socialPill(c, "share", iconShare, "分享", true, n, "次分享", a.pal.text, false, fit)
-	if b.Clicked() {
-		a.menuBelow(b, false, [][]menuAction{a.linkActions(kind, name, url)}, nil)
-	}
+// sharePill offers the link of a page, of kind, named and at what of gives,
+// shared n times, where it has one.
+func (a *app) sharePill(kind string, of func() (name, url string), n func() int, fit headFitting) {
+	when(func() bool { _, url := of(); return url != "" }, func() {
+		b := a.socialPill(just(iconShare), just("分享"), true, n, just("次分享"), false, just(false), fit)
+		b.OnClick(func() {
+			name, url := of()
+			a.menuBelow(b, false, [][]menuAction{a.linkActions(kind, name, url)}, nil)
+		})
+	})
 }
 
 // savePill saves what the page shows or unsaves it, saved by n listeners.
-func (a *app) savePill(c *ui.Context, saved bool, n int, fit headFit) ui.Element {
-	label, icon, color, what := "收藏", iconHeart, a.pal.text, "人收藏"
-	if saved {
-		label, icon, color, what = "已收藏", iconHeartFill, a.pal.accent, "人收藏，你已收藏"
+func (a *app) savePill(saved func() bool, n func() int, fit headFitting) ui.Element {
+	pick := func(yes, no string) func() string {
+		return func() string {
+			if saved() {
+				return yes
+			}
+			return no
+		}
 	}
-	return a.socialPill(c, "save", icon, label, false, n, what, color, false, fit)
+	return a.socialPill(func() *ui.SVG {
+		if saved() {
+			return iconHeartFill
+		}
+		return iconHeart
+	}, pick("已收藏", "收藏"), false, n, pick("人收藏，你已收藏", "人收藏"), true, saved, fit)
 }
 
 // linkActions are what there is to do with the link of a kind of page, as

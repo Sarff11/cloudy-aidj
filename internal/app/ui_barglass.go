@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -72,9 +73,9 @@ func (a *app) barMaterial(dark bool) ui.Material {
 		return a.floatGlass(dark)
 	}
 	if dark {
-		return glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.62)}
+		return glass.Glass{Tint: s.RGBA(14, 14, 18, 0.62)}
 	}
-	return glass.Glass{Tint: ui.RGBA(250, 250, 252, 0.58)}
+	return glass.Glass{Tint: s.RGBA(250, 250, 252, 0.58)}
 }
 
 // floatGlass is the glass of the bars floating over the page: the player bar
@@ -311,17 +312,24 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 		}
 		tint := white.Alpha(alpha)
 		if g.dark {
-			tint = ui.RGBA(0, 0, 0, alpha)
+			tint = s.RGBA(0, 0, 0, alpha)
 		}
 		if g.translucent && !g.surface {
 			// The native backdrop can still show through on software rendering.
 			p.Fill(box, tint, radii[0])
-			p.Stroke(box, tint.Mix(white.Alpha(0.24), 0.65), radii[0], 1)
+			p.Border(box, tint.Mix(white.Alpha(0.24), 0.65), 1, radii[0])
 		} else {
 			glass.Paint(p, box, radii[0], glass.Glass{Tint: tint})
 		}
 		return
 	}
+	blur, uniforms := g.uniforms(box.W, box.H, radii[0])
+	barGlassShader().Draw(p, box, shader.Options{Radius: radii[0], BackdropBlur: blur, Uniforms: uniforms})
+}
+
+// uniforms are what barGlassSource takes for a pane w × h of corners radius,
+// and how much what shows through it blurs.
+func (g barGlass) uniforms(w, h, radius float32) (float32, map[string]any) {
 	thin, dense := g.tones()
 	blur := max(2.8*(1-g.clear)*(1-g.clear), g.frost)
 	veil := g.veil
@@ -336,7 +344,7 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	if g.translucent {
 		film = lerp(0.8, 0.36, clamp01(g.clear))
 	}
-	side := min(box.W, box.H)
+	side := min(w, h)
 	if g.basis > 0 {
 		side = g.basis
 	}
@@ -347,15 +355,13 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	// The shader's bezel is a share of the smaller half of the pane: for a
 	// basis, the share that makes it as wide as there, within the pane.
 	bezel := float32(0.33 + 0.66*g.bend)
-	if now := min(box.W, box.H); g.basis > 0 && now > 0 {
+	if now := min(w, h); g.basis > 0 && now > 0 {
 		bezel = min(bezel*g.basis/now, 1)
 	}
-	options := shader.Options{Radius: radii[0], BackdropBlur: blur, Uniforms: map[string]any{
+	return blur, map[string]any{
 		"Bend": bend, "Bezel": bezel, "Spread": barGlassSpread,
 		"Light": light, "Sheen": sheen, "RimWide": barGlassRimWide,
 		"ToneThin": thin[:], "ToneDense": dense[:], "Ink": ink[:], "InkLum": inkLum, "Veil": veil[:],
-		"Corner": radii[0], "Surface": surface, "Film": film,
-	}}
-
-	barGlassShader().Draw(p, box, options)
+		"Corner": radius, "Surface": surface, "Film": film,
+	}
 }

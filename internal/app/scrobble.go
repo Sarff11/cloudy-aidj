@@ -71,15 +71,39 @@ func scrobbleSend(f func()) {
 	}
 }
 
+// scrobbling reports whether the account's source is to be told of t.
 func (a *app) scrobbling(t *music.Track) bool {
-	return scrobbleWorks && a.settings.Scrobble && a.profile != nil && t != nil && t.Source == music.NetEase && !t.IsEpisode() && accountExtensions().Scrobble != nil
+	return scrobbleWorks && a.scrobbleOn() && a.profile != nil && t != nil && t.Source == accountSource() && !t.IsEpisode() && accountExtensions().Scrobble != nil
+}
+
+// scrobbleOn reports whether the listener asked for their plays to count at
+// the account's source: asked of each, as what one does with them, and its
+// risk, is not another's.
+func (a *app) scrobbleOn() bool {
+	if id := accountSource(); id != music.NetEase {
+		return a.settings.ScrobbleTo[id]
+	}
+	return a.settings.Scrobble
+}
+
+// setScrobble turns that on or off for the account's source.
+func (a *app) setScrobble(on bool) {
+	id := accountSource()
+	if id == music.NetEase {
+		a.settings.Scrobble = on
+		return
+	}
+	if a.settings.ScrobbleTo == nil {
+		a.settings.ScrobbleTo = map[string]bool{}
+	}
+	a.settings.ScrobbleTo[id] = on
 }
 
 func scrobblePlayOf(t music.Track, level string) music.ScrobblePlay {
 	return music.ScrobblePlay{Track: t, Duration: t.Duration, Quality: level}
 }
 
-// scrobbleStarted tells NetEase, once a song plays, that it started: as
+// scrobbleStarted tells the source, once a song plays, that it started: as
 // the player changes, so once per load of a song.
 func (a *app) scrobbleStarted() {
 	if a.pl == nil || !pairedScrobble() {
@@ -102,8 +126,8 @@ func (a *app) scrobbleStarted() {
 	})
 }
 
-// listened tells NetEase that the listener played t for played, if they
-// asked for their plays to count there: a NetEase song, signed in. As the
+// listened tells the account's source that the listener played t for played,
+// if they asked for their plays to count there: a song of its, signed in. As the
 // desktop client, the end of every song whose start was told; as the web
 // log, one heard to its end or for half a minute at least. It reports
 // whether the play is on its way to NetEase as one it keeps: only the

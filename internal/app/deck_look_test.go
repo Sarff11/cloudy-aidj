@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -41,8 +42,8 @@ func TestDeckLookFrames(t *testing.T) {
 		a.profile = &music.Account{ID: "1", Name: "听众"}
 		a.settings.DeckOff = []string{"fm", "radar", "week"}
 		cover := func(url string, c [2]string) {
-			img := deckLookCover(ui.Hex(c[0]), ui.Hex(c[1]))
-			art := &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(img), tint: ui.Hex(c[0]), palette: []ui.Color{ui.Hex(c[0]).Mix(ui.Hex(c[1]), 0.4)}, light: meanLight(img), used: time.Now(), size: 1}
+			img := deckLookCover(s.Hex(c[0]), s.Hex(c[1]))
+			art := &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(img), tint: s.Hex(c[0]), palette: []s.Color{s.Hex(c[0]).Mix(s.Hex(c[1]), 0.4)}, light: meanLight(img), used: time.Now(), size: 1}
 			for _, key := range []string{picture.Sized(url, 600), picture.Sized(url, 600) + "#backdrop"} {
 				a.art.add(key, art)
 			}
@@ -82,7 +83,7 @@ func TestDeckLookFrames(t *testing.T) {
 		}
 		save("")
 		if r, ok := tt.Find("第1首"); ok {
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			tt.Advance(800 * time.Millisecond)
 			save("-hover")
 		}
@@ -90,7 +91,7 @@ func TestDeckLookFrames(t *testing.T) {
 }
 
 // deckLookCover is a cover of from fading to to across.
-func deckLookCover(from, to ui.Color) *image.RGBA {
+func deckLookCover(from, to s.Color) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
 	for y := range 64 {
 		for x := range 64 {

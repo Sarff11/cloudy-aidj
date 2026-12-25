@@ -177,7 +177,6 @@ func TestAlbumGroups(t *testing.T) {
 // An album chosen in the album index opens, all the list shows; 全部专辑 shows
 // them all again.
 func TestAlbumChosenInIndex(t *testing.T) {
-	var c0 = timeZero
 	a := newTestApp()
 	a.route = route{page: pageDownloads}
 	song := func(name, album string) music.Track {
@@ -191,13 +190,11 @@ func TestAlbumChosenInIndex(t *testing.T) {
 		t.Fatalf("%d songs, %d albums", len(got), len(v.all))
 	}
 	a.chooseAlbum(v, v.all[0].key)
-	a.albumMoved(c0) // as the next frame does
 	got := a.listShown(tracks)
 	if len(got) != 2 || got[0].Album.Name != "X" || len(v.groups) != 1 || v.groups[0].start != 0 || len(v.all) != 2 {
 		t.Fatalf("kept to X: %d songs, groups %+v", len(got), v.groups)
 	}
 	a.chooseAlbum(v, "")
-	a.albumMoved(c0)
 	if got := a.listShown(tracks); len(got) != 3 {
 		t.Fatalf("all again: %d", len(got))
 	}
@@ -331,6 +328,7 @@ func TestLocalPage(t *testing.T) {
 	a.lib.artDir = t.TempDir()
 	tt := ui.NewTester(a.view, 1200, 760)
 	a.open(route{page: pageLocal})
+	a.redraw()
 	tt.Frame()
 	if !tt.HasText("还没有添加本地音乐文件夹") {
 		t.Fatal("no folder, and the page does not ask for one")
@@ -338,12 +336,14 @@ func TestLocalPage(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "歌.mp3"), b, 0o644)
 	a.addLibraryFolder(dir)
+	a.redraw()
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("本地音乐") || len(a.lib.tracks) != 1 {
 		t.Fatalf("%d songs listed", len(a.lib.tracks))
 	}
 	a.plView.sort = sortArtist
+	a.redraw()
 	tt.Frame()
 	if !tt.HasText("1 张专辑 · 1 首 · 1 分钟") {
 		t.Error("no title over the artist's songs")

@@ -12,11 +12,7 @@ import (
 type moreState struct {
 	npCalm npCalmState // how long Now Playing has been left alone
 	// queue is the queue's popover over the player bar.
-	queue struct {
-		open bool
-		list ui.ListState
-		at   int // as app.queueAt
-	}
+	queue struct{ open bool }
 	// social is the comments of the album, playlist or podcast shown.
 	social pageSocial
 	// rowActs is the song whose row's buttons opened the menu open (#245).
@@ -41,13 +37,12 @@ type moreState struct {
 	// intro is the dialog of an introduction; introCache, the artists'.
 	intro      introView
 	introCache map[music.Ref]artistIntro
-	// The mini window's resize under way, when its wheel last turned the
-	// volume, and where its cover was laid out, for the morph to go to.
+	// The mini window's resize under way, and where its cover was laid
+	// out, for the morph to go to.
 	miniResize     miniResize
-	miniVolumeAt   time.Time
 	miniCoverAt    ui.Rect
-	miniCoverRound float32   // its corners
-	miniHoverAt    time.Time // when the pointer was last over the square
+	miniCoverRound float32 // its corners
+	miniLocking    bool    // its lock was just pressed, for the shackle to move
 	// miniMore is the mini window's panel, beside it (mini_more.go).
 	miniMore miniMore
 	// wiki is the 百科 of the song playing, for Now Playing.
@@ -58,11 +53,6 @@ type moreState struct {
 	// out, for the lyrics' type to grow with it.
 	npPaneW float32
 	// npPortrait is whether Now Playing was laid out tall, its cover and
-	// controls over the lyrics, and npHeadH how tall that head came out
-	// awake, for the lyrics under it to stay put as the view calms.
+	// controls over the lyrics.
 	npPortrait bool
-	npHeadH    float32
-	// volumeAt is when Now Playing's volume last moved, for its percent
-	// to show a moment (npVolume).
-	volumeAt time.Time
 }

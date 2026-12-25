@@ -5,10 +5,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
-	"github.com/nya-owo/cloudy/internal/music"
 )
 
 // The mini window can be dragged larger or smaller by its edges and
@@ -78,66 +78,44 @@ type miniResize struct {
 }
 
 // miniGrips are the mini window's edges and corners, which resize it.
-func (a *app) miniGrips(c *ui.Context) {
-	type grip struct {
+func (a *app) miniGrips() {
+	const thick, corner = miniGrip, miniCorner
+	r := &a.more.miniResize
+	for _, g := range []struct {
 		key                    string
 		left, top, horiz, vert bool
-		cursor                 ui.Cursor
-	}
-	grips := []grip{
-		{"n", false, true, false, true, ui.CursorResizeNS},
-		{"s", false, false, false, true, ui.CursorResizeNS},
-		{"w", true, false, true, false, ui.CursorResizeEW},
-		{"e", false, false, true, false, ui.CursorResizeEW},
-		{"nw", true, true, true, true, ui.CursorResizeNWSE},
-		{"se", false, false, true, true, ui.CursorResizeNWSE},
-		{"ne", false, true, true, true, ui.CursorResizeNESW},
-		{"sw", true, false, true, true, ui.CursorResizeNESW},
-	}
-	r := &a.more.miniResize
-	held := false
-	for _, g := range grips {
-		b := ui.ButtonBase(c.Key("grip-" + g.key)).Absolute().FocusRing(false).Cursor(g.cursor).Label("调整迷你窗口大小")
-		switch g.key {
-		case "n":
-			b.Top(0).Left(miniCorner).Right(miniCorner).Height(miniGrip)
-		case "s":
-			b.Bottom(0).Left(miniCorner).Right(miniCorner).Height(miniGrip)
-		case "w":
-			b.Left(0).Top(miniCorner).Bottom(miniCorner).Width(miniGrip)
-		case "e":
-			b.Right(0).Top(miniCorner).Bottom(miniCorner).Width(miniGrip)
-		case "nw":
-			b.Top(0).Left(0).Size(miniCorner, miniCorner)
-		case "se":
-			b.Bottom(0).Right(0).Size(miniCorner, miniCorner)
-		case "ne":
-			b.Top(0).Right(0).Size(miniCorner, miniCorner)
-		case "sw":
-			b.Bottom(0).Left(0).Size(miniCorner, miniCorner)
-		}
-		if b.DoubleClicked() {
-			// As it was at first.
-			a.setMiniBounds(a.miniBoundsFor(miniW, miniH, g.left, g.top))
-			a.settings.MiniW, a.settings.MiniH = 0, 0
-			a.settings.save()
-			continue
-		}
-		if !b.Pressed() || a.miniWin == nil {
-			continue
-		}
-		held = true
-		if r.key == "" {
-			a.startMiniResize(g.key, g.left, g.top, g.horiz, g.vert)
-		}
-	}
-	switch {
-	case r.key == "" || r.tracked:
-	case held:
-		a.miniResizeTo(mygo.Screen.CursorScreenPoint())
-		c.AnimationFrame()
-	default:
-		a.endMiniResize()
+		cursor                 s.CursorShape
+		at                     s.Attr
+	}{
+		{"n", false, true, false, true, s.CursorResizeNS, s.Of(s.Top(0), s.Left(corner), s.Right(corner), s.Height(thick))},
+		{"s", false, false, false, true, s.CursorResizeNS, s.Of(s.Bottom(0), s.Left(corner), s.Right(corner), s.Height(thick))},
+		{"w", true, false, true, false, s.CursorResizeEW, s.Of(s.Left(0), s.Top(corner), s.Bottom(corner), s.Width(thick))},
+		{"e", false, false, true, false, s.CursorResizeEW, s.Of(s.Right(0), s.Top(corner), s.Bottom(corner), s.Width(thick))},
+		{"nw", true, true, true, true, s.CursorResizeNWSE, s.Of(s.Top(0), s.Left(0), s.Width(corner), s.Height(corner))},
+		{"se", false, false, true, true, s.CursorResizeNWSE, s.Of(s.Bottom(0), s.Right(0), s.Width(corner), s.Height(corner))},
+		{"ne", false, true, true, true, s.CursorResizeNESW, s.Of(s.Top(0), s.Right(0), s.Width(corner), s.Height(corner))},
+		{"sw", true, false, true, true, s.CursorResizeNESW, s.Of(s.Bottom(0), s.Left(0), s.Width(corner), s.Height(corner))},
+	} {
+		ui.ButtonBase().Label("调整迷你窗口大小").FocusRing(false).
+			OnPointer(func(ev ui.PointerEvent) {
+				switch {
+				case ev.Button != 0 || a.miniWin == nil:
+				case ev.Kind == ui.PointerPress && ev.Clicks == 2:
+					// As it was at first.
+					a.endMiniResize()
+					a.setMiniBounds(a.miniBoundsFor(miniW, miniH, g.left, g.top))
+					a.settings.MiniW, a.settings.MiniH = 0, 0
+					a.settings.save()
+				case ev.Kind == ui.PointerPress && r.key == "":
+					a.startMiniResize(g.key, g.left, g.top, g.horiz, g.vert)
+				case r.key != g.key || r.tracked:
+				case ev.Kind == ui.PointerMove:
+					a.miniResizeTo(mygo.Screen.CursorScreenPoint())
+				case ev.Kind == ui.PointerRelease || ev.Kind == ui.PointerCancel:
+					a.endMiniResize()
+				}
+			}).
+			Style(s.Position(s.Absolute), s.Cursor(g.cursor), g.at)
 	}
 }
 
@@ -217,6 +195,7 @@ func (a *app) endMiniResize() {
 		a.settings.save()
 	}
 	*r = miniResize{gen: r.gen}
+	a.mini.changed()
 }
 
 // miniBoundsFor is the mini window at size w by h, keeping the edges that
@@ -241,59 +220,68 @@ func (a *app) setMiniBounds(b mygo.Rectangle) {
 	a.settings.MiniX, a.settings.MiniY = b.X, b.Y
 }
 
+// A miniView is the mini window's view, laid out one way.
+type miniView struct {
+	a *app
+	l *live
+	// w and h are the window's size; over, whether the pointer is on it;
+	// turned, whether the volume just changed there.
+	w, h   func() float32
+	over   *ui.Signal[bool]
+	turned *nFlash
+}
+
 // miniView is what plays, in small: over its cover's colors, as Now Playing,
 // with how far it has played and how loud along with what controls it.
-func (a *app) miniView(c *ui.Context) {
-	a.floatTheme(c)
-	a.followCover()
-	pl := a.pl
-	tr := pl.Current()
-	w, h := c.Size()
-	layout := miniLayoutOf(w, h)
-	root := ui.Box(c.Key("mini")).Fill().Radius(miniRadius(layout, h)).TextColor(white).
-		Background(a.miniSurface()).Border(1, white.Alpha(0.14))
-	locked := a.settings.MiniLocked
-	if !locked {
-		root.DragWindow()
-	}
-	over := root.Hovered()
-	root.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputPointerDown && ev.Button == 1 {
-			// Its panel, from anywhere on it: a narrow strip has no room
-			// for the gear. Taken here, not with RightClicked, which makes
-			// the window's handle a button that a press no longer moves.
-			miniRightClick(a)
-			return true
-		}
-		if a.scrollVolume(ev) {
-			a.more.miniVolumeAt = c.Now()
-			return true
-		}
-		return false
-	})
-	root.Children(func() {
-		switch layout {
-		case miniStrip:
-			a.miniStripView(c, tr, w, h, over)
-		case miniStandard:
-			a.miniStandardView(c, tr, w, over)
-		case miniCard:
-			a.miniCardView(c, tr, w, h, over)
-		default:
-			a.miniSquareView(c, tr, w, h, over)
-		}
-		if !locked {
-			a.miniGrips(c)
-		}
-	})
+func (a *app) miniView() {
+	l := newLive()
+	a.mini = l
+	// What is shared with the main window follows through l too.
+	livesIn(l)
+	a.nFloatTheme(l, true)
+	c := ui.Current()
+	size := c.Size()
+	v := &miniView{a: a, l: l, over: ui.NewSignal(false), turned: newFlash(),
+		w: func() float32 { return size.Get().Width }, h: func() float32 { return size.Get().Height }}
 	// ← and → go back and on there too.
-	a.seekKeys(c)
-	switch {
-	case layout >= miniCard && pl.Playing():
-		c.After(200 * time.Millisecond) // the line sung
-	case pl.Playing():
-		c.After(time.Second)
+	a.nSeekKeys()
+	type how struct {
+		layout miniLayout
+		locked bool // held where it is: no press moves it
 	}
+	ui.DynamicOn(from(l, func() how {
+		return how{miniLayoutOf(v.w(), v.h()), a.settings.MiniLocked}
+	}), func(now how) {
+		root := ui.Box().OnHover(v.over.Set).
+			// Its panel, from anywhere on it: a narrow strip has no room
+			// for the gear.
+			ContextMenu(noMenu).OnMenuPress(func(ui.Point) { miniRightClick(a) }).
+			OnScroll(func(ev ui.ScrollEvent) bool {
+				v.turned.touch()
+				defer l.changed()
+				return a.nScrollVolume(ev)
+			}).
+			Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(func() float32 { return miniRadius(now.layout, v.h()) }), s.TextColor(nWhite(1)),
+				s.Background(from(l, func() s.Color { a.followCover(); return a.miniSurface() })), s.BorderWidth(1), s.BorderColor(nWhite(0.14)))
+		if !now.locked {
+			root.DragWindow()
+		}
+		root.Children(func() {
+			switch now.layout {
+			case miniStrip:
+				v.strip()
+			case miniStandard:
+				v.standard()
+			case miniCard:
+				v.card()
+			default:
+				v.square()
+			}
+			if !now.locked {
+				a.miniGrips()
+			}
+		})
+	})
 }
 
 func miniRadius(l miniLayout, h float32) float32 {
@@ -313,177 +301,258 @@ func init() { restoreFromMini = (*app).closeMini }
 // tests count it.
 var miniRightClick = (*app).toggleMiniMore
 
-// miniCover is the cover at size: the disc, turning, while small; else the
+// cover is the cover at size: the disc, turning, while small; else the
 // cover, square. Hovered, it dims under the expand mark, and a click on it
 // goes back to the main window. As a button it is no handle of the window,
 // as the rest of it is: it does not move the window.
-func (a *app) miniCover(c *ui.Context, tr *music.Track, size float32, square bool) {
-	box := ui.ButtonBase(c.Key("mini-cover")).Size(size, size).Shrink(0).FocusRing(false).
-		Cursor(ui.CursorPointer).Label("迷你窗口封面")
-	a.more.miniCoverAt = box.LayoutBounds()
-	radius := size / 2
-	if square && tr != nil {
-		radius = 14
-	}
-	a.more.miniCoverRound = radius
-	if box.Clicked() {
-		restoreFromMini(a)
-	}
-	hovered := box.Hovered()
-	box.Children(func() {
+func (v *miniView) cover(size func() float32, square bool) {
+	a, over := v.a, ui.NewSignal(false)
+	box := ui.ButtonBase().Label("迷你窗口封面").FocusRing(false).OnClick(func() { restoreFromMini(a) }).OnHover(over.Set).
+		Style(s.Width(size), s.Height(size), s.Shrink(0), s.Cursor(s.CursorPointer))
+	kind := from(v.l, func() string {
 		switch {
-		case tr == nil:
-			ui.Box(c).Size(size, size).Radius(999).Center().Background(white.Alpha(0.08)).Children(func() { markView(c, size*0.72, white.Alpha(.4)) })
+		case a.pl.Current() == nil:
+			return "none"
 		case square:
-			ui.Box(c).Size(size, size).Radius(14).Shadow(0, 8, 24, -6, ui.RGBA(0, 0, 0, 0.45)).Children(func() {
-				a.coverFill(c, tr.Album.ImageURL, miniArtPx(size, size), 14)
-			})
+			return "square"
 		case !a.miniSpins():
 			// Still, as chosen, or as motion is less (#204).
-			a.cover(c, tr.Album.ImageURL, 120, size, size/2)
-		default:
-			frame := discSmooth
-			if size < 60 {
-				frame = discFrame
+			return "still"
+		}
+		return "disc"
+	})
+	radius := func() float32 {
+		if kind() == "square" {
+			return 14
+		}
+		return size() / 2
+	}
+	// Where it is, for the player to fly to and from.
+	box.Draw(func(*ui.Painter, ui.Rect) {
+		a.more.miniCoverAt, a.more.miniCoverRound = ui.Rect(box.LayoutBounds()), radius()
+	})
+	ui.Effect(func() { radius(); box.Repaint() })
+	box.Children(func() {
+		ui.DynamicOn(kind, func(kind string) {
+			px := func() int { return 120 }
+			look := s.Of(s.Width(size), s.Height(size), s.Radius(radius))
+			switch kind {
+			case "none":
+				ui.Box().Style(look, s.Align(s.Center), s.Justify(s.Center), s.Background(nWhite(0.08))).Children(func() {
+					nMark(func() float32 { return size() * 0.72 }, nWhite(0.4))
+				})
+				return
+			case "disc":
+				a.nDisc(v.l, a.pl.Current, size, func() time.Duration {
+					if size() < 60 {
+						return discFrame
+					}
+					return discSmooth
+				})
+				return
+			case "square":
+				look = s.Of(look, s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Spread: -6, Color: s.RGBA(0, 0, 0, 0.45)}))
+				px = func() int { return miniArtPx(size(), size()) }
 			}
-			a.barDisc(c, tr, size, frame)
-		}
-		if hovered {
-			mark := min(24, max(16, size*0.28))
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radius).Center().PassThrough().
-				Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(white).Children(func() {
-				ui.Icon(c, iconExpand).Size(mark, mark)
+			ui.Box().Style(look, s.Background(from(v.l, func() s.Color { return a.pal.hover }))).Children(func() {
+				a.nCoverFill(v.l, from(v.l, a.shownCover), px, radius)
 			})
-		}
+		})
+		ui.Show(over.Get, func() {
+			mark := func() float32 { return min(24, max(16, size()*0.28)) }
+			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Insets(0), s.Radius(radius), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(s.RGBA(0, 0, 0, 0.35))).Children(func() {
+				ui.Icon(iconExpand).Style(s.Width(mark), s.Height(mark), s.TextColor(nWhite(1)))
+			})
+		})
 	})
 }
 
-// miniTitle is the title and the artists, or the volume's percent in the
+// title is the title and the artists, or the volume's percent in the
 // artists' place while the wheel turns it, where there is no slider.
-func (a *app) miniTitle(c *ui.Context, tr *music.Track, size float32, percent bool) {
-	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-		name, sub := "未在播放", ""
-		if tr != nil {
-			name, sub = tr.Name, firstArtist(tr)
-		}
-		a.marqueeLine(c, "mini-title", name, size, 700, 0)
-		if percent {
-			if since := c.Now().Sub(a.more.miniVolumeAt); !a.more.miniVolumeAt.IsZero() && since < volumeShown {
-				c.After(volumeShown - since)
-				sub = fmt.Sprintf("音量 %d%%", int(a.volume*100+0.5))
+func (v *miniView) title(size func() float32, percent func() bool) {
+	a := v.a
+	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+		a.marqueeLine("mini-title", func() string {
+			if tr := a.pl.Current(); tr != nil {
+				return tr.Name
 			}
+			return "未在播放"
+		}, size, 700, 0)
+		ui.Text(from(v.l, func() string {
+			if percent() && v.turned.on.Get() {
+				return fmt.Sprintf("音量 %d%%", int(a.volume*100+0.5))
+			}
+			if tr := a.pl.Current(); tr != nil {
+				return firstArtist(tr)
+			}
+			return ""
+		})).Style(s.FontSize(func() float32 { return size() * 0.86 }), s.TextColor(nWhite(0.62)), s.SingleLine(true))
+	})
+}
+
+// ink is the color of the buttons at the window's corner: faint until the
+// pointer is over it, or as on says.
+func (v *miniView) ink(over, on func() bool) func() s.Color {
+	return from(v.l, func() s.Color {
+		switch {
+		case on():
+			return miniOnInk
+		case over():
+			return white.Alpha(0.85)
 		}
-		ui.Text(c, sub).FontSize(size * 0.86).TextColor(white.Alpha(0.62)).SingleLine()
+		return white.Alpha(0.35)
 	})
 }
 
-// miniBack goes back to the main window, after the lock if lock and the
-// gear of its panel if gear.
-func (a *app) miniBack(c *ui.Context, over, lock, gear bool) {
-	if lock {
-		a.miniLock(c, over)
-	}
-	if gear {
-		a.miniGear(c, over)
-	}
-	ink := white.Alpha(0.35)
-	if over {
-		ink = white.Alpha(0.85)
-	}
-	if iconButton(c.Key("back"), iconExpand, 14, ink, "回到主窗口").Size(26, 26).Shrink(0).Tooltip("回到主窗口").Clicked() {
-		a.closeMini()
-	}
+// back goes back to the main window, after the lock where lock says there is
+// room and the gear of its panel where gear does.
+func (v *miniView) back(over, lock, gear func() bool) {
+	a := v.a
+	size := s.Of(s.Width(26), s.Height(26))
+	ui.Show(lock, func() { v.lock(over) })
+	ui.Show(gear, func() {
+		open := func() bool { return a.more.miniMore.win != nil }
+		a.nIconButton(just(iconSettings), just(float32(14)), v.ink(over, open), says("迷你窗口设置"), a.did(a.toggleMiniMore)).
+			Style(size).Tooltip("设置")
+	})
+	a.nIconButton(just(iconExpand), just(float32(14)), v.ink(over, just(false)), says("回到主窗口"), a.did(a.closeMini)).
+		Style(size).Tooltip("回到主窗口")
 }
 
-// miniControls are previous, play and next, then as room allows the heart
+// lock holds the mini window where it is, at its size, or lets it go
+// (#196): in the place the pin had, which went into the panel. Its
+// buttons work all the same.
+func (v *miniView) lock(over func() bool) {
+	a := v.a
+	locked := func() bool { return a.settings.MiniLocked }
+	tip := from(v.l, func() string {
+		if locked() {
+			return "解除锁定"
+		}
+		return "锁定位置和大小"
+	})
+	// The shackle closes or opens as the icon changes, on a little spring:
+	// the window's view is made anew with it, no handle any more or again.
+	pop := ui.NewAnimated(1, ui.Snappy)
+	if a.more.miniLocking {
+		a.more.miniLocking = false
+		pop.Jump(0.7)
+		pop.Set(1)
+	}
+	a.nRoundButton(just(float32(26)), v.ink(over, locked), tip, a.did(func() {
+		a.settings.MiniLocked = !a.settings.MiniLocked
+		a.settings.save()
+		a.more.miniLocking = true
+	}), func() {
+		ui.Icon(from(v.l, func() *ui.SVG {
+			if locked() {
+				return iconLock
+			}
+			return iconUnlock
+		})).Style(s.Width(13), s.Height(13), ui.LivePose(func() s.Transform { return s.Transform{Scale: pop.Get()} }))
+	}).Tooltip(tip)
+}
+
+// controls are previous, play and next, then as room allows the heart
 // and the lyrics on the desktop.
-func (a *app) miniControls(c *ui.Context, tr *music.Track, scale float32, extras bool) {
-	pl := a.pl
-	bw, bh := 30*scale, 28*scale
-	if iconButton(c.Key("prev"), iconPrev, 14*scale, white, "上一首").Size(bw, bh).Clicked() {
-		pl.Prev()
-	}
-	if playButton(c.Key("play"), pl.Playing(), 18*scale, white).Size(bw, bh).Clicked() {
-		pl.TogglePlay()
-	}
-	if iconButton(c.Key("next"), iconNext, 14*scale, white, "下一首").Size(bw, bh).Clicked() {
-		pl.Next()
-	}
-	if !extras {
-		return
-	}
-	if tr != nil && tr.LocalPath == "" {
-		a.heartButton(c.Key("like"), tr, 14*scale, white, ui.Hex("#ff3b43"), iconHeart, iconHeartFill).Size(bw, bh)
-	}
-	desk, tip := white.Alpha(0.45), "打开桌面歌词"
-	if a.settings.DeskLyrics {
-		desk, tip = white, "关闭桌面歌词"
-	}
-	if iconButton(c.Key("desk"), iconSubtitles, 14*scale, desk, tip).Size(bw, bh).Clicked() {
-		a.toggleDeskLyrics()
-	}
-}
-
-// miniVolume is the speaker and the slider, width wide in all.
-func (a *app) miniVolume(c *ui.Context, width float32) {
-	ui.Row(c.Key("mini-volume")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
-		a.muteButton(c, white.Alpha(0.75))
-		a.volumeBar(c, "mini-volume-bar", max(48, width-36), white.Alpha(0.75), white.Alpha(0.18), white.Alpha(0.9),
-			&a.more.miniVolumeAt, a.miniSurface().Alpha(0.92))
+func (v *miniView) controls(scale func() float32, extras func() bool) {
+	a := v.a
+	by := func(k float32) func() float32 { return func() float32 { return k * scale() } }
+	size := s.Of(s.Width(by(30)), s.Height(by(28)))
+	ink := just(white)
+	a.nIconButton(just(iconPrev), by(14), ink, says("上一首"), a.did(a.pl.Prev)).Style(size)
+	a.nPlayButton(v.l, by(18), ink).Style(size)
+	a.nIconButton(just(iconNext), by(14), ink, says("下一首"), a.did(a.pl.Next)).Style(size)
+	ui.Show(from(v.l, func() bool { tr := a.pl.Current(); return extras() && tr != nil && tr.LocalPath == "" }), func() {
+		a.nLikeButton(v.l, a.pl.Current, by(14), ink, just(s.Hex("#ff3b43"))).Style(size)
+	})
+	ui.Show(extras, func() {
+		on := from(v.l, func() bool { return a.settings.DeskLyrics })
+		tip := func() string {
+			if on() {
+				return "关闭桌面歌词"
+			}
+			return "打开桌面歌词"
+		}
+		a.nIconButton(just(iconSubtitles), by(14), func() s.Color {
+			if on() {
+				return white
+			}
+			return white.Alpha(0.45)
+		}, tip, a.did(a.toggleDeskLyrics)).Style(size)
 	})
 }
 
-func (a *app) miniScrubber(c *ui.Context) ui.Element {
-	return a.scrubber(c.Key("mini-scrub"), &a.miniScrub, white.Alpha(0.18), white.Alpha(0.85), 14, ui.Color{})
-}
-
-// miniStripView is the strip: everything in a row.
-func (a *app) miniStripView(c *ui.Context, tr *music.Track, w, h float32, over bool) {
-	disc := h - 20
-	ui.Row(c.Key("strip")).Fill().Padding(0, 12, 0, 10).Gap(10).AlignItems(ui.Center).Children(func() {
-		a.miniCover(c, tr, disc, false)
-		a.miniTitle(c, tr, 13.5, true)
-		ui.Row(c).Gap(0).AlignItems(ui.Center).Shrink(0).Children(func() {
-			a.miniControls(c, tr, 1, w >= 380)
-		})
-		a.miniBack(c, over, w >= 340, w >= 300)
+// volume is the speaker and the slider, width wide in all.
+func (v *miniView) volume(width func() float32) {
+	a, ink := v.a, just(white.Alpha(0.75))
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Shrink(0)).Children(func() {
+		a.nMuteButton(v.l, ink)
+		a.nVolumeBar(v.l, func() float32 { return max(48, width()-36) }, ink, just(white.Alpha(0.18)), just(white.Alpha(0.9)),
+			from(v.l, func() s.Color { return a.miniSurface().Alpha(0.92) }), v.turned)
 	})
-	a.miniScrubber(c).Absolute().Left(h / 2).Right(h / 2).Bottom(-3)
 }
 
-// miniStandardView is the mini window as it always was.
-func (a *app) miniStandardView(c *ui.Context, tr *music.Track, w float32, over bool) {
-	ui.Row(c.Key("top")).Absolute().Top(12).Left(14).Right(12).Gap(13).AlignItems(ui.Start).Children(func() {
-		a.miniCover(c, tr, miniDisc, false)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
-				a.miniTitle(c, tr, 14, w < 380)
-				a.miniBack(c, over, true, true)
+func (v *miniView) scrubber() ui.Element {
+	a := v.a
+	return a.nScrubber(v.l, &a.miniScrub, a.nTicks(v.l, false), just(white.Alpha(0.18)), just(white.Alpha(0.85)), just(s.Color{}), 14)
+}
+
+// strip is the strip: everything in a row.
+func (v *miniView) strip() {
+	from := func(w float32) func() bool { return func() bool { return v.w() >= w } }
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 12, 0, 10), s.Gap(10), s.Align(s.Center)).Children(func() {
+		v.cover(func() float32 { return v.h() - 20 }, false)
+		v.title(just(float32(13.5)), just(true))
+		ui.Row().Style(s.Align(s.Center), s.Shrink(0)).Children(func() { v.controls(just(float32(1)), from(380)) })
+		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Shrink(0)).Children(func() { v.back(v.over.Get, from(340), from(300)) })
+	})
+	round := func() float32 { return v.h() / 2 }
+	v.scrubber().Style(s.Position(s.Absolute), s.Left(round), s.Right(round), s.Bottom(-3-scrubTouch), s.Margin(0))
+}
+
+// standard is the mini window as it always was.
+func (v *miniView) standard() {
+	yes := just(true)
+	ui.Row().Style(s.Position(s.Absolute), s.Top(12), s.Left(14), s.Right(12), s.Gap(13), s.Align(s.Start)).Children(func() {
+		v.cover(just(float32(miniDisc)), false)
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Start)).Children(func() {
+				v.title(just(float32(14)), func() bool { return v.w() < 380 })
+				v.back(v.over.Get, yes, yes)
 			})
-			ui.Row(c).Gap(2).AlignItems(ui.Center).Margin(3, 0, 0, -6).Children(func() {
-				a.miniControls(c, tr, 1, w >= 330)
-				if w >= 380 {
-					ui.Spacer(c)
-					a.miniVolume(c, min(128, w-330))
-				}
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Margin(3, 0, 0, -6)).Children(func() {
+				v.controls(just(float32(1)), func() bool { return v.w() >= 330 })
+				ui.Show(func() bool { return v.w() >= 380 }, func() {
+					ui.Spacer()
+					v.volume(func() float32 { return min(128, v.w()-330) })
+				})
 			})
 		})
 	})
-	a.miniScrubber(c).Absolute().Left(18).Right(18).Bottom(5)
+	v.scrubber().Style(s.Position(s.Absolute), s.Left(18), s.Right(18), s.Bottom(5-scrubTouch), s.Margin(0))
 }
 
-// miniLyric is the line sung, and under it what 原文下方 asks for or the
+// lyric is the line sung, and under it what 原文下方 asks for or the
 // one after it.
-func (a *app) miniLyric(c *ui.Context, tr *music.Track, size float32, center bool) {
-	main, next := "", ""
-	if tr != nil {
+func (v *miniView) lyric(size func() float32, center bool) {
+	a := v.a
+	sung := a.nLyricTick(v.l)
+	pair := ui.NewMemo(from(v.l, func() [2]string {
+		sung()
+		tr := a.pl.Current()
+		if tr == nil {
+			return [2]string{}
+		}
 		lines, _ := a.shownLyrics()
-		main, next, _ = a.lyricPair(lines)
+		main, next, _ := a.lyricPair(lines)
 		if main == "" && next == "" {
 			main = tr.Album.Name
 		}
-	}
-	a.lyricLines(c, "mini-lyric", main, next, size, 4, 8, center)
+		return [2]string{main, next}
+	}))
+	a.nLyricLines(v.l, func() string { return pair.Get()[0] }, func() string { return pair.Get()[1] }, size, 4, 8, center)
 }
 
 // lyricPair is what the mini window and the analysis show of lines where
@@ -513,126 +582,120 @@ func (a *app) lyricPair(lines []lyrics.Line) (main, next string, cur int) {
 	return l.Text, "", cur
 }
 
-// lyricLines shows main, large, and next under it, smaller and faint, as
+// nLyricLines shows main, large, and next under it, smaller and faint, as
 // the mini window has them: a new line rises rise into place as the one
 // before rises away, and the line under it changes along. Centered, a long
 // line takes two lines rather than ending in an ellipsis.
-func (a *app) lyricLines(c *ui.Context, key, main, next string, size, gap, rise float32, center bool) ui.Element {
-	col := ui.Column(c.Key(key)).Gap(gap).MinWidth(0).AlignItems(ui.Stretch)
-	a.lyricFace(col)
-	col.Children(func() {
-		line := ui.Text(c.Key(main), main).FontSize(size).FontWeight(700).TextColor(white.Alpha(0.95)).
-			Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Y: rise}, Exit: &ui.Motion{Y: -rise}})
-		after := ui.Text(c.Key("next"+next), next).FontSize(size * 0.78).TextColor(white.Alpha(0.5))
+func (a *app) nLyricLines(l *live, main, next func() string, size func() float32, gap, rise float32, center bool) ui.Element {
+	lay := func(size func() float32, lines int) s.Attr {
 		if center {
-			line.TextAlign(ui.Center).MaxLines(2).LineHeight(1.3)
-			after.TextAlign(ui.Center).MaxLines(1)
-		} else {
-			line.SingleLine()
-			after.SingleLine()
+			return s.Of(s.FontSize(size), s.TextAlign(s.Center), s.MaxLines(lines))
 		}
+		return s.Of(s.FontSize(size), s.SingleLine(true))
+	}
+	return ui.Column().Style(s.Gap(gap), s.MinWidth(0), s.Font(from(l, a.lyricFamily))).Children(func() {
+		ui.DynamicOn(main, func(text string) {
+			ui.Text(text).Style(lay(size, 2), s.FontWeight(700), s.TextColor(nWhite(0.95)),
+				ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: nPop}),
+				s.Enter(s.Opacity(0), s.Y(rise)), s.Exit(s.Opacity(0), s.Y(-rise)))
+		})
+		ui.Text(next).Style(lay(func() float32 { return size() * 0.78 }, 1), s.TextColor(nWhite(0.5)))
 	})
-	return col
 }
 
-// miniCardView is the card: the cover beside all the rest.
-func (a *app) miniCardView(c *ui.Context, tr *music.Track, w, h float32, over bool) {
-	side := min(h-32, w*0.42, 300)
-	scale := min(1.3, max(1, h/220))
-	ui.Row(c.Key("card")).Fill().Padding(16, 18, 16, 16).Gap(18).AlignItems(ui.Center).Children(func() {
-		a.miniCover(c, tr, side, true)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Height(side).Gap(0).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
-				a.miniTitle(c, tr, 16*scale, false)
-				a.miniBack(c, over, true, true)
+// card is the card: the cover beside all the rest.
+func (v *miniView) card() {
+	yes := just(true)
+	side := func() float32 { return min(v.h()-32, v.w()*0.42, 300) }
+	scale := func() float32 { return min(1.3, max(1, v.h()/220)) }
+	by := func(k float32) func() float32 { return func() float32 { return k * scale() } }
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16, 18, 16, 16), s.Gap(18), s.Align(s.Center)).Children(func() {
+		v.cover(side, true)
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(side)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Start)).Children(func() {
+				v.title(by(16), just(false))
+				v.back(v.over.Get, yes, yes)
 			})
-			ui.Spacer(c)
-			a.miniLyric(c, tr, 15*scale, false)
-			ui.Spacer(c)
-			ui.Row(c).Gap(2).AlignItems(ui.Center).Margin(0, 0, 4, -6).Children(func() {
-				a.miniControls(c, tr, scale, true)
-				ui.Spacer(c)
-			})
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				a.miniScrubber(c).Grow(1)
-				if w-side >= 330 {
-					a.miniVolume(c, 120)
-				}
-			})
+			ui.Spacer()
+			v.lyric(by(15), false)
+			ui.Spacer()
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Margin(0, 0, 4, -6)).Children(func() { v.controls(scale, yes) })
+			v.foot(func() bool { return v.w()-side() >= 330 }, 120)
 		})
 	})
 }
 
-// miniSquareView is the square: the cover filling it, the rest over its
+// foot is the progress, and the volume beside it, wide wide, where there is
+// room.
+func (v *miniView) foot(room func() bool, wide float32) {
+	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+		v.scrubber().Style(s.Grow(1))
+		ui.Show(room, func() { v.volume(just(wide)) })
+	})
+}
+
+// square is the square: the cover filling it, the rest over its
 // foot, on a shade that keeps it legible. A moment after the pointer leaves
 // it, all but the lyrics fade away and the lyrics settle, larger and in the
 // middle, low on the cover, as an album's sleeve would set them; the
 // pointer coming back brings the rest back at once.
-func (a *app) miniSquareView(c *ui.Context, tr *music.Track, w, h float32, over bool) {
-	now := c.Now()
-	if over || a.more.miniResize.key != "" {
-		a.more.miniHoverAt = now
+func (v *miniView) square() {
+	a, l, c := v.a, v.l, ui.Current()
+	k := ui.NewAnimated(0, ui.Animation{NonMotion: true})
+	idle := func(is bool) {
+		dur := 520 * time.Millisecond
+		if !is {
+			dur = 220 * time.Millisecond // back at once for the pointer
+		}
+		k.Animate(b2f(is), ui.Animation{Duration: dur, Ease: ui.EaseInOut, NonMotion: true})
 	}
-	idle := false
-	if since := now.Sub(a.more.miniHoverAt); !a.more.miniHoverAt.IsZero() && since >= miniIdleAfter {
-		idle = true
-	} else if !over {
-		c.After(miniIdleAfter - since)
-	}
-	if a.more.miniHoverAt.IsZero() {
-		a.more.miniHoverAt = now
-		c.After(miniIdleAfter)
-	}
-	anim := ui.Box(c.Key("square-idle")).Absolute().Size(0, 0).PassThrough()
-	target := float32(0)
-	if idle {
-		target = 1
-	}
-	dur := 520 * time.Millisecond
-	if !idle {
-		dur = 220 * time.Millisecond // back at once for the pointer
-	}
-	k := anim.AnimateTo("k", target, ui.Animation{Duration: dur, Ease: ui.EaseInOut})
+	stop := func() {}
+	ui.Watch(func() bool { l.rev.Get(); return v.over.Get() || a.more.miniResize.key != "" }, func(busy, _ bool) {
+		stop()
+		stop = func() {}
+		if busy {
+			idle(false)
+			return
+		}
+		stop = c.After(miniIdleAfter, func() { idle(true) })
+	})
 
-	if tr != nil {
-		ui.Box(c.Key("square-art")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(26).PassThrough().Children(func() {
-			a.coverFill(c, tr.Album.ImageURL, miniArtPx(w, h), 26)
-		})
-		a.more.miniCoverAt, a.more.miniCoverRound = ui.Rect{X: 0, Y: 0, W: w, H: h}, 26
-	}
-	ui.Box(c.Key("square-shade")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(26).PassThrough().
-		Draw(func(p *ui.Painter, r ui.Rect) { drawSquareShade(p, r, k) })
+	full := s.Of(s.Position(s.Absolute), s.Insets(0), s.Radius(26))
+	art := ui.Box().PassThrough(true).Style(full)
+	art.Draw(func(*ui.Painter, ui.Rect) {
+		if a.pl.Current() != nil {
+			a.more.miniCoverAt, a.more.miniCoverRound = ui.Rect(art.LayoutBounds()), 26
+		}
+	})
+	art.Children(func() {
+		a.nCoverFill(l, from(l, a.shownCover), func() int { return miniArtPx(v.w(), v.h()) }, just(float32(26)))
+	})
+	shade := ui.Box().PassThrough(true).Style(full)
+	shade.Draw(drawn(func(p painter, r ui.Rect) { drawSquareShade(p, r, k.Peek(), 1) }))
+	ui.Effect(func() { k.Get(); shade.Repaint() })
 
-	scale := min(1.3, max(1, w/300))
-	rest := 1 - k
-	if rest > 0.01 {
-		ui.Row(c).Absolute().Top(10).Right(10).Opacity(rest).Children(func() { a.miniBack(c, true, true, true) })
-		ui.Column(c.Key("square-foot")).Absolute().Left(18).Right(18).Bottom(14).Gap(6).AlignItems(ui.Stretch).
-			Opacity(rest).Translate(0, 10*k).Children(func() {
-			a.miniTitle(c, tr, 17*scale, false)
-			if h >= 260 {
-				a.miniLyric(c, tr, 14*scale, false)
-			}
-			ui.Row(c).Gap(2).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				a.miniControls(c, tr, scale, true)
-			})
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				a.miniScrubber(c).Grow(1)
-				if w >= 340 {
-					a.miniVolume(c, 110)
-				}
-			})
+	yes := just(true)
+	scale := func() float32 { return min(1.3, max(1, v.w()/300)) }
+	by := func(k float32) func() float32 { return func() float32 { return k * scale() } }
+	rest := func() float32 { return 1 - k.Get() }
+	ui.Show(func() bool { return rest() > 0.01 }, func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Top(10), s.Right(10), ui.LiveOpacity(rest)).Children(func() { v.back(yes, yes, yes) })
+		ui.Column().Style(s.Position(s.Absolute), s.Left(18), s.Right(18), s.Bottom(14), s.Gap(6), ui.LiveOpacity(rest),
+			ui.LivePose(func() s.Transform { return s.Transform{Y: 10 * k.Get()} })).Children(func() {
+			v.title(by(17), just(false))
+			ui.Show(func() bool { return v.h() >= 260 }, func() { v.lyric(by(14), false) })
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Justify(s.Center)).Children(func() { v.controls(scale, yes) })
+			v.foot(func() bool { return v.w() >= 340 }, 110)
 		})
-	}
-	if k > 0.01 {
+	})
+	ui.Show(func() bool { return k.Get() > 0.01 }, func() {
 		// Alone, the lyrics: centered, low, and a size larger, rising into
 		// place as the rest goes, straight on the cover, with nothing under
 		// them.
-		ui.Column(c.Key("square-lyric")).Absolute().Left(22).Right(22).Bottom(h*0.1+8).AlignItems(ui.Center).
-			Opacity(k).Translate(0, 14*(1-k)).PassThrough().Children(func() {
-			a.miniLyric(c, tr, 19*scale, true)
-		})
-	}
+		ui.Column().PassThrough(true).Style(s.Position(s.Absolute), s.Left(22), s.Right(22), s.Bottom(func() float32 { return v.h()*0.1 + 8 }),
+			s.Align(s.Center), ui.LiveOpacity(k), ui.LivePose(func() s.Transform { return s.Transform{Y: 14 * rest()} })).
+			Children(func() { v.lyric(by(19), true) })
+	})
 }
 
 // miniIdleAfter is how long after the pointer leaves the square that all
@@ -641,14 +704,14 @@ const miniIdleAfter = 1500 * time.Millisecond
 
 // drawSquareShade darkens the cover of the square where things are over it:
 // its top a little, for its buttons, and its foot, for the rest. Idle (k
-// 1), with only the lyrics over it, nothing: the cover shows as it is.
-func drawSquareShade(p *ui.Painter, r ui.Rect, k float32) {
-	top := 0.25 * (1 - k)
-	mid := 0.15 * (1 - k)
-	foot := 0.78 * (1 - k)
+// 1), with only the lyrics over it, nothing: the cover shows as it is. alpha is
+// how opaque it is.
+func drawSquareShade(p painter, r ui.Rect, k, alpha float32) {
+	dark := alpha * (1 - k)
+	top, mid, foot := 0.25*dark, 0.15*dark, 0.78*dark
 	p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-		{Color: ui.RGBA(0, 0, 0, top), At: 0}, {Color: ui.RGBA(0, 0, 0, 0), At: 0.22},
-		{Color: ui.RGBA(0, 0, 0, mid), At: lerp(0.42, 0.55, k)}, {Color: ui.RGBA(0, 0, 0, foot), At: 1},
+		{Color: s.RGBA(0, 0, 0, top), At: 0}, {Color: s.RGBA(0, 0, 0, 0), At: 0.22},
+		{Color: s.RGBA(0, 0, 0, mid), At: lerp(0.42, 0.55, k)}, {Color: s.RGBA(0, 0, 0, foot), At: 1},
 	}}, 26)
 }
 
@@ -684,46 +747,7 @@ func (a *app) sinkMini() {
 
 // miniOnInk is the ink of the mini window's buttons for what is on: the
 // lock locked, the panel open.
-var miniOnInk = ui.Hex("#7cc4ff")
-
-// miniLock holds the mini window where it is, at its size, or lets it go
-// (#196): in the place the pin had, which went into the panel. Its
-// buttons work all the same.
-func (a *app) miniLock(c *ui.Context, over bool) {
-	ink, tip, icon := white.Alpha(0.35), "锁定位置和大小", iconUnlock
-	if over {
-		ink = white.Alpha(0.85)
-	}
-	if a.settings.MiniLocked {
-		ink, tip, icon = miniOnInk, "解除锁定", iconLock
-	}
-	lock := roundButton(c.Key("lock"), 13, ink, tip).Size(26, 26).Shrink(0).Tooltip(tip)
-	lock.Children(func() {
-		// The shackle closes or opens as the icon changes, on a little
-		// spring, the old one fading.
-		ui.Icon(c.Key(icon), icon).Size(13, 13).
-			Transition(ui.ElementTransition{Animation: &motionPress, Enter: &ui.Motion{Scale: 0.7}, Exit: &ui.Motion{Scale: 0.7}})
-	})
-	if lock.Clicked() {
-		a.settings.MiniLocked = !a.settings.MiniLocked
-		a.settings.save()
-	}
-}
-
-// miniGear opens the mini window's panel, or closes it.
-func (a *app) miniGear(c *ui.Context, over bool) {
-	ink := white.Alpha(0.35)
-	if over {
-		ink = white.Alpha(0.85)
-	}
-	if a.more.miniMore.win != nil {
-		ink = miniOnInk
-	}
-	gear := iconButton(c.Key("gear"), iconSettings, 14, ink, "迷你窗口设置").Size(26, 26).Shrink(0).Tooltip("设置")
-	if gear.Clicked() {
-		a.toggleMiniMore()
-	}
-}
+var miniOnInk = s.Hex("#7cc4ff")
 
 // miniSpins reports whether the mini window's record turns: unless kept
 // still, as the bar's, with full motion.

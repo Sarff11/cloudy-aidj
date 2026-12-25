@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -15,59 +16,82 @@ import (
 // with album, a link to its album. An artist NetEase has no page for,
 // credited by name alone, is plain text. An episode's host and podcast,
 // in its artists' and album's place, link to the podcast's page.
-func (a *app) artistLinks(c *ui.Context, tr *music.Track, color, hover ui.Color, album ...bool) ui.Element {
-	var show music.Ref
-	if tr.ShowID != "" {
-		show = music.Ref{Source: tr.Source, ID: tr.ShowID}
-	}
-	return a.creditLinks(c, color, hover, len(tr.Artists), func(i int) (string, music.Ref) {
-		ar := tr.Artists[i]
-		if ar.ID == "" {
-			return ar.Name, music.Ref{}
-		}
-		return ar.Name, music.Ref{Source: tr.Source, ID: ar.ID}
-	}, show, tr.Album.Name, albumRef(tr), len(album) > 0 && album[0])
+func (a *app) artistLinks(tr func() *music.Track, color, hover s.Color, album ...bool) ui.Element {
+	return ui.RichText(func() {
+		by(func() creditsKey { return creditsOf(tr()) }, func(creditsKey) {
+			tr := ui.Untrack(tr)
+			if tr == nil {
+				return
+			}
+			var show music.Ref
+			if tr.ShowID != "" {
+				show = music.Ref{Source: tr.Source, ID: tr.ShowID}
+			}
+			a.creditLinks(color, hover, len(tr.Artists), func(i int) (string, music.Ref) {
+				ar := tr.Artists[i]
+				if ar.ID == "" {
+					return ar.Name, music.Ref{}
+				}
+				return ar.Name, music.Ref{Source: tr.Source, ID: ar.ID}
+			}, show, tr.Album.Name, albumRef(tr), len(album) > 0 && album[0])
+		})
+	}).Style(s.TextColor(color))
 }
 
-func (a *app) creditLinks(c *ui.Context, color, hover ui.Color, n int, artist func(int) (string, music.Ref), show music.Ref, title string, record music.Ref, album bool) ui.Element {
+// creditsKey is what the credits of a track are made from: another of it,
+// and they are made anew.
+type creditsKey struct {
+	track music.TrackKey
+	names string
+	album string
+	show  string
+	ids   string
+}
+
+func creditsOf(tr *music.Track) creditsKey {
+	if tr == nil {
+		return creditsKey{}
+	}
+	k := creditsKey{track: tr.Key(), names: tr.ArtistNames(), album: tr.Album.ID + "|" + tr.Album.Name, show: tr.ShowID}
+	for _, ar := range tr.Artists {
+		k.ids += ar.ID + "|"
+	}
+	return k
+}
+
+// creditLinks are the runs of artistLinks, inside a RichText.
+func (a *app) creditLinks(color, hover s.Color, n int, artist func(int) (string, music.Ref), show music.Ref, title string, record music.Ref, album bool) {
 	podcast := route{page: pagePodcast, ref: show}
-	return ui.RichText(c).TextColor(color).Children(func() {
-		for i := range n {
-			name, ref := artist(i)
-			if i > 0 {
-				ui.Text(c, ", ")
-			}
-			switch {
-			case !show.IsZero():
-				a.link(c.Key(i), name, color, hover, podcast)
-			case !ref.IsZero():
-				a.link(c.Key(i), name, color, hover, route{page: pageArtist, ref: ref})
-			default:
-				ui.Text(c, name)
-			}
+	for i := range n {
+		name, ref := artist(i)
+		if i > 0 {
+			ui.Text(", ")
 		}
-		if album && title != "" {
-			ui.Text(c, " — ")
-			switch {
-			case !show.IsZero():
-				a.link(c.Key("album"), title, color, hover, podcast)
-			case !record.IsZero():
-				a.link(c.Key("album"), title, color, hover, route{page: pageAlbum, ref: record})
-			default:
-				ui.Text(c, title)
-			}
+		switch {
+		case !show.IsZero():
+			a.link(name, color, hover, podcast)
+		case !ref.IsZero():
+			a.link(name, color, hover, route{page: pageArtist, ref: ref})
+		default:
+			ui.Text(name)
 		}
-	})
+	}
+	if album && title != "" {
+		ui.Text(" — ")
+		switch {
+		case !show.IsZero():
+			a.link(title, color, hover, podcast)
+		case !record.IsZero():
+			a.link(title, color, hover, route{page: pageAlbum, ref: record})
+		default:
+			ui.Text(title)
+		}
+	}
 }
 
 // link is text in a RichText that opens a page.
-func (a *app) link(c *ui.Context, text string, color, hover ui.Color, r route) {
-	link := ui.Link(c, text, "").TextColor(color)
-	if link.Hovered() {
-		link.TextColor(hover)
-	}
-	// Once built: a song's row is in a list, which a new page resets.
-	link.OnClick(func() { a.openPage(r) })
+func (a *app) link(text string, color, hover s.Color, r route) ui.Element {
+	return ui.Link(text, "").Style(s.TextColor(color), s.Underline(false), s.Hover(s.TextColor(hover))).OnClick(func() { a.openPage(r) })
 }
 
 // openPage opens a page in the main window, from wherever a link to it
@@ -361,112 +385,123 @@ func (a *app) toggleFollow(ref music.Ref) {
 
 // artistPage shows who an artist is over their songs, the most popular or
 // the newest, their albums or their events.
-func (a *app) artistPage(c *ui.Context) {
+func (a *app) artistPage() {
 	r := a.route
-	d := a.artists[r.ref]
-	if d == nil {
-		return
-	}
-	if d.page == nil {
-		if !d.loading {
-			a.centered(c, d.err, func() { a.load(r) })
-			return
-		}
-		s := a.pageShimmer(c)
-		a.trackSkeleton(c, s, true, func(c *ui.Context) { a.artistHeaderSkeleton(c, s) })
-		return
-	}
-	header := func(c *ui.Context) { a.artistHeader(c, d) }
-	tab := a.artistTabOf(r.ref)
-	switch tab {
-	case artistAlbums:
-		a.scrollPage(c, func() {
-			header(c)
-			a.albumGrid(c, r.ref.Source, d.albums)
-			a.pageFoot(c, &d.albumsPage, func() { a.loadAlbums(r.ref) })
-			if d.albumsPage.loaded && len(d.albums) == 0 {
-				a.empty(c, "暂无专辑")
-			}
-		})
-		return
-	case artistEvents:
-		a.scrollPage(c, func() {
-			header(c)
-			a.artistEvents(c, r.ref, d)
-		})
-		return
-	}
-	songs := d.page.Tracks
-	if tab == artistLatest {
+	// What the page shows of what there is.
+	const (
+		nothing = iota
+		failed
+		loading
+		albums
+		events
+		latest
+		latestLoading
+		latestFailed
+		hot
+	)
+	by(func() int {
+		d := a.artists[r.ref]
 		switch {
-		case d.latest != nil:
-			songs = d.latest
-		case d.latestLoading:
-			a.trackSkeleton(c, a.pageShimmer(c), true, header)
-			return
-		default:
-			songs = nil
-			header = func(c *ui.Context) {
-				a.artistHeader(c, d)
-				ui.Column(c).Padding(40, 0).Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, d.latestErr).TextColor(a.pal.muted).FontSize(13)
-					if ui.Button(c.Key("retry"), "重试").Clicked() {
-						a.loadLatest(r.ref)
-					}
-				})
-			}
+		case d == nil:
+			return nothing
+		case d.page == nil && !d.loading:
+			return failed
+		case d.page == nil:
+			return loading
 		}
-	}
-	if tab == artistLatest && d.latest != nil {
-		a.toolRows(c, songs, true, header, func(c *ui.Context) {
-			a.pageFoot(c, &d.latestPage, func() { a.loadLatest(r.ref) })
-		})
-		return
-	}
-	a.toolRows(c, songs, true, header)
+		switch a.artistTabOf(r.ref) {
+		case artistAlbums:
+			return albums
+		case artistEvents:
+			return events
+		case artistLatest:
+			switch {
+			case d.latest != nil:
+				return latest
+			case d.latestLoading:
+				return latestLoading
+			}
+			return latestFailed
+		}
+		return hot
+	}, func(kind int) {
+		d := a.artists[r.ref]
+		header := func() { a.artistHeader(d) }
+		switch kind {
+		case failed:
+			a.centered(func() string { return d.err }, func() { a.load(r) })
+		case loading:
+			m := a.pageShimmer()
+			a.trackSkeleton(m, true, func() { a.artistHeaderSkeleton(m) })
+		case albums:
+			a.scrollPage(func() {
+				header()
+				a.albumGrid(r.ref.Source, func() []music.Album { return d.albums })
+				a.pageFoot(func() *paged { return &d.albumsPage }, func() { a.loadAlbums(r.ref) })
+				when(func() bool { return d.albumsPage.loaded && len(d.albums) == 0 }, func() { a.empty("暂无专辑") })
+			})
+		case events:
+			a.scrollPage(func() {
+				header()
+				a.artistEvents(r.ref, d)
+			})
+		case latest:
+			a.toolRows(func() []music.Track { return d.latest }, true, header, func() {
+				a.pageFoot(func() *paged { return &d.latestPage }, func() { a.loadLatest(r.ref) })
+			})
+		case latestLoading:
+			a.trackSkeleton(a.pageShimmer(), true, header)
+		case latestFailed:
+			a.toolRows(func() []music.Track { return nil }, true, func() {
+				a.artistHeader(d)
+				ui.Column().Style(s.Padding(40, 0), s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Text(now(func() string { return d.latestErr })).Style(s.TextColor(pal.muted), s.FontSize(13))
+					ui.Button("重试").OnClick(func() { a.loadLatest(r.ref) })
+				})
+			})
+		case hot:
+			a.toolRows(func() []music.Track { return d.page.Tracks }, true, header)
+		}
+	})
 }
 
 // scrollPage scrolls a page of cards and rows, inset as one of tracks is:
 // a tab of a page that lists tracks puts its header in the same place.
-func (a *app) scrollPage(c *ui.Context, content func()) {
-	top, bottom := a.insets(c)
-	ui.Scroll(c.Key(a.route)).TrackScroll(&a.pageScroll).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12).ScrollbarInsets(top, 0, bottom, 0).Children(func() {
-		a.startMark(c)
-		defer a.endMark(c)
-		content()
-	})
-}
+func (a *app) scrollPage(content func()) { a.pageScroller(pagePad-12, 32, content) }
 
 // empty says a list has nothing in it.
-func (a *app) empty(c *ui.Context, msg string) {
-	ui.Column(c).Padding(40, 0).Gap(12).AlignItems(ui.Center).AlignSelf(ui.Center).Children(func() {
-		markView(c, 72, a.pal.muted.Alpha(.5))
-		ui.Text(c, msg).FontSize(13).TextColor(a.pal.muted)
+func (a *app) empty(msg string) { a.emptySaying(just(msg)) }
+
+// emptySaying is empty of words that change.
+func (a *app) emptySaying(msg func() string) {
+	ui.Column().Style(s.Padding(40, 0), s.Gap(12), s.Align(s.Center), s.AlignSelf(s.Center)).Children(func() {
+		markView(72, pal.muted.Alpha(.5))
+		ui.Text(msg).Style(s.FontSize(13), s.TextColor(pal.muted))
 	})
 }
 
 // artistPhotoSize is the width of an artist's round photo on their page.
 const artistPhotoSize = 212
 
-func (a *app) artistHeader(c *ui.Context, d *artistData) {
-	p := a.pal
+func (a *app) artistHeader(d *artistData) {
 	ref := a.route.ref
 	ar := &d.page.Artist
-	tab := a.artistTabOf(ref)
 	// What the buttons play: the songs listed, or else the most popular.
-	songs := d.page.Tracks
-	if tab == artistLatest && d.latest != nil {
-		songs = d.latest
+	songs := func() []music.Track {
+		if a.artistTabOf(ref) == artistLatest && d.latest != nil {
+			return d.latest
+		}
+		return d.page.Tracks
 	}
-	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 8, 0).Children(func() {
-		ui.Box(c).Size(artistPhotoSize, artistPhotoSize).Radius(artistPhotoSize/2).Shadow(0, 18, 40, -10, p.cardShade).Children(func() {
-			a.coverFill(c, ar.ImageURL, 600, artistPhotoSize/2)
+	ui.Row().Style(s.Gap(28), s.Align(s.End), s.Padding(0, 0, 8, 0)).Children(func() {
+		ui.Box().Style(square(artistPhotoSize), s.Shrink(0), s.Radius(artistPhotoSize/2), s.Shadow(s.BoxShadow{Y: 18, Blur: 40, Spread: -10, Color: pal.cardShade})).Children(func() {
+			a.coverFill(func() string { return ar.ImageURL }, 600, artistPhotoSize/2)
 		})
-		info := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8)
+		info := ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8))
 		a.loadedIn(info, 0)
 		info.Children(func() {
-			ui.Text(c, "歌手").FontSize(12).FontWeight(600).TextColor(p.accent)
-			ui.Text(c, ar.Name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
+			ui.Text("歌手").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(pal.accent))
+			ui.Text(ar.Name).Style(s.FontSize(30), s.FontWeight(800), s.LetterSpacing(-0.6), s.MaxLines(2), s.LineHeight(1.2))
 			var meta []string
 			if aka := distinct(append([]string{ar.Trans}, ar.Alias...)); len(aka) > 0 {
 				meta = append(meta, strings.Join(aka, " / "))
@@ -477,38 +512,33 @@ func (a *app) artistHeader(c *ui.Context, d *artistData) {
 			if ar.AlbumCount > 0 {
 				meta = append(meta, fmt.Sprintf("%d 张专辑", ar.AlbumCount))
 			}
-			ui.Text(c, strings.Join(meta, " · ")).FontSize(13).TextColor(p.muted)
-			a.introLine(c, ar.Name+" 的介绍", ar.Brief, ref)
-			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
-				if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-					a.playList(songs, false)
-				}
-				if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-					a.playList(songs, true)
-				}
-				icon, label := iconPlus, "关注"
-				if ar.Following {
-					icon, label = iconCheck, "已关注"
-				}
-				if pillButton(c.Key("follow"), icon, label, p.hover.Over(p.bg), p.text).Clicked() {
-					a.toggleFollow(ref)
-				}
+			ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(13), s.TextColor(pal.muted))
+			a.introLine(ar.Name+" 的介绍", func() string { return ar.Brief }, ref)
+			ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0)).Children(func() {
+				pillButton(iconPlay, "播放", pal.accent, pal.onAccent).OnClick(func() { a.playList(songs(), false) })
+				softPill(iconShuffle, "随机播放", pal.text).OnClick(func() { a.playList(songs(), true) })
+				by(func() bool { return ar.Following }, func(following bool) {
+					icon, label := iconPlus, "关注"
+					if following {
+						icon, label = iconCheck, "已关注"
+					}
+					softPill(icon, label, pal.text).OnClick(func() { a.toggleFollow(ref) })
+				})
 			})
 		})
 	})
 	tabs := artistTabs(ref)
-	ui.Row(c).AlignItems(ui.Center).Margin(34, 0, 14, 0).Children(func() {
-		ui.Text(c, artistTabTitles[tab]).FontSize(19).FontWeight(700).LetterSpacing(-0.3)
-		ui.Spacer(c)
+	ui.Row().Style(s.Align(s.Center), s.Margin(34, 0, 14, 0)).Children(func() {
+		ui.Text(now(func() string { return artistTabTitles[a.artistTabOf(ref)] })).Style(s.FontSize(19), s.FontWeight(700), s.LetterSpacing(-0.3))
+		ui.Spacer()
 		labels := make([]string, len(tabs))
 		for i, t := range tabs {
 			labels[i] = artistTabLabels[t]
 		}
-		sel := slices.Index(tabs, tab)
-		if a.segmented(c.Key("tab"), &sel, labels...) {
-			a.artistTab = tabs[sel]
+		a.segmented(func() int { return slices.Index(tabs, a.artistTabOf(ref)) }, func(i int) {
+			a.artistTab = tabs[i]
 			a.loadArtist(ref)
-		}
+		}, labels...)
 	})
 }
 
@@ -517,24 +547,24 @@ var (
 	artistTabLabels = [...]string{"热门", "最新", "专辑", "动态"}
 )
 
-func (a *app) artistHeaderSkeleton(c *ui.Context, s shimmer) {
-	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 8, 0).Children(func() {
-		s.bone(c, artistPhotoSize/2).Size(artistPhotoSize, artistPhotoSize)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			s.text(c, 12, 1.3).Width(24)
-			s.text(c, 30, 1.2).WidthPercent(32)
-			s.text(c, 13, 1.3).Width(160)
-			ui.Column(c).Margin(2, 0, 0, 0).Children(func() {
-				s.text(c, 12.5, 1.45).WidthPercent(78)
-				s.text(c, 12.5, 1.45).WidthPercent(52)
+func (a *app) artistHeaderSkeleton(m shimmer) {
+	ui.Row().Style(s.Gap(28), s.Align(s.End), s.Padding(0, 0, 8, 0)).Children(func() {
+		m.bone(artistPhotoSize / 2).Style(square(artistPhotoSize))
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+			m.text(12, 1.3).Style(s.Width(24))
+			m.text(30, 1.2).Style(s.Width(s.Percent(32)))
+			m.text(13, 1.3).Style(s.Width(160))
+			ui.Column().Style(s.Margin(2, 0, 0, 0)).Children(func() {
+				m.text(12.5, 1.45).Style(s.Width(s.Percent(78)))
+				m.text(12.5, 1.45).Style(s.Width(s.Percent(52)))
 			})
-			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
-				s.bone(c, 18).Size(92, 36)
-				s.bone(c, 18).Size(120, 36)
+			ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0)).Children(func() {
+				m.bone(18).Style(s.Width(92), s.Height(36))
+				m.bone(18).Style(s.Width(120), s.Height(36))
 			})
 		})
 	})
-	a.section(c, "歌曲")
+	a.section("歌曲")
 }
 
 // distinct returns ss without empty strings, nor any after its first: an

@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
-	"image/jpeg"
+	_ "image/jpeg"
 	_ "image/png"
 	"math"
 	"slices"
@@ -13,10 +13,10 @@ import (
 	"weak"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	xdraw "golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
 
+	"github.com/nya-owo/cloudy/internal/picture"
 	"github.com/nya-owo/cloudy/internal/scene"
 )
 
@@ -26,13 +26,13 @@ type artwork struct {
 	bmp      *ui.Bitmap
 	sticker  *stickerAnimation
 	backdrop *ui.Bitmap
-	tint     ui.Color // the cover's most vivid color
+	tint     style.Color // the cover's most vivid color
 	// light is how light the cover is on the whole, 0 black to 1 white,
 	// for a cover with a backdrop: a dark one is lifted on a light page.
 	light float32
 	// palette is what the cover is made of, its ground first
 	// (coverPalette), for Now Playing's covers, which have a backdrop.
-	palette []ui.Color
+	palette []style.Color
 	// scene is what 换景 sees of it, for a cover with a backdrop.
 	scene   scene.Cover
 	failed  bool
@@ -253,6 +253,7 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 	if _, n := pictureSize(url); n > 0 {
 		b = thumbnail(b, n)
 	}
+	b = stripPNGAlphaTransparency(stillCover(b))
 	bmp, img, err := decodeArt(b)
 	if err != nil {
 		return nil, err
@@ -274,30 +275,10 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 // quickly as a row comes back into view. Already small, or not a picture
 // it reads, it stays as it is.
 func thumbnail(b []byte, n int) []byte {
-	still := stillCover(b)
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(still))
-	if err != nil || cfg.Width <= n && cfg.Height <= n {
-		return b
+	if small, ok := picture.Shrink(stillCover(b), n); ok {
+		return small
 	}
-	img, _, err := image.Decode(bytes.NewReader(still))
-	if err != nil {
-		return b
-	}
-	w, h := img.Bounds().Dx(), img.Bounds().Dy()
-	if w <= n && h <= n || w <= 0 || h <= 0 {
-		return b
-	}
-	tw, th := n, max(1, h*n/w)
-	if h > w {
-		tw, th = max(1, w*n/h), n
-	}
-	out := image.NewRGBA(image.Rect(0, 0, tw, th))
-	xdraw.CatmullRom.Scale(out, out.Bounds(), img, img.Bounds(), xdraw.Src, nil)
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: 90}); err != nil {
-		return b
-	}
-	return buf.Bytes()
+	return b
 }
 
 // decodeArt decodes a cover twice: as a bitmap, which keeps the data to
@@ -403,7 +384,7 @@ func meanLight(img image.Image) float32 {
 	small := shrink(img, 16)
 	sum, n := 0.0, 0
 	for i := 0; i < len(small.Pix); i += 4 {
-		sum += luminance(ui.RGB(small.Pix[i], small.Pix[i+1], small.Pix[i+2]))
+		sum += luminance(style.RGB(small.Pix[i], small.Pix[i+1], small.Pix[i+2]))
 		n++
 	}
 	if n == 0 {
@@ -442,7 +423,7 @@ func shrink(img image.Image, n int) *image.RGBA {
 
 // dominantColor returns the most vivid color that covers much of img: the
 // hue that its saturated pixels share most, at their mean.
-func dominantColor(img image.Image) ui.Color {
+func dominantColor(img image.Image) style.Color {
 	small := shrink(img, 24)
 	const buckets = 18
 	var weight [buckets]float64
@@ -468,10 +449,10 @@ func dominantColor(img image.Image) ui.Color {
 	}
 	if weight[best] < 2 {
 		n := float64(len(small.Pix) / 4)
-		return ui.RGB(uint8(gray[0]/n*255), uint8(gray[1]/n*255), uint8(gray[2]/n*255))
+		return style.RGB(uint8(gray[0]/n*255), uint8(gray[1]/n*255), uint8(gray[2]/n*255))
 	}
 	w := weight[best]
-	return ui.RGB(uint8(sum[best][0]/w*255), uint8(sum[best][1]/w*255), uint8(sum[best][2]/w*255))
+	return style.RGB(uint8(sum[best][0]/w*255), uint8(sum[best][1]/w*255), uint8(sum[best][2]/w*255))
 }
 
 func hsv(r, g, b float64) (h, s, v float64) {

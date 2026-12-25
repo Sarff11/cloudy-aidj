@@ -5,6 +5,7 @@ import (
 	"math"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 
@@ -277,7 +278,7 @@ func (t latentTune) over() float64       { return tuneAt(t.Over, 0, latentOver, 
 // the cover's color as it is, and behind it the theme's ground: here the
 // front is no brighter than lyrics read over, and the back no darker than
 // keeps the cover's colors in the mesh (the user's screen, 2026-12-06).
-func latentColors(tint ui.Color, pal []ui.Color) (bg, back, front ui.Color, mesh [6]ui.Color) {
+func latentColors(tint style.Color, pal []style.Color) (bg, back, front style.Color, mesh [6]style.Color) {
 	gh, gs, more := coverColors(tint, pal, 4)
 	ground := hsvColor(gh, min(gs, 0.75), 1)
 	bg = silkTone(ground, 0.05)
@@ -287,7 +288,7 @@ func latentColors(tint ui.Color, pal []ui.Color) (bg, back, front ui.Color, mesh
 		mesh[i] = silkTone(more[i], tones[i])
 	}
 	mesh[4] = silkTone(ground, 0.1)
-	mesh[5] = silkTone(more[2].Mix(ui.RGB(255, 255, 255), 0.2), 0.4)
+	mesh[5] = silkTone(more[2].Mix(style.RGB(255, 255, 255), 0.2), 0.4)
 	// The band: the first of the cover's colors, as coverPalette ranks
 	// them, that has color, else the most colorful; bright in its own hue.
 	vivid, vs := more[0], -1.0
@@ -303,7 +304,7 @@ func latentColors(tint ui.Color, pal []ui.Color) (bg, back, front ui.Color, mesh
 	}
 	h, _, _ := hsv(float64(vivid.R)/255, float64(vivid.G)/255, float64(vivid.B)/255)
 	if vs < 0.12 {
-		front = ui.RGB(180, 180, 180)
+		front = style.RGB(180, 180, 180)
 	} else {
 		front = hsvColor(h, min(max(vs, 0.45), 0.6), 0.72)
 	}
@@ -370,7 +371,7 @@ func (ls *latentState) step(dt, going float64, lv [player.Bands]float32, live, l
 // (not on the CPU), and the display's pixels a DIP. None, for a picture
 // of it (its card, a test), paints a moment of it in tint's colors.
 type latentInput struct {
-	palette []ui.Color
+	palette []style.Color
 	state   latentState
 	mesh    *ui.Canvas
 	grain   bool
@@ -404,7 +405,7 @@ func latentPicture(drift, bass float32, tune latentTune) *latentInput {
 }
 
 // latentMeshUniformsOf returns the uniforms the mesh takes.
-func latentMeshUniformsOf(in *latentInput, mesh [6]ui.Color) map[string]any {
+func latentMeshUniformsOf(in *latentInput, mesh [6]style.Color) map[string]any {
 	ls := &in.state
 	return map[string]any{
 		"MeshTime": float32(ls.mesh), "MeshZoom": 1.025 + 0.018*ls.power,
@@ -415,14 +416,14 @@ func latentMeshUniformsOf(in *latentInput, mesh [6]ui.Color) map[string]any {
 }
 
 // drawLatentMesh paints the mesh alone, for a cover of tint, in r.
-func drawLatentMesh(p *ui.Painter, r ui.Rect, tint ui.Color, in *latentInput) {
+func drawLatentMesh(p *ui.Painter, r ui.Rect, tint style.Color, in *latentInput) {
 	_, _, _, mesh := latentColors(tint, in.palette)
 	latentMeshShader().Draw(p, r, shader.Options{Uniforms: latentMeshUniformsOf(in, mesh)})
 }
 
 // drawLatent paints the scene for a cover of tint in r, whose units are
 // in.scale of a DIP.
-func drawLatent(p *ui.Painter, r ui.Rect, tint ui.Color, in *latentInput) {
+func drawLatent(p *ui.Painter, r ui.Rect, tint style.Color, in *latentInput) {
 	bg, back, front, mesh := latentColors(tint, in.palette)
 	u := latentMeshUniformsOf(in, mesh)
 	ls := &in.state

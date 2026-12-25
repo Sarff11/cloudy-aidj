@@ -287,6 +287,10 @@ const (
 	treeScopeDescendant = 4
 )
 
+// call calls a method; what the uintptrs in the call point at stays valid
+// until it returns.
+//
+//go:uintptrescapes
 func (o *tbCom) call(slot int, args ...uintptr) uintptr {
 	r, _, _ := syscall.SyscallN(o.vtable[slot], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	return r

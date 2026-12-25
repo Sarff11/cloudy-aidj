@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -16,268 +17,360 @@ import (
 // sidebarWidth is the sidebar's width until the listener drags its edge.
 const sidebarWidth = 232
 
-func (a *app) view(c *ui.Context) {
-	a.mk.frame++
-	a.mk.cards = 0
-	// Poll quietly while the real window is open. Testers do not start
-	// background account requests just by drawing a frame.
-	if a.win != nil && a.profile != nil {
-		a.pollPersonal(c.Now())
-		c.After(30 * time.Second)
-	}
+// A dressing is what the theme of the window is made of.
+type dressing struct {
+	light, dark palette
+	quiet       s.Color
+	font        string
+}
+
+// dress works out the colors of the window and how much it moves, ahead of
+// what reads them (live.before), and gives the window its theme, light and
+// dark: pal's colors are the theme's.
+func (a *app) dress() {
 	// The desktop asking for opaque surfaces makes the app's own glass solid.
 	a.settings.opaque = a.sysOpaque && !a.settings.IgnoreSystemTransparency
-	t := *c.Theme()
-	a.pal = paletteFor(&t)
+	a.motion = a.motionLevel()
+	a.followCover()
+	d := dressing{light: a.paletteOf(false), dark: a.paletteOf(true), quiet: a.quietAccent(), font: a.fontFamily()}
+	c := a.wc
+	if d != a.dressed {
+		a.dressed = d
+		theme := func(t *ui.Theme, p palette) *ui.Theme {
+			t = p.themed(t)
+			t.Font = d.font
+			// The settings' switches: the app has no other use for it.
+			if t.AccentPressed = p.accent; d.quiet != (s.Color{}) {
+				t.AccentPressed = d.quiet
+			}
+			return t
+		}
+		c.SetThemes(theme(ui.LightTheme(), d.light), theme(ui.DarkTheme(), d.dark))
+	}
+	if a.pal = d.light; ui.Untrack(c.Theme).Dark {
+		a.pal = d.dark
+	}
+	c.SetZoom(a.uiZoom())
+}
+
+// paletteOf is the app's colors, light or dark, as the listener chose them.
+func (a *app) paletteOf(dark bool) palette {
+	p := paletteFor(&ui.Theme{Dark: dark})
 	if accent := a.chosenAccent(); accent != "" {
 		// The color the listener chose: the buttons take it, and the window,
 		// the sidebar and the panes with no glass a breath of it.
-		a.pal = themeAccent(a.pal, accent)
+		p = themeAccent(p, accent)
 	}
-	a.motion = a.motionLevel(c)
-	a.followCover()
 	if accent, ok := a.coverAccent(); ok && a.settings.AccentCover {
 		// Following the cover, the buttons take its color, and the ink on
 		// them is chosen for it; the window and the panes keep the color
 		// chosen, not to change with every song (54fd5fa).
-		a.pal.accent = accent
-		a.pal.onAccent = inkOnAccent(accent)
+		p.accent = accent
+		p.onAccent = inkOnAccent(accent)
 	}
-	p := a.pal
-	t.Accent, t.AccentText = p.accent, p.onAccent
-	if accent, ok := a.coverAccent(); ok && (a.settingsView.open || a.settingsView.drawn) {
-		// The settings' switches take the color of what plays, a little
-		// quieter, not to outshine the rest of the pane: as the pane goes
-		// too, whose switches showed the listener's own color for its
-		// exit (#97).
-		t.Accent = accent.Mix(ui.RGB(128, 128, 128), 0.22)
-	}
-	t.Selection = p.accent.Alpha(0.3)
-	t.Font = a.fontFamily()
-	c.SetTheme(&t)
-	a.zoom(c)
-	a.revealFrame(c)
+	return p
+}
 
-	a.shortcuts(c)
-	a.syncThumbs()
-	// The bar says where its button is, if it shows it this frame.
-	a.deskBtn = ui.Rect{}
+// quietAccent is the color of the settings' switches: that of what plays, a
+// little quieter, not to outshine the rest of the pane; the zero color where
+// that has none, for the app's own accent.
+func (a *app) quietAccent() s.Color {
+	if accent, ok := a.coverAccent(); ok {
+		return accent.Mix(s.RGB(128, 128, 128), 0.22)
+	}
+	return s.Color{}
+}
 
-	if c.Vibrancy() {
-		c.Root().Background(ui.Transparent)
-	}
-	root := ui.Box(c).Fill()
-	npOpen, npSettled := a.npState(c)
-	a.npK = a.npProgress(root, npOpen)
-	foreground := float32(1)
-	background := float32(1)
-	if a.settings.GlobalGlass {
-		// Give the two layers of text separate halves of the transition.
-		foreground = 1 - easeRange(a.npK, 0, npTextStart)
-		background = npPageBackground(a.npK)
-	}
+// view is the main window. It runs once: what it shows follows the app's
+// state by a.live (live.go).
+func (a *app) view() {
+	c := ui.Current()
+	a.wc = c
+	a.live = newLive()
+	a.live.before = a.dress
+	livesIn(a.live)
+	// The view may run again, in a window let go of while hidden: it has no
+	// theme yet, whatever the one before was given.
+	a.dressed = dressing{}
+	a.dress()
+	// The desktop turned light or dark, or asked for less motion.
+	ui.Watch(func() [2]bool { return [2]bool{c.Theme().Dark, c.Preferences().ReduceMotion} }, func(_, _ [2]bool) { a.live.changed() })
+	ui.Watch(now(func() ui.MotionSetting {
+		if a.settings.IgnoreSystemMotion {
+			return ui.MotionFull
+		}
+		return ui.MotionSystem
+	}), func(m, _ ui.MotionSetting) { c.SetMotion(m) })
+	// Poll quietly while the real window is open. Testers do not start
+	// background account requests just by drawing a frame.
+	poll := ticking(just(30*time.Second), func() bool { return a.win != nil && a.profile != nil })
+	follow(func() [2]any {
+		return [2]any{poll(), a.profile}
+	}, func(_, _ [2]any) {
+		if a.win != nil && a.profile != nil {
+			a.pollPersonal(c.Now())
+		}
+	})
+	a.revealFrame()
+
+	vibrant := c.Vibrancy()
+	// What an empty input asks for keeps a gray of its own, opaque: the
+	// theme's muted, a wash of white, is lost over a light cover.
+	c.Root().Style(s.PlaceholderColor(s.LightDark(ui.LightTheme().TextMuted, ui.DarkTheme().TextMuted)))
+	c.Root().Style(s.Background(func() s.Color {
+		if vibrant.Get() {
+			return s.Transparent
+		}
+		return pal.bg
+	}))
+	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).
+		OnPointerMove(func(x, y float32) { a.pointer = ui.Point{X: x, Y: y} })
+	a.shortcuts(root)
+	a.npStep()
 	root.Children(func() {
-		page := ui.Row(c).Fill().AlignItems(ui.Stretch).Opacity(background)
+		page := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), ui.LiveOpacity(now(a.npBack)),
+			// Covered by Now Playing, it is not painted.
+			s.Invisible(func() bool { return a.npCovers() }))
 		page.Children(func() {
-			if npOpen && (npSettled || a.npK == 1) {
-				// Covered by Now Playing: not built, which would cost each
-				// of its frames as much again as the stage itself. Where
-				// it is scrolled is the app's (pageScroll, navScroll,
-				// trackList), so it shows again as it was.
-				return
-			}
-			sideGlass, mainGlass := a.settings.sidebarGlass(), a.settings.mainGlass()
-			sharedGlass := sideGlass && mainGlass
-			// The listener's own picture takes the place of the cover's
-			// colors behind both (#222).
-			image := a.pageImageOn()
-			switch {
-			case image:
-				a.imagePageBackdrop(page)
-			case mainGlass || sideGlass:
-				a.glassPageBackdrop(page)
-			}
-			winW, _ := c.Size()
-			side := ui.Column(c).Width(a.sideWidth(winW))
-			switch {
-			case image:
-				// A heavier veil than the page's, which tells it apart.
-				side.Background(p.bg.Alpha(0.34))
-			case sideGlass:
-				if !sharedGlass {
-					side.Background(p.bg.Alpha(0.16))
-				}
-			case a.settings.PowerSaver || !c.Vibrancy() || mainGlass:
-				a.sideColor = side.AnimateColor("tint", a.sidebarColor(), ui.Animation{Duration: 700 * time.Millisecond})
-				side.Background(a.sideColor)
-			case a.chosenAccent() != "":
-				// The window's material shows through the sidebar, which has
-				// no color of its own: lay the color over it, thin enough
-				// that the material still shows, so the color covers the
-				// sidebar too.
-				a.sideColor = side.AnimateColor("tint", a.sidebarColor(), ui.Animation{Duration: 700 * time.Millisecond})
-				side.Background(a.sideColor.Alpha(0.55))
-			}
+			a.pageBackdrop()
+			win := c.Size()
+			side := ui.Column().Style(s.Width(now(func() float32 { return a.sideWidth(win.Get().Width) })), s.Shrink(0),
+				s.Background(now(func() s.Color { return a.sideTint(vibrant.Get()) })),
+				ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 700 * time.Millisecond}}))
 			side.Children(func() {
-				a.sidebar(c, foreground)
-				a.sidebarResizer(c, winW)
+				a.sidebar()
+				a.sidebarResizer()
 			})
-			// Keyed, so that a popover of the sidebar opening or closing
-			// keeps what the page and its bars hold, their edges' fades.
-			main := ui.Box(c.Key("main")).Grow(1)
-			switch {
-			case image:
-			case mainGlass && !sharedGlass:
-				main.Background(p.bg.Alpha(0.16))
-			case !mainGlass:
-				main.Background(p.bg)
-			}
-			a.pageDrawerStep(main)
+			main := ui.Box().Style(s.Grow(1), s.Background(now(func() s.Color {
+				switch side, main := a.settings.sidebarGlass(), a.settings.mainGlass(); {
+				case a.pageImageOn(), main && side:
+					return s.Transparent
+				case main:
+					return pal.bg.Alpha(0.16)
+				}
+				return pal.bg
+			})))
+			a.pageDrawerStep()
 			main.Children(func() {
-				a.content(c, foreground)
-				// The bars float over the page, which scrolls under them:
-				// positioned, they paint over it.
-				a.pageTop(c, foreground)
-				a.pageDrawer(c, foreground)
-				a.playerBar(c, foreground)
-				a.batchBar(c, foreground)
+				a.content()
+				// The bars float over the page, which scrolls under them.
+				a.pageTop()
+				a.pageDrawer()
+				a.playerBar()
+				a.batchBar()
 			})
 		})
-		a.coverFlightView(c)
-		a.nowPlayingLayer(c, npOpen, npSettled)
-		a.splash(c)
-		a.syncAppIcon(c.Theme().Dark)
+		a.coverFlightView()
+		a.nowPlayingLayer()
+		a.splash()
+		follow(func() bool { return a.pal.dark }, func(dark, _ bool) { a.syncAppIcon(dark) })
 	})
-	a.dialogsUp = 0 // counted as they are built, for the keys after (seekKeys)
-	// Under the dialogs its songs' menus open.
-	a.songRecognitionDialog(c)
-	a.playlistNameDialog(c)
-	a.stylePickerDialog(c)
-	a.deletePlaylistDialog(c)
-	a.downloadDeleteDialog(c)
-	a.downloadConfirmDialog(c)
-	a.cloudDeleteDialog(c)
-	a.settingsPanel(c)
-	a.privateMessagesPanel(c)
-	// Over the settings, whose plugin page opens it.
-	a.loginDialog(c)
-	a.accountFlightView(c)
-	a.globalGlassDialog(c)
-	a.pluginDialogs(c)
-	a.automixDownloadDialog(c)
-	a.signOutDialog(c)
-	a.introDialog(c)
-	a.accentDialog(c)
-	a.updateDialog(c)
-	a.whatsNewDialog(c)
-	a.supportCodeDialog(c)
-	a.supportWallDialog(c)
-	a.shortcutRecording(c)
-	a.fontPickerDialog(c)
-	a.effectsDialog(c)
-	a.lyricDownloadDialog(c)
-	a.togetherDialog(c)
-	a.menuOverlay(c)
-	a.downloadQueueDialog(c)
-	a.uploadQueueDialog(c)
-	a.paneToasts(c)
-	// A retained Handle may stay focused after its input is omitted. Check
-	// this build, after the page and foreground panels have bound their inputs.
-	editing := false
-	for _, field := range []ui.Handle{a.searchBox, a.filterBox, a.dl.box, a.mineView.box, a.settingsView.searchBox, a.dm.searchBox, a.dm.composer, a.comments.draft.box, a.more.social.cs.draft.box, a.wallState.find.box} {
-		if c.Focused(field) && c.Resolve(field).Valid() {
-			editing = true
-		}
-	}
-	if !editing && a.keys.setup.recording == "" {
-		// Space plays and pauses wherever the focus is, as in Music. On
-		// the container around everything, it comes before a button the
-		// pointer focused, which would take Space as a click; on the
-		// window, it would come after.
-		root.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
-		// And where nothing has the focus, as once Now Playing covers the
-		// button that had it.
-		c.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
-		a.seekKeys(c)
-	}
-	if a.toast != "" {
+	a.dialogs()
+	a.menuOverlay()
+	a.paneToasts()
+	c.OnHandled(func() {
+		a.live.changed()
+		a.settle()
+	})
+}
+
+// dialogs are the dialogs the window shows, each while it is open. One opened
+// over another shows over it.
+func (a *app) dialogs() {
+	a.songRecognitionDialog()
+	a.playlistNameDialog()
+	a.stylePickerDialog()
+	a.deletePlaylistDialog()
+	a.downloadDeleteDialog()
+	a.downloadConfirmDialog()
+	a.cloudDeleteDialog()
+	a.settingsPanel()
+	a.privateMessagesPanel()
+	a.loginDialog()
+	a.accountFlightView()
+	a.globalGlassDialog()
+	a.pluginDialogs()
+	a.automixDownloadDialog()
+	a.signOutDialog()
+	a.introDialog()
+	a.accentDialog()
+	a.updateDialog()
+	a.whatsNewDialog()
+	a.supportCodeDialog()
+	a.supportWallDialog()
+	a.shortcutRecording()
+	a.fontPickerDialog()
+	a.effectsDialog()
+	a.lyricDownloadDialog()
+	a.togetherDialog()
+	a.downloadQueueDialog()
+	a.uploadQueueDialog()
+}
+
+// settle does what the app left to do outside its views, once the window
+// handled an event or the app was redrawn: what is said, and what other
+// windows and the taskbar show.
+func (a *app) settle() {
+	a.syncThumbs()
+	if a.toast != "" && a.wc != nil {
 		if a.toastAs != "" {
 			// What it says replaces what the last of its kind said, in
 			// its place, rather than stacking over it.
-			c.AddToast(ui.Toast{ID: a.toastAs, Title: a.toast})
+			a.wc.AddToast(ui.Toast{ID: a.toastAs, Title: a.toast})
 		} else {
-			c.Toast(a.toast)
+			a.wc.Toast(a.toast)
 		}
 		a.toast, a.toastAs = "", ""
 	}
-	a.settleQueueTakeOut()
 	a.syncWindows()
+}
+
+// npFore is how much the words and controls of the page show as Now Playing
+// comes over it, and npBack the page itself: with the glass all over, the two
+// layers of text take separate halves of the way. Followed by now: the glass
+// may be turned on after the page is made.
+func (a *app) npFore() float32 {
+	if !a.settings.GlobalGlass {
+		return 1
+	}
+	return 1 - easeRange(a.npAt(), 0, npTextStart)
+}
+
+func (a *app) npBack() float32 {
+	if !a.settings.GlobalGlass {
+		return 1
+	}
+	return npPageBackground(a.npAt())
+}
+
+// sideTint is what lies over the window's material, or the picture, under
+// the sidebar.
+func (a *app) sideTint(vibrant bool) s.Color {
+	side, main := a.settings.sidebarGlass(), a.settings.mainGlass()
+	switch {
+	case a.pageImageOn():
+		// A heavier veil than the page's, which tells it apart.
+		return pal.bg.Alpha(0.34)
+	case side && main:
+		return s.Transparent
+	case side:
+		return pal.bg.Alpha(0.16)
+	case a.settings.PowerSaver || !vibrant || main:
+		return a.sidebarColor()
+	case a.chosenAccent() != "":
+		// The window's material shows through the sidebar, which has no
+		// color of its own: lay the color over it, thin enough that the
+		// material still shows, so the color covers the sidebar too.
+		over := a.sidebarColor().Alpha(0.55)
+		if m := a.flatPage(); m.known {
+			return m.over(over, a.pal.dark)
+		}
+		return over
+	}
+	return s.Transparent
+}
+
+// pageBackdrop is what shows behind the page and the sidebar: the listener's
+// own picture, or the colors of the cover playing (#222).
+func (a *app) pageBackdrop() {
+	by(func() int {
+		switch {
+		case a.pageImageOn():
+			return 1
+		case a.settings.mainGlass() || a.settings.sidebarGlass():
+			return 2
+		}
+		return 0
+	}, func(kind int) {
+		back := ui.Box().PassThrough(true).Style(fills)
+		switch kind {
+		case 0:
+			redrawn(back, func() { _, _ = a.flatPage(), a.pal.dark })
+			back.Draw(func(p *ui.Painter, r ui.Rect) {
+				if a.flatPage().known {
+					p.Fill(r, micaFlat(a.pal.dark), 0)
+				}
+			})
+		case 1:
+			a.imagePageBackdrop(back)
+		case 2:
+			a.glassPageBackdrop(back)
+		}
+	})
 }
 
 // glassPageBackdrop shares the cached, blurred cover across both panes.
 // Only the image and a tint are painted; no full-window refraction runs.
 func (a *app) glassPageBackdrop(page ui.Element) {
 	g := &a.pageGlass
-	url := ""
-	if tr := a.pl.Current(); tr != nil {
-		url = tr.Album.ImageURL
-	}
-	// The cover of the next song shows once it is ready, faded over the
-	// one before, which stays till then: a cover on its way has neither
-	// colors nor a backdrop, and would show the plain page between them.
-	switch {
-	case url == "":
-		g.to(nil)
-	default:
-		if cover := a.art.get(sizedImage(url, 600), true); cover != nil && cover.failed {
-			g.to(nil)
-		} else if cover != nil && cover.backdrop != nil {
-			g.to(cover)
+	k := ui.NewAnimated(1, ui.Animation{Duration: backdropFade, Ease: nOutCubic, NonMotion: true})
+	follow(func() *artwork {
+		url := ""
+		if tr := a.pl.Current(); tr != nil {
+			url = tr.Album.ImageURL
 		}
-	}
-	tint := a.pal.bg
-	if g.shown != nil {
-		tint = g.shown.tint
-	} else if a.chosenAccent() != "" {
-		tint = a.pal.accent
-	}
-	light := !a.pal.dark
-	if light {
-		tint = liftTint(tint)
-	}
-	tint = page.AnimateColor("glass-tint", tint, ui.Animation{Duration: backdropFade})
-	at, still := g.at, a.motion == motionOff
-	if still || time.Since(at) >= backdropFade {
-		g.before = nil
-	}
-	shown, before := backdrop(g.shown), backdrop(g.before)
+		if url == "" {
+			return nil
+		}
+		// The cover of the next song shows once it is ready, faded over the
+		// one before, which stays till then: a cover on its way has neither
+		// colors nor a backdrop, and would show the plain page between them.
+		cover := a.art.get(sizedImage(url, 600), true)
+		switch {
+		case cover != nil && cover.failed:
+			return nil
+		case cover != nil && cover.backdrop != nil:
+			return cover
+		}
+		return g.shown
+	}, func(art, _ *artwork) {
+		if art == g.shown {
+			return
+		}
+		g.before, g.shown = g.shown, art
+		// The tint follows the cover now shown.
+		a.redraw()
+		if a.motion == motionOff {
+			g.before = nil
+			return
+		}
+		k.Jump(0)
+		k.Set(1)
+	})
+	ui.Watch(func() bool { return k.Get() >= 1 }, func(done, _ bool) {
+		if done {
+			g.before = nil
+		}
+	})
+	light := func() bool { return !a.pal.dark }
+	tint := inkTo(func() s.Color {
+		tint := a.pal.bg
+		if g.shown != nil {
+			tint = g.shown.tint
+		} else if a.chosenAccent() != "" {
+			tint = a.pal.accent
+		}
+		if light() {
+			tint = liftTint(tint)
+		}
+		return tint
+	}, ui.Animation{Duration: backdropFade})
 	page.Draw(func(p *ui.Painter, r ui.Rect) {
-		// How far the cover has come, in each frame painted.
-		k := float32(1)
-		if !still {
-			if k = min(float32(time.Since(at))/float32(backdropFade), 1); k < 1 {
-				k = 1 - (1-k)*(1-k)*(1-k) // eased out, as Now Playing's backdrop fades
-			}
-		}
-		p.FillGradient(r, ui.LinearGradient{Angle: 180, From: tint.Alpha(0.28), To: tint.Alpha(0.04)}, 0)
-		if before != nil {
-			p.ImageRegion(before, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(0.32 * (1 - k))})
-		}
-		if shown != nil {
-			p.ImageRegion(shown, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(0.32 * k)})
-		}
-		if light {
+		k, tint := ui.Untrack(k.Get), ui.Untrack(tint.Get)
+		v := pageCover{tint: tint, before: backdrop(g.before), shown: backdrop(g.shown), k: k}
+		if light() {
 			// A dark cover would darken the light page as a whole: as
 			// dark as it is, a white veil lifts it back to a pastel of
 			// itself, keeping its colors.
-			if v := coverVeil(g.shown)*k + coverVeil(g.before)*(1-k); v > 0.005 {
-				p.Fill(r, white.Alpha(v), 0)
-			}
+			v.veil = coverVeil(g.shown)*k + coverVeil(g.before)*(1-k)
 		}
-		if k < 1 {
-			p.AnimationFrame()
+		if m := a.flatPage(); m.known {
+			v.drawFlat(p, r, m, a.pal.dark)
+		} else {
+			v.draw(p, r)
 		}
 	})
+	redrawn(page, func() { k.Get(); tint.Get(); _, _ = a.flatPage(), a.pal.dark })
 }
 
 // coverLiftFrom is how light a cover may be, on the whole, before the light
@@ -299,7 +392,7 @@ func coverVeil(art *artwork) float32 {
 // liftTint is c, a cover's color laid over the light page, mixed with white
 // until it is at least as light as a pastel: a black cover's grey would
 // make the whole page dim.
-func liftTint(c ui.Color) ui.Color {
+func liftTint(c s.Color) s.Color {
 	const least = 0.72
 	l := luminance(c)
 	if l >= least {
@@ -307,66 +400,95 @@ func liftTint(c ui.Color) ui.Color {
 	}
 	t := (least - l) / (1 - l)
 	mix := func(v uint8) uint8 { return uint8(float64(v) + (255-float64(v))*t + 0.5) }
-	return ui.RGBA(mix(c.R), mix(c.G), mix(c.B), float32(c.A)/255)
+	return s.RGBA(mix(c.R), mix(c.G), mix(c.B), float32(c.A)/255)
 }
 
 // pageGlass is the cover the cover backgrounds show, and the one it fades
 // from, as the song changes.
-type pageGlass struct {
-	shown, before *artwork
-	at            time.Time // when shown came
-}
+type pageGlass struct{ shown, before *artwork }
 
-// to shows art from now, fading over what showed.
-func (g *pageGlass) to(art *artwork) {
-	if art == g.shown {
-		return
-	}
-	g.before, g.shown, g.at = g.shown, art, time.Now()
-}
-
-func (a *app) shortcuts(c *ui.Context) {
+// shortcuts are the keys of the window, root what is around everything in it.
+func (a *app) shortcuts(root ui.Element) {
+	c := ui.Current()
 	// The side buttons of a mouse, the keys of keyboards that have them
 	// and swipes between pages, and the keys of Music.
-	c.OnShortcut(0, ui.KeyBack, a.back)
-	c.OnShortcut(0, ui.KeyForward, a.goForward)
-	c.OnShortcut(ui.Cmd, ui.KeyBracketLeft, a.back)
-	c.OnShortcut(ui.Cmd, ui.KeyBracketRight, a.goForward)
+	ui.Shortcut(0, ui.KeyBack, a.back)
+	ui.Shortcut(0, ui.KeyForward, a.goForward)
+	ui.Shortcut(ui.Cmd, ui.KeyBracketLeft, a.back)
+	ui.Shortcut(ui.Cmd, ui.KeyBracketRight, a.goForward)
+	// To zoom the window in and out, and back, as browsers do.
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(0.1) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, func() { a.zoomBy(0.1) })
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-0.1) })
+	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.zoomBy(0) })
 	// As the global key, for when those are off.
-	c.OnShortcut(ui.Cmd|ui.Alt, ui.KeyV, a.likeCurrent)
-	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyV, a.likeCurrent)
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
 		if a.nowPlaying && a.npPane == paneWall && a.pl.Current() != nil {
 			a.openWallFind()
 			return
 		}
 		a.nowPlaying = false
-		a.searchBox.Focus(c)
+		a.searchBox.Focus()
 	})
 	// F11 goes in and out of full screen from any page.
-	c.OnShortcut(0, ui.KeyF11, func() { a.setNpFull(!a.npFull) })
-	if !a.nowPlaying && a.npFull && !a.batch.order {
-		c.OnShortcut(0, ui.KeyEscape, func() { a.setNpFull(false) })
-	}
-	if !a.nowPlaying && a.batch.order && !a.menu.open && !a.songDrag.moving() {
-		c.OnShortcut(0, ui.KeyEscape, a.cancelBatch)
-	}
-	if a.nowPlaying {
-		c.OnShortcut(0, ui.KeyEscape, func() {
-			if a.wallState.find.open {
-				a.closeWallFind()
-			} else if a.npFull {
-				a.setNpFull(false)
-			} else {
-				a.nowPlaying = false
+	ui.Shortcut(0, ui.KeyF11, func() { a.setNpFull(!a.npFull) })
+	when(func() bool { return a.escape() != nil }, func() {
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			if out := a.escape(); out != nil {
+				out()
 			}
 		})
-		// ⌘ and a number choose Now Playing's tab of that place.
-		if a.pl.Current() != nil {
-			for i, t := range a.npTabs() {
-				c.OnShortcut(ui.Cmd, ui.Key1+ui.Key(i), func() { a.choosePane(t.pane) })
-			}
+	})
+	// ⌘ and a number choose Now Playing's tab of that place.
+	when(func() bool { return a.nowPlaying && a.pl.Current() != nil }, func() {
+		for i := range 9 {
+			ui.Shortcut(ui.Cmd, ui.Key1+ui.Key(i), func() {
+				if tabs := a.npTabs(); i < len(tabs) {
+					a.choosePane(tabs[i].pane)
+				}
+			})
 		}
+	})
+	when(func() bool { return a.keys.setup.recording == "" }, func() {
+		// Space plays and pauses wherever the focus is, as in Music. On
+		// the container around everything, it comes before a button the
+		// pointer focused, which would take Space as a click; on the
+		// window, it would come after.
+		root.OnShortcut(0, ui.KeySpace, func() {
+			if a.keys.setup.recording == "" && !c.FocusTakesText() {
+				a.pl.TogglePlay()
+			}
+		})
+		// And where nothing has the focus, as once Now Playing covers the
+		// button that had it.
+		ui.Shortcut(0, ui.KeySpace, a.pl.TogglePlay)
+		a.seekKeys()
+	})
+}
+
+// escape is what Escape does now in the window itself, nil if nothing: the
+// menus and the dialogs take it before.
+func (a *app) escape() func() {
+	switch {
+	case a.songDrag.moving():
+		// A song in the hand is let go where it was.
+		return func() {
+			a.songDrag.pressed = false
+			a.songDrag.settle()
+		}
+	case a.nowPlaying && a.wallState.find.open:
+		return a.closeWallFind
+	case a.npFull && (a.nowPlaying || !a.batch.order):
+		return func() { a.setNpFull(false) }
+	case a.nowPlaying:
+		return func() { a.nowPlaying = false }
+	case a.batch.order && !a.songDrag.moving():
+		return a.cancelBatch
+	case a.pageCommentsOut() && !a.batch.on:
+		return func() { a.more.social.out = false }
 	}
+	return nil
 }
 
 // go opens a page, remembering the one before for the back button, and
@@ -381,7 +503,6 @@ func (a *app) open(r route) {
 	a.pushHistory(a.route)
 	a.forward = nil
 	a.keepPage()
-	a.keepRow = 0
 	a.show(r)
 }
 
@@ -410,6 +531,8 @@ func (a *app) show(r route) {
 	// the page cache holds, which may go before the next page lists one.
 	a.shownTracks = nil
 	a.route = r
+	// It starts at its top, unless it was kept where it was (restorePage).
+	a.pageScroll = ui.NewScrollState()
 	if r.page == pageSearch {
 		a.query, a.searched = r.query, r
 	}
@@ -423,11 +546,6 @@ func (a *app) show(r route) {
 
 // load loads what the page of r shows, unless it has.
 func (a *app) load(r route) {
-	// Ref-based pages accept opaque IDs from their source.
-	byRef := r.page == pageAlbum || r.page == pageArtist || r.page == pagePlaylist || r.page == pagePodcast || r.page == pageSearch
-	if !byRef && !r.ref.IsZero() && r.neteaseID() == 0 {
-		return
-	}
 	switch r.page {
 	case pageHome:
 		a.freshenHome()
@@ -514,99 +632,83 @@ func (a *app) goForward() {
 	a.pageDir = 1
 }
 
-func (a *app) sidebar(c *ui.Context, foreground float32) {
-	// Under the window buttons where they sit over the sidebar, as the
-	// traffic lights do; elsewhere, as close to the top as to the sides.
-	top := float32(14)
-	if c.TitleBar().Left > 0 {
-		top = topBar(c) + 4
-	}
+func (a *app) sidebar() {
+	c := ui.Current()
+	bar := c.TitleBar()
 	// Where nothing in it takes the press, the sidebar moves the window, as
 	// the title bar it reaches up into would.
-	ui.Column(c).Fill().Padding(top, 14, 14, 14).Gap(4).DragWindow().Opacity(foreground).Children(func() {
-		if foreground == 0 {
-			a.mineSidebar.drag = ""
-			// Keep the sidebar's box and window drag region, but not its
-			// fully transparent controls. Scroll and collapsed groups live
-			// in app state, as when Now Playing covers the entire page.
-			return
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(4), ui.LiveOpacity(now(a.npFore)), s.Padding(func() s.Edges {
+		// Under the window buttons where they sit over the sidebar, as the
+		// traffic lights do; elsewhere, as close to the top as to the sides.
+		top := float32(14)
+		if b := bar.Get(); b.Left > 0 {
+			top = stripOf(b) + 4
 		}
-		a.searchField(c)
+		return s.Pad(top, 14, 14, 14)
+	})).DragWindow().Children(func() {
+		a.searchField()
 
 		// The scroll reaches into the sidebar's margin at the right, as far
 		// as its bar is wide, the rows where they were: the bar, wider under
 		// the pointer, lay over the rows' ends, the section heads' ＋ and
 		// their hover.
-		nav := ui.Box(c.Key("nav-box")).Grow(1).MinHeight(0).Margin(0, -14, 0, -6)
-		nav.Children(func() {
-			nav := ui.Scroll(c.Key("nav")).TrackScroll(&a.navScroll).Fill().Padding(0, 14, 0, 6).Gap(4)
-			top := easeRange(a.navScroll.Y, 0, 16)
-			bottom := easeRange(a.navScroll.MaxY-a.navScroll.Y, 0, 16)
-			if top > 0 || bottom > 0 {
-				nav.Effect(scrollEdgeFade{depth: 34, top: top, bottom: bottom})
-			}
-			nav.Children(func() {
-				a.sideList(c)
-			})
+		box := ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Margin(0, -14, 0, -6))
+		box.Children(func() {
+			at := a.navScroll
+			nav := ui.ScrollView().TrackScroll(at).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 14, 0, 6), s.Gap(4))
+			fadeEdges(nav, at, 34, 16, false)
+			a.mineSidebar.view = nav // where a playlist dragged scrolls on
+			nav.Children(a.sideList)
 		})
 		// A right press where nothing of the sidebar's own takes it: to
 		// edit what it shows.
-		a.contextMenu(nav, false, func() [][]menuAction { return a.sideMenu("") }, nil)
+		a.contextMenu(box, false, func() [][]menuAction { return a.sideMenu("") }, nil)
 
 		// What plays, as a card at the foot of the sidebar, over who listens.
 		// Not with the bar of glass, which says as much, and more, beside it.
-		if tr := a.pl.Current(); tr != nil && !a.settings.barFloats() {
-			a.sidebarNowPlaying(c, tr)
-		}
-		a.accountRow(c)
+		when(func() bool { return a.pl.Current() != nil && !a.settings.barFloats() }, a.sidebarNowPlaying)
+		a.accountRow()
 	})
 }
 
-func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
-	p := a.pal
-	selected := a.route.page == r.page && !a.nowPlaying
-	d := a.side()
-	b := ui.ButtonBase(c.Key(label)).Height(d.row).Radius(8).FocusRing(false)
-	bg := ui.Transparent
-	if b.Hovered() && !selected {
-		bg = p.hover
-	}
-	b.Background(b.AnimateColor("bg", bg, motionHover))
-	color := p.text
-	if selected {
-		color = p.accent
-	}
-	// The icon takes its color as the pill slides to it, in step, rather
-	// than before it gets there.
-	color = b.AnimateColor("ink", color, navMotion(a.motion))
-	a.navRowContent(c, b, selected, 10, func() {
-		ui.Icon(c, icon).Size(d.icon, d.icon).TextColor(color)
-		ui.Text(c, label).FontSize(d.navText).FontWeight(500).TextColor(p.text)
+func (a *app) navItem(icon *ui.SVG, label string, r route) {
+	selected := now(func() bool { return a.route.page == r.page && !a.nowPlaying })
+	size := now(func() sideDims { return a.side() })
+	b := ui.ButtonBase().Label(label).FocusRing(false).Style(s.Height(func() float32 { return size().row }), s.Radius(8),
+		s.Background(s.Transparent), s.When(func() bool { return !selected() }, s.Hover(s.Background(pal.hover))), turnColors)
+	a.navRowContent(b, selected, 10, func() {
+		icon := ui.Icon(icon).Style(square(func() float32 { return size().icon }), s.TextColor(func() s.Color {
+			if selected() {
+				return pal.accent
+			}
+			return pal.text
+		}))
+		// The icon takes its color as the pill slides to it, in step, rather
+		// than before it gets there.
+		icon.Style(ui.Animate(&ui.Transition{Colors: true, Animation: navMotion(a.motion)}))
+		ui.Text(label).Style(s.FontSize(func() float32 { return size().navText }), s.FontWeight(500), s.TextColor(pal.text))
 	})
-	if b.Clicked() {
-		a.open(r)
-	}
+	b.OnClick(func() { a.open(r) })
 	a.contextMenu(b, false, func() [][]menuAction { return a.sideMenu(label) }, nil)
 }
 
-func (a *app) sidebarNowPlaying(c *ui.Context, tr *music.Track) {
-	p := a.pal
-	card := ui.ButtonBase(c.Key("np-card")).Gap(10).Padding(8).Radius(14).AlignItems(ui.Center).FocusRing(false).Label("正在播放")
-	bg := p.hover
-	if card.Hovered() {
-		bg = p.press
+func (a *app) sidebarNowPlaying() {
+	tr := func() *music.Track {
+		if t := a.pl.Current(); t != nil {
+			return t
+		}
+		return &music.Track{}
 	}
-	card.Background(card.AnimateColor("bg", bg, motionHover))
+	card := ui.ButtonBase().Label("正在播放").FocusRing(false).Style(s.Gap(10), s.Padding(8), s.Radius(14), s.Align(s.Center), s.Justify(s.Start),
+		s.Background(pal.hover), s.Hover(s.Background(pal.press)), turnColors)
 	card.Children(func() {
-		a.cover(c, tr.Album.ImageURL, 96, 40, 8).Shadow(0, 2, 6, 0, p.cardShade)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, tr.Name).FontSize(12.5).FontWeight(600).SingleLine()
-			a.artistLinks(c, tr, p.muted, p.text).FontSize(11.5).SingleLine()
+		a.trackCover(tr, 96, 40, 8).Style(s.Shadow(s.BoxShadow{Y: 2, Blur: 6, Color: pal.cardShade}))
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(now(func() string { return tr().Name })).Style(s.FontSize(12.5), s.FontWeight(600), s.SingleLine(true))
+			a.artistLinks(tr, pal.muted, pal.text).Style(s.FontSize(11.5), s.SingleLine(true))
 		})
 	})
-	if card.Clicked() {
-		a.nowPlaying = true
-	}
+	card.OnClick(func() { a.nowPlaying = true })
 }
 
 // playerBarHeight is the height of the player along the foot of the pages.
@@ -617,14 +719,30 @@ const pageGap = 12
 
 // insets returns the room the bars over a page take at its top and its
 // bottom: pages pad their content by it, and scroll under the bars.
-func (a *app) insets(c *ui.Context) (top, bottom float32) {
-	top = topBar(c)
+func (a *app) insets() (top, bottom float32) {
+	top = topBar()
 	if runtime.GOOS == "darwin" {
 		// The edge reaches a little below the traffic lights' strip.
 		top += topEdgePad
 	}
 	return top, playerBarHeight
 }
+
+// pageScroller is what a page scrolls in, padded clear of the bars over it,
+// which its content scrolls under, side beside it and foot under it.
+func (a *app) pageScroller(side, foot float32, content func()) ui.Element {
+	top, bottom := a.insets()
+	return ui.ScrollView().TrackScroll(a.pageScroll).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(top+pageGap, side, bottom+foot, side)).
+		ScrollbarInsets(s.Pad(top, 0, bottom, 0)).Children(content)
+}
+
+// headGone is how far the page's header has scrolled away.
+func (a *app) headGone() float32 { return a.pageScroll.Y() }
+
+// underTop and underBottom say whether the page has content under its bars,
+// which show their scroll edges then.
+func (a *app) underTop() bool    { return a.pageScroll.Y() > 0.5 }
+func (a *app) underBottom() bool { return a.pageScroll.MaxY()-a.pageScroll.Y() > 48 }
 
 // topEdgePad is the room the edge over a page leaves below the strip, on
 // macOS.
@@ -637,69 +755,51 @@ const buttonsHeight = topBarHeight + topEdgePad
 // topBar returns the height of the strip along the top of the window, as
 // tall as the window buttons and the room above and below them, which
 // what sits in it centers on.
-func topBar(c *ui.Context) float32 {
+func topBar() float32 {
+	if runtime.GOOS != "darwin" {
+		return buttonsHeight
+	}
+	return stripOf(ui.Current().TitleBar().Peek())
+}
+
+func stripOf(b ui.TitleBar) float32 {
 	if runtime.GOOS != "darwin" {
 		// The whole edge, which the buttons fill: what sits in the strip
 		// centers on their glyphs.
 		return buttonsHeight
 	}
-	return max(c.TitleBar().Height, topBarHeight)
+	return max(b.Height, topBarHeight)
 }
 
 // topBarHeight is the least height of the strip along the top.
 const topBarHeight = 40
 
-// startMark marks where a page's content starts, first in what scrolls:
-// once it has moved up, content is under the bar at the top.
-func (a *app) startMark(c *ui.Context) {
-	b := ui.Box(c.Key("start-mark")).Height(0).Bounds()
-	a.headGone = 0
-	if b.W > 0 {
-		top, _ := a.insets(c)
-		a.underTop = b.Y < top+pageGap-0.5
-		a.headGone = top + pageGap - b.Y
-	}
-}
+// edgeAnim is how a scroll edge comes and goes.
+var edgeAnim = ui.Animation{Duration: 180 * time.Millisecond}
 
-// endMark marks where a page's content ends, last in what scrolls: while it
-// is below the top of the player, content is under the player.
-func (a *app) endMark(c *ui.Context) {
-	b := ui.Box(c.Key("end-mark")).Height(0).Bounds()
-	if b.W > 0 {
-		_, h := c.Size()
-		_, bottom := a.insets(c)
-		a.underBottom = b.Y > h-bottom+0.5
-	}
-}
-
-// edgeShown returns how much of a scroll edge shows over el: fully while
-// content is under its bar, and none at rest, as AppKit shows its edges.
-func edgeShown(el ui.Element, under bool) float32 {
-	target := float32(0)
-	if under {
-		target = 1
-	}
-	return el.AnimateTo("shown", target, ui.Animation{Duration: 180 * time.Millisecond})
+// edgeShown shows el, a scroll edge: fully while content is under its bar,
+// and not at rest, as AppKit shows its edges.
+func edgeShown(el ui.Element, under func() bool) ui.Element {
+	return el.Style(ui.LiveOpacity(easedOn(under, edgeAnim)))
 }
 
 // topVeilIdle is how much of the edge over the top shows at rest with
 // TopVeil, over a page with a cover behind the strip (PR #40, mengzi0771).
 const topVeilIdle = 0.5
 
-// topShade returns how much of the scroll edge over el shows: all of it once
+// topShade is how much of the scroll edge over the page shows: all of it once
 // content is under the bar; at rest, with TopVeil, a veil of it over a page
 // whose cover's colors are behind the strip, where the window's own buttons
 // would read against them otherwise (#35); none over a page of the plain
-// color. Without TopVeil it is edgeShown.
-func (a *app) topShade(el ui.Element) float32 {
-	target := float32(0)
+// color.
+func (a *app) topShade() float32 {
 	switch {
-	case a.underTop:
-		target = 1
+	case a.underTop():
+		return 1
 	case a.settings.TopVeil && a.pageArt() != "":
-		target = topVeilIdle
+		return topVeilIdle
 	}
-	return el.AnimateTo("shown", target, ui.Animation{Duration: 180 * time.Millisecond})
+	return 0
 }
 
 // pageTop is the strip over the top of a page, what scrolls under it frosted
@@ -707,141 +807,140 @@ func (a *app) topShade(el ui.Element) float32 {
 // fading away from it, as the soft one does, with no line across the window:
 // it drags the window, and holds the back button once there is a page to go
 // back to.
-func (a *app) pageTop(c *ui.Context, foreground float32) {
-	top, _ := a.insets(c)
-	if a.settings.mainGlass() && !a.settings.TopVeil {
-		// The fade lays the page's plain color over what scrolls under the
-		// top, which over the cover's colors shows as a pale band: none,
-		// unless the listener asked for the veil (TopVeil, PR #40).
-		ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow()
-	} else if a.settings.mainGlass() || a.settings.barFloats() {
-		edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top + 24).PassThrough()
-		edge.Material(glass.ScrollEdge{Background: a.pal.bg})
-		edge.Opacity(a.topShade(edge))
-		ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow()
-	} else {
-		edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
-			Material(glass.ScrollEdge{Hard: true, Background: a.pal.bg})
-		edge.Opacity(a.topShade(edge))
-	}
+func (a *app) pageTop() {
+	c := ui.Current()
+	top, _ := a.insets()
+	along := s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0))
+	by(func() int {
+		switch {
+		case a.settings.mainGlass() && !a.settings.TopVeil:
+			// The fade lays the page's plain color over what scrolls under the
+			// top, which over the cover's colors shows as a pale band: none,
+			// unless the listener asked for the veil (TopVeil, PR #40).
+			return 0
+		case a.settings.mainGlass() || a.settings.barFloats():
+			return 1
+		}
+		return 2
+	}, func(kind int) {
+		if kind > 0 {
+			hard, h := kind == 2, top
+			if !hard {
+				h += 24
+			}
+			ui.Box().PassThrough(true).Style(along, s.Height(h), ui.LiveOpacity(eased(a.topShade, edgeAnim))).
+				MaterialFunc(now(func() ui.Material { return glass.ScrollEdge{Hard: hard, Background: a.pal.bg} }))
+		}
+		ui.Box().Style(along, s.Height(top)).DragWindow()
+	})
 	// The settings, left of the window's own buttons, where apps keep them;
 	// the mini window beside them, at any width (PR #11, kept in 1.3.2).
-	ui.Row(c.Key("top-settings")).Absolute().Top(0).Right(c.TitleBar().Right + 10).Height(topBar(c)).Gap(4).AlignItems(ui.Center).Opacity(foreground).Children(func() {
-		if iconButton(c.Key("mini"), iconMiniWin, 17, a.pal.muted, "迷你窗口").Clicked() {
-			a.showMini()
-		}
-		gear := iconButton(c.Key("settings"), iconSettings, 17, a.pal.muted, "设置")
-		a.mk.gear = gear.Bounds()
-		if gear.Clicked() {
+	bar := c.TitleBar()
+	strip := s.Of(s.Position(s.Absolute), s.Top(0), s.Height(topBar()), s.Gap(4), s.Align(s.Center), ui.LiveOpacity(now(a.npFore)))
+	ui.Row().Style(strip, s.Right(func() float32 { return bar.Get().Right + 10 })).Children(func() {
+		iconButton(iconMiniWin, 17, pal.muted, "迷你窗口").OnClick(a.showMini)
+		gear := iconButton(iconSettings, 17, pal.muted, "设置")
+		a.mk.gear = gear
+		gear.OnClick(func() {
 			a.growFrom("settings", gear, 14)
 			a.openSettings()
-		}
-	})
-	if len(a.history) > 0 || len(a.forward) > 0 {
-		ui.Row(c).Absolute().Top(0).Left(20).Height(topBar(c)).AlignItems(ui.Center).Opacity(foreground).Children(func() {
-			back := iconButton(c.Key("back"), iconBack, 18, a.pal.muted, "返回").Disabled(len(a.history) == 0)
-			if len(a.history) == 0 {
-				back.Opacity(0.35)
-			}
-			if back.Clicked() {
-				a.back()
-			}
-			if len(a.forward) > 0 && iconButton(c.Key("forward"), iconForward, 18, a.pal.muted, "前进").Clicked() {
-				a.goForward()
-			}
-			a.playlistTop(c)
 		})
-	}
+	})
+	when(func() bool { return len(a.history) > 0 || len(a.forward) > 0 }, func() {
+		ui.Row().Style(strip, s.Left(20)).Children(func() {
+			none := now(func() bool { return len(a.history) == 0 })
+			iconButton(iconBack, 18, pal.muted, "返回").Disabled(none).Style(s.Disabled(s.Opacity(0.35))).OnClick(a.back)
+			when(func() bool { return len(a.forward) > 0 }, func() {
+				iconButton(iconForward, 18, pal.muted, "前进").OnClick(a.goForward)
+			})
+			a.playlistTop()
+		})
+	})
 }
 
-func (a *app) content(c *ui.Context, foreground float32) {
-	// A new page starts at its top. Not as it is opened: a control in a
-	// list, as a page's tabs in its header, opens it as the list builds.
-	if a.scrolled != a.route {
-		a.trackList, a.pageScroll, a.scrolled = ui.ListState{}, ui.ScrollState{}, a.route
-		a.listScroll, a.listLocate = ui.ScrollState{}, -1
-		a.pageScroll.Y, a.restoreY = a.restoreY, 0
-	}
-	a.headAt = ui.Rect{}
-	a.mk.cards = 0
-	// Pages mark where their content is, as they scroll.
-	a.underTop, a.underBottom = false, false
-	// Far away, unless its start is built, as it isn't scrolled out of view.
-	a.headGone = 1 << 20
-	// Keyed by its route, the page before leaves as this one comes.
-	w, _ := c.Size()
-	room := a.pageRoomNow(w - a.sideWidth(w))
-	page := ui.Box(c.Key(a.route)).Absolute().Top(0).Left(0).Right(room).Bottom(0).Opacity(foreground)
-	a.pageMotion(page)
-	if foreground == 0 {
-		// Global glass has already faded this page out. Keep its keyed
-		// shell and transition, but do not build invisible rows and text
-		// on every frame of Now Playing's reveal. The app owns scrolling
-		// and selection, just as when the settled playback view covers it.
-		return
-	}
-	if url := a.pageArt(); url != "" && !a.settings.mainGlass() {
-		a.pageAura(page, url, room)
-	}
-	page.Children(func() {
-		if msg := a.missingPage(a.route); msg != "" {
-			top, bottom := a.insets(c)
-			ui.Column(c).Grow(1).Padding(top, 0, bottom, 0).Center().Gap(12).Children(func() {
-				ui.Text(c, msg).TextColor(a.pal.muted).FontSize(13)
-				a.addSourceButton(c)
+// content is the page open: made anew as another opens.
+func (a *app) content() {
+	c := ui.Current()
+	win := c.Size()
+	by(func() route { return a.route }, func(r route) {
+		a.headAt, a.trackList = ui.Element{}, trackListAt{}
+		room := func() float32 {
+			w := win.Get().Width
+			return a.pageRoomNow(w - a.sideWidth(w))
+		}
+		page := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Bottom(0), s.Right(now(room)))
+		page.Children(func() {
+			when(func() bool { return a.pageArt() != "" && !a.settings.mainGlass() }, func() { a.pageAura(room) })
+			body := ui.Box().Style(fills, ui.LiveOpacity(now(a.npFore)))
+			body.Children(func() {
+				by(func() string { return a.missingPage(r) }, func(msg string) {
+					if msg == "" {
+						a.pageOf(r)
+						return
+					}
+					top, bottom := a.insets()
+					ui.Column().Style(s.Grow(1), s.Padding(top, 0, bottom, 0), centered, s.Gap(12)).Children(func() {
+						ui.Text(msg).Style(s.TextColor(pal.muted), s.FontSize(13))
+						a.addSourceButton()
+					})
+				})
 			})
-			return
-		}
-		switch a.route.page {
-		case pageHome:
-			a.homePage(c)
-		case pageDaily:
-			a.dailyPage(c)
-		case pageCharts:
-			a.chartsPage(c)
-		case pagePlaylist:
-			a.playlistPage(c)
-		case pageSearch:
-			a.searchPage(c)
-		case pageFM:
-			a.fmPage(c)
-		case pageArtist:
-			a.artistPage(c)
-		case pageAlbum:
-			a.albumPage(c)
-		case pageUser:
-			a.userPage(c)
-		case pagePodcast:
-			a.podcastPage(c)
-		case pagePodcasts:
-			a.podcastsPage(c)
-		case pageDownloads:
-			a.downloadsPage(c)
-		case pageRecent:
-			a.recentPage(c)
-		case pageCloud:
-			a.cloudPage(c)
-		case pageLocal:
-			a.localPage(c)
-		case pageStyle:
-			a.stylePage(c)
-		case pageWeek:
-			a.weekPage(c)
-		case pageHistoryDaily:
-			a.historyPage(c)
-		}
+		})
+		a.pageMotion(page)
 	})
+}
+
+// pageOf makes the page of r.
+func (a *app) pageOf(r route) {
+	switch r.page {
+	case pageHome:
+		a.homePage()
+	case pageDaily:
+		a.dailyPage()
+	case pageCharts:
+		a.chartsPage()
+	case pagePlaylist:
+		a.playlistPage()
+	case pageSearch:
+		a.searchPage()
+	case pageFM:
+		a.fmPage()
+	case pageArtist:
+		a.artistPage()
+	case pageAlbum:
+		a.albumPage()
+	case pageUser:
+		a.userPage()
+	case pagePodcast:
+		a.podcastPage()
+	case pagePodcasts:
+		a.podcastsPage()
+	case pageDownloads:
+		a.downloadsPage()
+	case pageRecent:
+		a.recentPage()
+	case pageCloud:
+		a.cloudPage()
+	case pageLocal:
+		a.localPage()
+	case pageStyle:
+		a.stylePage()
+	case pageWeek:
+		a.weekPage()
+	case pageHistoryDaily:
+		a.historyPage()
+	}
 }
 
 // centered shows a message, with a retry button if retry is set: what a
 // page shows in place of what failed to load.
-func (a *app) centered(c *ui.Context, err string, retry func()) {
-	top, bottom := a.insets(c)
-	ui.Column(c).Grow(1).Padding(top, 0, bottom, 0).Center().Gap(12).Children(func() {
-		markView(c, 96, a.pal.muted.Alpha(.5))
-		ui.Text(c, err).TextColor(a.pal.muted).FontSize(13)
-		if retry != nil && ui.Button(c, "重试").Clicked() {
-			retry()
+func (a *app) centered(err func() string, retry func()) {
+	top, bottom := a.insets()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(top, 0, bottom, 0), centered, s.Gap(12)).Children(func() {
+		markView(96, pal.muted.Alpha(.5))
+		ui.Text(now(err)).Style(s.TextColor(pal.muted), s.FontSize(13))
+		if retry != nil {
+			ui.Button("重试").OnClick(retry)
 		}
 	})
 }
@@ -928,6 +1027,9 @@ func (a *app) homeAnswered(gen int, at time.Time, r homeReply) {
 			a.homeErr = "无法连接" + accountSourceName() + "，请检查网络"
 			if errors.Is(r.err, music.ErrNoSource) {
 				a.homeErr = "还没有音源，请在首页添加音源"
+				if !a.showsPlugins() {
+					a.homeErr = "网易云音乐没有准备好，请在首页重试"
+				}
 			}
 		}
 		return
@@ -1040,7 +1142,7 @@ func (a *app) playlistAnswered(gen int, ref music.Ref, pl *music.Playlist, err e
 			a.playlistPlay = nil
 		}
 		a.plErr[ref] = "歌单加载失败"
-		if errors.Is(err, music.ErrNoSource) {
+		if errors.Is(err, music.ErrNoSource) && a.showsPlugins() {
 			a.plErr[ref] = "音源" + cmp.Or(sourceStateWords(sourceStateOf(ref.Source)), "未安装")
 		}
 		return

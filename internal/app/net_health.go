@@ -16,9 +16,20 @@ import (
 // all of them failing until a restart: lyrics as 纯音乐, comments, hearts
 // and the sign-in code with them (#545, #514). Pinged when it says nothing
 // for a while, a dead one is dropped and the next request dials anew.
+//
+// A package that clones the transport as it is initialized, as the
+// framework's does, leaves an empty HTTP2 there: it is filled in, which the
+// connections dialed from then on take.
 func init() {
-	if t, ok := http.DefaultTransport.(*http.Transport); ok && t.HTTP2 == nil {
-		t.HTTP2 = &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 5 * time.Second}
+	t, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return
+	}
+	if t.HTTP2 == nil {
+		t.HTTP2 = &http.HTTP2Config{}
+	}
+	if t.HTTP2.SendPingTimeout == 0 {
+		t.HTTP2.SendPingTimeout, t.HTTP2.PingTimeout = 15*time.Second, 5*time.Second
 	}
 }
 

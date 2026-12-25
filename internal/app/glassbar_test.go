@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -63,7 +64,7 @@ func TestGlassBarIdle(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 700)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the bar of glass keeps drawing while nothing changes")
 	}
 }
@@ -110,10 +111,12 @@ func TestSidebarSelectionKeepsTextAboveGlass(t *testing.T) {
 	a.settings.GlobalGlass = true
 	lists := []music.Playlist{fixtureList(music.Playlist{ID: "7", Name: "收藏的歌曲"})}
 	a.route = route{page: pagePlaylist, ref: accountRef(lists[0].ID)}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
 		a.pal = paletteFor(c.Theme())
-		c.Root().Background(a.pal.bg)
-		ui.Column(c).Fill().Children(func() { a.playlistRows(c, lists, true) })
+		c.Root().Style(style.Background(a.pal.bg))
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.playlistRows(lists, true) })
 	}, 220, 80)
 	tt.SetDark(true)
 	tt.Frame()
@@ -152,10 +155,13 @@ func TestGlobalGlassWindowCoverage(t *testing.T) {
 	}
 	coverage(false)
 	a.settings.SidebarGlass = true
+	a.redraw()
 	coverage(false)
 	a.settings.SidebarGlass, a.settings.MainGlass = false, true
+	a.redraw()
 	coverage(true)
 	a.settings.MainGlass, a.settings.GlobalGlass = false, true
+	a.redraw()
 	coverage(true)
 	// The two rounded panels used to leave thinner glass at the seam
 	// and in all four corners.
@@ -171,6 +177,7 @@ func TestGlobalGlassWindowCoverage(t *testing.T) {
 		}
 	}
 	a.nowPlaying = true
+	a.redraw()
 	coverage(true)
 }
 
@@ -197,18 +204,20 @@ func TestGlassBackgroundRests(t *testing.T) {
 	a.pl.Cue([]music.Track{tr})
 	a.art.art[picture.Sized(tr.Album.ImageURL, 600)+"#backdrop"] = &artwork{
 		backdrop: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 16))),
-		tint:     ui.RGB(90, 120, 210),
+		tint:     style.RGB(90, 120, 210),
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
 		a.pal = paletteFor(c.Theme())
-		a.glassPageBackdrop(ui.Box(c).Fill())
+		a.glassPageBackdrop(ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)))
 	}, 220, 160)
 	tt.Frame()
 	tt.Advance(backdropFade + time.Second)
 	tt.Frame()
 	for range 10 {
 		tt.Advance(100 * time.Millisecond)
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			t.Fatal("static cover background is still asking for frames")
 		}
 	}
@@ -223,6 +232,7 @@ func TestOpaqueDesktopMakesGlassSolid(t *testing.T) {
 	a.settings.LiquidGlass, a.settings.GlassPanels = true, true
 	tt := ui.NewTester(a.view, 1100, 700)
 	a.sysOpaque = true
+	a.redraw()
 	tt.Frame()
 	if a.settings.playerGlass() || a.settings.panelGlass() || a.liquidOK() {
 		t.Error("glass with the desktop asking for opaque surfaces")
@@ -235,6 +245,7 @@ func TestOpaqueDesktopMakesGlassSolid(t *testing.T) {
 		t.Error("the desktop's preference was saved with the settings")
 	}
 	a.sysOpaque = false
+	a.redraw()
 	tt.Frame()
 	if !a.settings.playerGlass() || !a.settings.panelGlass() {
 		t.Error("the glass did not come back with transparency on")

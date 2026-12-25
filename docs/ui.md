@@ -103,9 +103,15 @@ picture to a page, of what it sets, and calm rows after it.
   - an icon on its own: `iconButton` / `roundButton` (a soft circle under the
     pointer, 0.88 when pressed);
   - play and pause: `playButton` (the icons trade places on a spring);
-  - a capsule with words on a page: `pillButton`, or `wordPill` where its
-    words go when there is no room; with how many did what it does, 收藏,
-    评论, 分享: `socialPill` (the number rolls; the words show for none);
+  - a page's header has one filled capsule, its main button (播放):
+    `pillButton` in the accent. What goes beside it (随机播放, 心动模式, 关注)
+    is a `softPill`, the palette's `hover` veil, so that the backdrop shows
+    through; never `pal.solid`, a patch on a colored one. It is a `wordPill`
+    where its words go when there is no room;
+  - with how many did what it does, 收藏, 评论, 分享: `socialPill` (the number
+    rolls; the words show for none). 评论, 分享, an album's 下载 and ⋯ have no
+    fill until the pointer is on them (`bareBase`) and stand closer
+    (`headFitting.bareGap`);
   - comments: `drawComments`, the one drawer, over Now Playing and the pages;
   - a dialog's buttons: `dialogFooter` with `primaryButton` (accent),
     `dangerButton` (red) or plain `ui.Button`;

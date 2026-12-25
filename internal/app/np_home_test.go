@@ -26,26 +26,31 @@ func TestClosingPlaybackRestoresHomeCards(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
 	tt.Advance(time.Second)
-	a.pageScroll.Y = 250
+	a.pageScroll.ScrollTo(0, 250)
+	a.redraw()
 	tt.Frame()
-	y := a.pageScroll.Y
+	tt.Frame()
+	y := a.pageScroll.Y()
 	if y <= 0 {
 		t.Fatal("home did not scroll")
 	}
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	a.nowPlaying = false
+	a.redraw()
 	tt.Frame()
 	tt.Advance(150 * time.Millisecond)
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(80 * time.Millisecond)
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Advance(time.Second)
 	tt.Frame()
-	if a.nowPlaying || !tt.Focused("搜索") || a.pageScroll.Y != y {
-		t.Fatalf("home restore: open=%v search=%v scroll=%v (was %v)", a.nowPlaying, tt.Focused("搜索"), a.pageScroll.Y, y)
+	if a.nowPlaying || !tt.Focused("搜索") || a.pageScroll.Y() != y {
+		t.Fatalf("home restore: open=%v search=%v scroll=%v (was %v)", a.nowPlaying, tt.Focused("搜索"), a.pageScroll.Y(), y)
 	}
 	for _, pl := range a.recPlaylists[:8] {
 		if r, ok := tt.Find(pl.Name); ok && r.Y > 60 && r.Y+r.H < 680 {

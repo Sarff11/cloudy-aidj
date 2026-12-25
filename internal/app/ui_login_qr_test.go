@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr"
 
@@ -28,7 +29,7 @@ const neteaseQR = "https://music.163.com/login?codekey=5d2f0e8c-6a1b-4c3d-9e7f-0
 func TestQRParticlesSettleOnModules(t *testing.T) {
 	lay := layoutQR(encodeQ(t, neteaseQR))
 	g := gridIn(ui.Rect{W: 212, H: 212}, lay.code.Size, qrPad)
-	color := ui.RGB(229, 72, 77)
+	color := s.RGB(229, 72, 77)
 	spin := 1.3
 	for _, m := range lay.mods {
 		d, done := settleAt(m, g, spin, 0, lay.far, color)
@@ -154,11 +155,13 @@ func TestQRStillWithLessMotion(t *testing.T) {
 	for _, motion := range []int{motionLite, motionOff, motionFull} {
 		a := newTestApp()
 		a.settings = defaultSettings()
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			c := ui.Current()
 			a.pal = paletteFor(c.Theme())
 			a.motion = motion
-			ui.Box(c).Size(212, 212).Background(white).Children(func() {
-				a.qrTile(c, music.NetEase, "网易云音乐", code, false, false)
+			ui.Box().Style(s.Width(212), s.Height(212), s.Background(white)).Children(func() {
+				a.qrTile(music.NetEase, "网易云音乐", code, false, false)
 			})
 		}, 300, 300)
 		tt.Frame()
@@ -167,11 +170,43 @@ func TestQRStillWithLessMotion(t *testing.T) {
 		asked := false
 		for range 5 {
 			tt.Advance(100 * time.Millisecond)
-			asked = asked || tt.FramePending()
+			// A frame asked for at qrFrame a second waits on a timer.
+			next, due := tt.NextTimer()
+			asked = asked || tt.FrameRequested() || due && next <= 2*time.Second/qrFrame
 			tt.Frame()
 		}
 		if asked != (motion == motionFull) {
 			t.Errorf("motion %v: asked for frames %v", motion, asked)
 		}
+	}
+}
+
+// A code comes by the window's clock, which may be ahead of the frame that
+// draws it first: there is no code before it to blow away then (#739).
+func TestQRCodeAheadOfItsFrame(t *testing.T) {
+	code := encodeQ(t, neteaseQR)
+	for _, fromCloud := range []bool{true, false} {
+		a := newTestApp()
+		a.settings = defaultSettings()
+		var at time.Time
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			c := ui.Current()
+			a.pal = paletteFor(c.Theme())
+			a.motion = motionFull
+			if at.IsZero() {
+				at = c.Now().Add(time.Second)
+				a.lm.qr = qrTileState{lay: layoutQR(code), state: "code", stateAt: c.Now(), at: at, fromCloud: fromCloud}
+			}
+			ui.Box().Style(s.Width(212), s.Height(212), s.Background(white)).Children(func() {
+				a.qrTile(music.NetEase, "网易云音乐", code, false, false)
+			})
+		}, 300, 300)
+		tt.Frame()
+		if !tt.FrameRequested() {
+			t.Errorf("from the cloud %v: no frame asked for, the code would not settle", fromCloud)
+		}
+		tt.Advance(3 * time.Second)
+		tt.Frame()
 	}
 }

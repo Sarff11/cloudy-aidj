@@ -2,7 +2,6 @@ package app
 
 import (
 	"math"
-	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -84,9 +83,7 @@ func (a *app) setDeskPlace(p deskPlace) {
 		return
 	}
 	a.desk.place = p
-	if a.deskWin != nil {
-		a.deskWin.Invalidate()
-	}
+	a.desk.live.changed()
 }
 
 // deskToolsRect is where the tools' capsule, tw×th, is beside lyrics at body,
@@ -238,9 +235,12 @@ func (a *app) deskToolsSize(vertical bool) (float32, float32) {
 	return 300, deskToolsThick
 }
 
-// deskToolsNow is where the tools' capsule is in the lyrics' window now,
-// slid as far as it slides.
-func (a *app) deskToolsNow() ui.Rect {
+// deskToolsNow is where the tools' capsule is in the lyrics' window now.
+func (a *app) deskToolsNow() ui.Rect { return a.deskToolsAt(a.deskSideNow()) }
+
+// deskToolsAt is where the tools' capsule is on side of the lyrics, slid as
+// far as it slides if that is the side they are on.
+func (a *app) deskToolsAt(side deskSide) ui.Rect {
 	w := deskW
 	if a.desk.vertical {
 		w = deskVW
@@ -248,10 +248,12 @@ func (a *app) deskToolsNow() ui.Rect {
 	body := a.deskBodyRect(a.desk.vertical, w)
 	body.Y = a.deskBodyTop()
 	tw, th := a.deskToolsSize(a.desk.vertical)
-	r := deskToolsRect(body, a.deskSideNow(), tw, th)
-	if a.desk.vertical {
+	r := deskToolsRect(body, side, tw, th)
+	switch {
+	case side != a.deskSideNow():
+	case a.desk.vertical:
 		r.Y += a.desk.place.nudge
-	} else {
+	default:
 		r.X += a.desk.place.nudge
 	}
 	return r
@@ -285,65 +287,4 @@ type deskDrag struct {
 	on   bool
 	from mygo.Point
 	win  mygo.Point
-}
-
-// deskDraggable makes e a handle the lyrics are dragged by. They move their
-// window themselves, following the pointer on the screen, rather than handing
-// it to the system to move as a title bar: the system keeps a window's top on
-// the screen as it moves it, which kept lying lyrics deskToolsRoom off the
-// screen's top, the room over them in their window (#109).
-//
-// The element whose input is handled takes the presses of all inside it, the
-// tools' buttons too, which then could not be pressed: a press on the tools
-// is left to them.
-func (a *app) deskDraggable(e ui.Element) ui.Element {
-	if runtime.GOOS == "linux" {
-		// Let GTK start the compositor's move with the original button press.
-		return e.DragWindow()
-	}
-	at := e.LayoutBounds()
-	return e.HandleInput(func(ev ui.InputEvent) bool {
-		d := &a.desk.drag
-		switch ev.Kind {
-		case ui.InputPointerDown:
-			if ev.Button != 0 || a.settings.DeskLock || a.deskOnTools(at.X+ev.X, at.Y+ev.Y) {
-				return false
-			}
-			// Taken, the window there to move or not, as it is: none in
-			// tests.
-			d.on = a.deskWin != nil && mygo.App.IsReady()
-			if d.on {
-				b := a.deskWin.Bounds()
-				d.from, d.win = mygo.Screen.CursorScreenPoint(), mygo.Point{X: b.X, Y: b.Y}
-			}
-			return true
-		case ui.InputPointerMove:
-			if !d.on || a.deskWin == nil {
-				return false
-			}
-			p := mygo.Screen.CursorScreenPoint()
-			a.deskWin.SetPosition(d.win.X+p.X-d.from.X, d.win.Y+p.Y-d.from.Y)
-			return true
-		case ui.InputPointerUp:
-			if !d.on {
-				return false
-			}
-			d.on = false
-			// Kept on the desktop, back under the others once let go.
-			a.sinkDesk()
-			return true
-		}
-		return false
-	})
-}
-
-// deskOnTools reports whether x, y in the lyrics' window is on their tools,
-// a little around them too, as they show.
-func (a *app) deskOnTools(x, y float32) bool {
-	t := a.desk.toolsAt
-	if t.W <= 0 || !a.desk.over {
-		return false
-	}
-	const pad = 2
-	return x >= t.X-pad && y >= t.Y-pad && x < t.X+t.W+pad && y < t.Y+t.H+pad
 }

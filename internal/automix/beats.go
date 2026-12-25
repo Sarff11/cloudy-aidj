@@ -13,6 +13,7 @@ import (
 	"math"
 	"math/cmplx"
 	"slices"
+	"sync"
 )
 
 // The spectrogram Beat This! was trained on.
@@ -56,8 +57,9 @@ type melBand struct {
 }
 
 // filterbank lays the triangles out in hertz between corners spaced in
-// mels, as torchaudio does.
-var filterbank = func() []melBand {
+// mels, as torchaudio does. It and hann are made when first asked for: the
+// models run in the helper process, and the app never needs them.
+var filterbank = sync.OnceValue(func() []melBand {
 	bins := beatFFT/2 + 1
 	lo, hi := hzToMel(melMin), hzToMel(melMax)
 	corner := make([]float64, melBands+2)
@@ -86,19 +88,19 @@ var filterbank = func() []melBand {
 		for to > from && row[to-1] == 0 {
 			to--
 		}
-		bands[b] = melBand{from: from, w: row[from:to]}
+		bands[b] = melBand{from: from, w: slices.Clone(row[from:to])}
 	}
 	return bands
-}()
+})
 
 // hann is the periodic window, the STFT's.
-var hann = func() []float64 {
+var hann = sync.OnceValue(func() []float64 {
 	w := make([]float64, beatFFT)
 	for i := range w {
 		w[i] = 0.5 * (1 - math.Cos(2*math.Pi*float64(i)/beatFFT))
 	}
 	return w
-}()
+})
 
 // Mel is the log-mel spectrogram of mono at BeatRate: frames of 128 bands,
 // row-major, as the model takes it.
@@ -124,17 +126,18 @@ func Mel(mono []float32) (data []float32, frames int) {
 	buf := make([]complex128, beatFFT)
 	mag := make([]float64, beatFFT/2+1)
 	scale := 1 / math.Sqrt(beatFFT) // torchaudio's "frame_length" norm
+	bank, window := filterbank(), hann()
 	for f := range frames {
 		at := f * beatHop
 		for i := range buf {
-			buf[i] = complex(padded[at+i]*hann[i], 0)
+			buf[i] = complex(padded[at+i]*window[i], 0)
 		}
 		fft(buf)
 		for k := range mag {
 			mag[k] = cmplx.Abs(buf[k]) * scale
 		}
 		row := data[f*melBands : (f+1)*melBands]
-		for b, band := range filterbank {
+		for b, band := range bank {
 			var e float64
 			for j, w := range band.w {
 				e += mag[band.from+j] * w

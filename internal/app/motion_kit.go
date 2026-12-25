@@ -3,6 +3,7 @@ package app
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,17 +32,15 @@ const (
 	growFresh = time.Second
 )
 
-// motionKit is what the motion of the app keeps from frame to frame.
+// motionKit is what the motion of the app keeps.
 type motionKit struct {
-	skeleton route     // the page whose skeleton showed last
-	gear     ui.Rect   // where the settings' gear is, for the motion scene
-	cards    int       // the cards built so far in the frame, which come in one after another
-	frame    uint64    // the views built so far, to tell a pane open again from one open all along
-	comments time.Time // when the comments last showed a skeleton, which what comes fades in over
-	fullAt   time.Time // when a segmented control last saw full motion (segmentedControl)
-	segAt    ui.Rect   // the segment chosen last, for what grows out of it (themeReveal)
-	lens     uint64    // the view that last built a lens (liquidLens)
-	pressed  growKeep  // the control clicked last that may open a dialog: a menu's row, a chip, a settings button
+	skeleton route      // the page whose skeleton showed last
+	gear     ui.Element // the settings' gear, for the motion scene
+	cards    int        // the cards made so far at once, which come in one after another
+	cardsAt  time.Time  // when the last of them was
+	comments time.Time  // when the comments last showed a skeleton, which what comes fades in over
+	segAt    ui.Rect    // the segment chosen last, for what grows out of it (themeReveal)
+	pressed  growKeep   // the control clicked last that may open a dialog: a menu's row, a chip, a settings button
 	grows    map[string]*growKeep
 }
 
@@ -52,47 +51,9 @@ type growKeep struct {
 	radius float32
 	at     time.Time // when from was noted
 	use    bool      // whether the pane open, or going, flies from from
-	was    bool      // whether the pane was open in the frame before
 	h      float32
 	shut   time.Time // when a press outside put it away
-	laid   bool      // whether a dialog flying from from has been laid out, which it waits for
-	shown  bool      // whether the pane was open in the frame before (growK)
-	seen   uint64    // the view growSource last looked in, and growK
-	kseen  uint64
-	edge   bool    // whether the pane opens in this view, as growSource found
-	opens  int     // how many times it opened, as growSource saw
-	ready  bool    // whether the open pane's body has been laid out, which it waits for
-	full   ui.Rect // where a panel the framework places was, open (growInside)
-	ghost  uint64  // the view that last built it going (growGhost)
-	// The height shown of a pane that eases its height (growSpec.easeH):
-	// from easeFrom to easeTo since easeAt.
-	easeFrom, easeTo float32
-	easeAt           time.Time
-}
-
-// growEase is how long a pane takes to its new height (growEasedH).
-const growEase = 320 * time.Millisecond
-
-// growEasedH is the height of the pane key as it shows: as tall as its
-// content was, easing there as that changes, as a picture leaving the
-// gallery takes its row with it, rather than at once. In Lite and with
-// motion off, at once.
-func (a *app) growEasedH(c *ui.Context, key string) float32 {
-	g := a.growKeep(key)
-	now := c.Now()
-	if a.motion != motionFull || g.easeTo <= 0 || !g.ready {
-		g.easeFrom, g.easeTo, g.easeAt = g.h, g.h, now
-		return g.h
-	}
-	t := clamp01(float32(now.Sub(g.easeAt)) / float32(growEase))
-	shown := lerp(g.easeFrom, g.easeTo, easeOutCubic(t))
-	if g.h != g.easeTo {
-		g.easeFrom, g.easeTo, g.easeAt, t = shown, g.h, now, 0
-	}
-	if t < 1 {
-		c.AnimationFrame()
-	}
-	return shown
+	opens  int       // how many times it opened
 }
 
 func (a *app) growKeep(key string) *growKeep {
@@ -129,168 +90,215 @@ func (a *app) growFromRect(key string, r ui.Rect, radius float32) {
 	g.from, g.radius, g.at = r, radius, time.Now()
 }
 
-// growSource is what the pane key opening, or open, grows from: what opened
+// growSource looks for what the pane key, opening, grows from: what opened
 // it, if it was noted as it did; nothing, as for a shortcut, otherwise.
-func (a *app) growSource(key string, open bool) (ui.Rect, float32, bool) {
+func (a *app) growSource(key string) *growKeep {
 	g := a.growKeep(key)
-	// A dialog that builds nothing while closed, as some return before
-	// they get here, opens again whether or not it saw itself close.
-	g.edge = open && (!g.was || g.seen+1 < a.mk.frame)
-	g.seen = a.mk.frame
-	if g.edge {
-		g.opens++
-		g.use = g.from.W > 0 && g.from.H > 0 && time.Since(g.at) < growFresh
-		if p := a.mk.pressed; !g.use && p.from.W > 0 && time.Since(p.at) < pressFresh {
-			// Not noted as it opened: out of the control clicked just
-			// before, which opened it, as a menu's row does.
-			g.from, g.radius, g.at, g.use = p.from, p.radius, p.at, true
+	g.opens++
+	g.use = g.from.W > 0 && g.from.H > 0 && time.Since(g.at) < growFresh
+	if p := a.mk.pressed; !g.use && p.from.W > 0 && time.Since(p.at) < pressFresh {
+		// Not noted as it opened: out of the control clicked just before,
+		// which opened it, as a menu's row does.
+		g.from, g.radius, g.at, g.use = p.from, p.radius, p.at, true
+	}
+	return g
+}
+
+// afterPaint runs fn once what the view is making has been on screen for a
+// frame: motion that starts with a view slow to build would show most of
+// itself gone by its first frame.
+func afterPaint(fn func()) {
+	n := 0
+	ui.OnFrame(func(ui.Frame) bool {
+		if n++; n < 2 {
+			return true
 		}
-		g.laid = false
-	}
-	g.was = open
-	return g.from, g.radius, g.use
+		fn()
+		return false
+	})
 }
 
-// growK is how far the pane key has grown out of what opened it: 0 put away,
-// 1 open, a little over on the way. It is built whether the pane shows or
-// not, for its first frame to start from where it was.
-func (a *app) growK(c *ui.Context, key string, open bool, opening ui.Animation) float32 {
-	g := a.growKeep(key)
-	if open && (!g.shown || g.kseen+1 < a.mk.frame) {
-		g.ready = false
-	}
-	g.shown, g.kseen = open, a.mk.frame
-	if open && !g.ready && !g.laid && a.motion == motionFull {
-		// Its first frame, which lays out what it holds, may be slow to
-		// build: it grows from the next.
-		return a.growHold(c, key)
-	}
-	stage := ui.Box(c.Key(key+"-grow")).Absolute().Size(0, 0).PassThrough()
-	target := b2f(open)
-	anim := growClose
-	if open {
-		anim = opening
-	}
-	if a.motion == motionLite {
-		anim = motionFade
-	}
-	k := stage.AnimateTo("k", target, anim)
-	if a.motion == motionOff {
-		return target
-	}
-	return k
+// A grown is a pane on its way out of what opened it, or back into it.
+type grown struct {
+	*growKeep
+	key  string
+	k    *ui.Animated // how far it has grown: 0 put away, 1 open, a little over on the way
+	open func() bool  // whether it is open, or on its way back
+	lite bool         // it only fades
 }
 
-// growHold keeps the pane key where it starts, put away, and asks for the
-// next frame: a dialog flies once its first frame, slow to build as the
-// settings are, is on screen, rather than be half way out by then.
-func (a *app) growHold(c *ui.Context, key string) float32 {
-	stage := ui.Box(c.Key(key+"-grow")).Absolute().Size(0, 0).PassThrough()
-	stage.Jump("k", 0)
-	stage.Jump(enterKick{}, 0)
-	stage.AnimateTo(enterKick{}, 1, ui.Animation{Duration: time.Millisecond})
-	return 0
+// growing shows what fn makes, a pane, while open holds of the app's state
+// and until it has gone back into what opened it.
+func (a *app) growing(key string, open func() bool, opening ui.Animation, fn func(g *grown)) {
+	open = now(open)
+	shows, k := ui.NewSignal(false), ui.NewAnimated(0, opening)
+	g := &grown{growKeep: a.growKeep(key), key: key, k: k, open: open}
+	ui.Watch(open, func(is, was bool) {
+		closing := growClose
+		switch a.motion {
+		case motionOff:
+			if is && !was {
+				a.growSource(key)
+			}
+			k.Jump(b2f(is))
+			shows.Set(is)
+			return
+		case motionLite:
+			opening, closing = motionFade, motionFade
+		}
+		if !is {
+			k.Animate(0, closing)
+			return
+		}
+		g.lite = a.motion == motionLite
+		a.growSource(key)
+		if !shows.Peek() {
+			k.Jump(0)
+			shows.Set(true)
+			return // it sets out once it is on screen
+		}
+		k.Animate(1, opening)
+	})
+	ui.Watch(func() bool { return shows.Get() && !open() && k.Get() <= growGone }, func(gone, _ bool) {
+		if gone {
+			shows.Set(false)
+		}
+	})
+	ui.Show(shows.Get, func() {
+		if k.Peek() < 1 {
+			afterPaint(func() {
+				if open() {
+					k.Animate(1, opening)
+				}
+			})
+		}
+		fn(g)
+	})
 }
 
-// growSpec is a pane grown out of what opened it.
+// growSpec is where a pane grown out of what opened it goes.
 type growSpec struct {
-	key        string
-	k          float32 // how far it has grown
-	open       bool
-	from       ui.Rect // what opened it, in window DIPs; empty, it grows from its own middle
-	fromRadius float32
-	full       ui.Rect // where it is, open; with no height, as tall as its content was
-	guess      float32 // how tall it is before its content has been laid out
-	radius     float32
-	onDark     bool
-	// easeH eases the pane's height as its content's changes
-	// (growEasedH), for a pane with no height of its own.
+	// full is where it is, open, in window DIPs; with no height, as tall as
+	// what it holds.
+	full   func() ui.Rect
+	guess  float32 // how tall it is before what it holds has been laid out
+	radius float32
+	onDark bool
+	// solid has the pane be of the window's color, not glass, for one over
+	// another pane, whose rows would read through a light glass.
+	solid bool
+	// easeH eases the pane's height as its content's changes, for a pane
+	// with no height of its own.
 	easeH bool
-	// rest, if set, keeps the content at the bottom of the pane, in a
-	// body this tall, rather than at its top: a pane risen from its
-	// button, whose height eases as its content changes, then moves its
-	// top edge only, its content still.
-	rest float32
+	// up has the pane stand on the bottom of full, whose height it then
+	// does not take: its height eases by its top edge, its content still.
+	up bool
 }
 
-// growRect is the pane of s, k of the way from what opened it, and its
-// corner radius.
-func growRect(s growSpec, full ui.Rect, lite bool) (ui.Rect, float32) {
-	from := s.from
-	if lite {
-		return full, s.radius
-	}
-	if from.W <= 0 || from.H <= 0 {
-		// From its own middle, a little smaller, as the panes did.
-		from = ui.Rect{X: full.X + full.W*0.07, Y: full.Y + full.H*0.07, W: full.W * 0.86, H: full.H * 0.86}
-	}
-	return lerpRect(from, full, s.k), lerp(s.fromRadius, s.radius, clamp01(s.k))
-}
+// growEase is how a pane takes to its new height.
+var growEase = ui.Animation{Duration: 320 * time.Millisecond, Ease: nOutCubic}
 
-// growPane builds the pane of s where it is, in an overlay: its glass going
+// growPane builds the pane of g where it is, in an overlay: its glass going
 // from what opened it to where it is open, k of the way, and holding its
 // body, laid out where it is open, which fill fills; the glass uncovers it
 // as it grows, and it clears from a blur. Put away, the body fades first and
 // the glass goes back into what opened it, taking no presses on the way.
-// It returns the glass, for presses outside it, and the body.
-func (a *app) growPane(c *ui.Context, s growSpec, fill func(body ui.Element)) (shape, body ui.Element) {
-	g := a.growKeep(s.key)
-	full := s.full
-	if full.H <= 0 {
-		full.H = g.h
-		if s.easeH {
-			full.H = a.growEasedH(c, s.key)
-		}
-		if full.H <= 0 {
-			full.H = max(s.guess, 40)
-		}
+// It returns the glass, for presses outside it.
+func (a *app) growPane(g *grown, sp growSpec, fill func(body ui.Element)) ui.Element {
+	var body ui.Element
+	tall := ui.NewSignal(g.h)
+	height := tall.Get
+	if sp.easeH && a.motion == motionFull {
+		h := ui.NewAnimated(g.h, growEase)
+		ui.Watch(tall.Get, func(v, was float32) {
+			if was <= 0 || g.k.Peek() < 0.99 {
+				h.Jump(v)
+			} else {
+				h.Set(v)
+			}
+		})
+		height = h.Get
 	}
-	rect, radius := growRect(s, full, a.motion == motionLite)
-	shape = ui.Box(c.Key(s.key+"-glass")).Absolute().Left(rect.X).Top(rect.Y).Size(rect.W, rect.H).Clip()
-	if s.k < 0.5 {
-		// Still over what opened it, it leaves it the pointer: a click
-		// on the button closes it, or mutes, rather than land on glass.
-		shape.PassThrough()
-	}
-	a.paneGrowing(shape, radius, s.onDark, min(full.W, full.H))
-	if a.motion == motionLite {
-		shape.Opacity(clamp01(s.k))
-	} else if f := smoothstep(0, 0.18, s.k); f < 1 {
-		// Out of the hover of what opened it, rather than at once.
-		shape.Opacity(f)
-	}
-	shape.Children(func() {
-		shown := accountShown(s.k, s.open)
-		body = ui.Column(c.Key(s.key + "-body")).Absolute().Left(full.X - rect.X).Top(full.Y - rect.Y).Width(full.W)
-		if s.full.H > 0 && s.rest > full.H {
-			body.Top(full.Y + full.H - s.rest - rect.Y).Height(s.rest).Justify(ui.End)
-		} else if s.full.H > 0 {
-			body.Height(full.H)
-		}
-		if shown < 1 {
-			body.Opacity(shown)
-		}
-		if blur := (1 - shown) * 6; blur > 0.05 && a.motion == motionFull {
-			body.Blur(blur)
-		}
-		fill(body)
-		if b := body.LayoutBounds(); b.H > 0 {
-			g.h, g.ready = b.H, true
-			if s.full.H > 0 && s.rest > full.H {
-				// Resting on its bottom, the body is as tall as rest, not
-				// the pane: the pane is as tall as it was asked to be. A
-				// risen menu took the window's height for its own and grew
-				// out of a box down to the window's bottom (1.3.12).
-				g.h = full.H
+	full := func() ui.Rect {
+		r := sp.full()
+		if r.H <= 0 || sp.up {
+			bottom := r.Y + r.H
+			if r.H = height(); r.H <= 0 {
+				r.H = max(sp.guess, 40)
+			}
+			if sp.up {
+				r.Y = bottom - r.H
 			}
 		}
-		if !s.open {
-			// Going, it takes the presses that would reach its rows,
-			// and only those: what opened it, under it, takes its own.
-			ui.Box(c.Key(s.key+"-going")).Absolute().Left(full.X-rect.X).Top(full.Y-rect.Y).Size(full.W, full.H)
+		return r
+	}
+	rect := func() ui.Rect {
+		full, from, k := full(), g.from, g.k.Get()
+		if g.lite {
+			return full
 		}
+		if !g.use || from.W <= 0 || from.H <= 0 {
+			// From its own middle, a little smaller, as the panes did.
+			from = ui.Rect{X: full.X + full.W*0.07, Y: full.Y + full.H*0.07, W: full.W * 0.86, H: full.H * 0.86}
+		}
+		return lerpRect(from, full, k)
+	}
+	shown := func() float32 {
+		if g.lite {
+			return 1
+		}
+		return accountShown(g.k.Get(), g.open())
+	}
+	shape := ui.Box().Style(s.Position(s.Absolute), s.Overflow(s.Clip), s.Radius(func() float32 { return lerp(g.radius, sp.radius, clamp01(g.k.Get())) }),
+		s.Left(func() float32 { return rect().X }), s.Top(func() float32 { return rect().Y }),
+		s.Width(func() float32 { return max(rect().W, 0) }), s.Height(func() float32 { return max(rect().H, 0) }),
+		ui.LiveOpacity(func() float32 {
+			if g.lite {
+				return clamp01(g.k.Get())
+			}
+			// Out of the hover of what opened it, rather than at once.
+			return smoothstep(0, 0.18, g.k.Get())
+		})).
+		// Still over what opened it, it leaves it the pointer: a click on
+		// the button closes it, or mutes, rather than land on glass.
+		PassThrough(func() bool { return g.k.Get() < 0.5 })
+	if sp.solid {
+		covers(shape).Style(paneShade, s.Background(now(func() s.Color { return a.pal.bg })))
+	} else {
+		a.paneGrowing(shape, sp.onDark, func() float32 { r := full(); return min(r.W, r.H) })
+	}
+	shape.Children(func() {
+		body = ui.Column().Style(s.Position(s.Absolute), s.Left(func() float32 { return full().X - rect().X }),
+			s.Width(func() float32 { return full().W }), s.Height(func() s.Length {
+				if h := sp.full().H; h > 0 && !sp.up {
+					return s.Px(h)
+				}
+				return s.Auto
+			}), ui.LiveOpacity(shown)).
+			IgnoreInput(func() bool { return !g.open() })
+		if sp.up {
+			body.Style(s.Bottom(func() float32 { r, f := rect(), full(); return r.Y + r.H - f.Y - f.H }))
+		} else {
+			body.Style(s.Top(func() float32 { return full().Y - rect().Y }))
+		}
+		if !g.lite {
+			body.Blur(func() float64 { return float64(max(1-shown(), 0) * 6) })
+		}
+		body.Children(func() { fill(body) })
+		size := body.Size()
+		ui.Watch(func() float32 { return size.Get().Height }, func(h, _ float32) {
+			if h > 0 {
+				g.h = h
+				tall.Set(h)
+			}
+		})
+		ui.Show(func() bool { return !g.open() }, func() {
+			// Going, it takes the presses that would reach its rows, and
+			// only those: what opened it, under it, takes its own.
+			ui.Box().Style(fills).OnClick(func() {})
+		})
 	})
-	return shape, body
+	return shape
 }
 
 // growShut notes that a press outside put the pane key away: the click
@@ -302,40 +310,132 @@ func (a *app) growJustShut(key string) bool {
 	return time.Since(a.growKeep(key).shut) < 300*time.Millisecond
 }
 
-// enterAfterPaint brings el in from from: posed there in the first frame it
-// is built, and to its place, as anim says, from the next, once that frame
-// is on screen. A view slow to build, starting where it moves from in the
-// frame that builds it, would show most of the motion gone by its first
-// frame. It moves only by its pose, which paints without laying out.
-func (a *app) enterAfterPaint(el ui.Element, from ui.Pose, anim ui.Animation) {
-	b := el.Bounds()
-	a.enterPose(el, from, anim, b.W == 0 && b.H == 0)
+// A popSpec is a pane beside what opens it: a popover, or a select's list.
+type popSpec struct {
+	key           string
+	open          func() bool
+	shut          func()      // a press outside, or Escape
+	anchor        ui.Element  // what it is beside, and grows out of
+	anchorR       float32     // its corners
+	above         bool        // over the anchor, as from the player bar; else under it
+	align         s.Alignment // along the anchor: s.Start, s.Center or s.End
+	gap           float32
+	width, radius float32
+	height        func() float32 // nil, as tall as what it holds
+	guess         float32
+	onDark, easeH bool
+	opening       ui.Animation // growOpen, if left zero
 }
 
-// enterPose poses el at from in its first frame, and at rest after.
-func (a *app) enterPose(el ui.Element, from ui.Pose, anim ui.Animation, first bool) {
+// pop shows a pane beside what opens it, while open holds, inside the window
+// and on the side with room for it.
+func (a *app) pop(sp popSpec, fill func(body ui.Element, g *grown)) {
+	if sp.opening.Duration == 0 && sp.opening.Spring == (ui.SpringOptions{}) {
+		sp.opening = growOpen
+	}
+	l, c := here(), ui.Current()
+	a.growing(sp.key, sp.open, sp.opening, func(g *grown) {
+		if at := sp.anchor.Bounds(); at.W > 0 {
+			g.from, g.radius, g.use = at, sp.anchorR, true
+		}
+		ui.Overlay(func() {
+			const edge = 8
+			above, chosen := sp.above, false
+			full := func() ui.Rect {
+				l.rev.Get()
+				win, at := c.Size().Get(), sp.anchor.LayoutBounds()
+				if at.W <= 0 {
+					at = g.from
+				}
+				r := ui.Rect{W: sp.width, H: max(g.h, sp.guess)}
+				if sp.height != nil {
+					r.H = sp.height()
+				}
+				under, over := at.Y+at.H+sp.gap, at.Y-sp.gap-r.H
+				if !chosen {
+					// The side is chosen once, as it opens.
+					if above {
+						above = over >= edge || under+r.H > win.Height-edge
+					} else {
+						above = under+r.H > win.Height-edge && over > win.Height-under-r.H
+					}
+					chosen = r.H > 0
+				}
+				if r.Y = under; above {
+					r.Y = over
+				}
+				switch sp.align {
+				case s.End:
+					r.X = at.X + at.W - r.W
+				case s.Center:
+					r.X = at.X + (at.W-r.W)/2
+				default:
+					r.X = at.X
+				}
+				r.X = max(min(r.X, win.Width-r.W-edge), edge)
+				r.Y = max(min(r.Y, win.Height-r.H-edge), edge)
+				if sp.height == nil && !above {
+					r.H = 0 // as tall as what it holds
+				}
+				return r
+			}
+			ui.Untrack(full) // choose the side before it is asked how it stands
+			shape := a.growPane(g, growSpec{full: full, guess: sp.guess, radius: sp.radius, onDark: sp.onDark, easeH: sp.easeH, up: above && sp.height == nil},
+				func(body ui.Element) { fill(body, g) })
+			shut := func() {
+				if g.open() {
+					a.growShut(sp.key)
+					sp.shut()
+				}
+			}
+			shape.OnPressOutside(shut)
+			escapes(shape, g.open, shut)
+		})
+	})
+}
+
+// escapes has Escape shut pane, over the page, while it is open: going, it
+// leaves the key to what is under it.
+func escapes(pane ui.Element, open func() bool, shut func()) {
+	pane.Children(func() {
+		ui.Show(open, func() { ui.Box().Style(s.Position(s.Absolute)).OverlayShortcut(0, ui.KeyEscape, shut) })
+	})
+}
+
+// A came is where something comes in from: faded, and by a pose.
+type came struct {
+	x, y, scale float32
+	fade        bool
+}
+
+// enters brings el in from from, as anim says, once it is on screen. It
+// moves only by its pose, which paints without laying out.
+func (a *app) enters(el ui.Element, from came, anim ui.Animation) {
 	switch a.motion {
 	case motionOff:
 		return
 	case motionLite:
-		from = ui.Pose{Fade: from.Fade}
+		from = came{fade: from.fade}
 		d := anim.Delay
 		anim = motionFade
 		anim.Delay = d
 	}
-	if first {
-		el.AnimatePose(from, anim)
-		// A frame to build next, which sends it on its way: a pose at
-		// rest asks for none.
-		el.Jump(enterKick{}, 0)
-		el.AnimateTo(enterKick{}, 1, ui.Animation{Duration: time.Millisecond})
-		return
+	k := ui.NewAnimated(0, anim)
+	afterPaint(func() { k.Set(1) })
+	if from.fade {
+		el.Style(ui.LiveOpacity(func() float32 { return clamp01(k.Get()) }))
 	}
-	el.AnimatePose(ui.Pose{}, anim)
+	if from.x != 0 || from.y != 0 || from.scale != 0 {
+		el.Style(ui.LivePose(func() s.Transform {
+			k := k.Get()
+			t := s.Transform{X: from.x * (1 - k), Y: from.y * (1 - k)}
+			if from.scale != 0 {
+				t.Scale = lerp(from.scale, 1, k)
+			}
+			return t
+		}))
+	}
 }
-
-// enterKick is the value enterPose moves for a frame to follow the first.
-type enterKick struct{}
 
 // sawSkeleton notes that the page showed its skeleton: its content fades
 // in over where it was (loadedIn).
@@ -345,198 +445,83 @@ func (a *app) sawSkeleton() { a.mk.skeleton = a.route }
 // replaces, order of the parts after the first, a beat each: the title,
 // then what is under it, then its buttons. A page whose content was there
 // as it opened, as kept from before, shows it at once.
-func (a *app) loadedIn(el ui.Element, order int) {
-	if a.mk.skeleton != a.route {
-		return
+func (a *app) loadedIn(el ui.Element, order int) ui.Element {
+	if a.mk.skeleton == a.route {
+		anim := motionLand
+		anim.Delay = time.Duration(order) * 40 * time.Millisecond
+		a.enters(el, came{y: 4, fade: true}, anim)
 	}
-	anim := motionLand
-	anim.Delay = time.Duration(order) * 40 * time.Millisecond
-	a.enterAfterPaint(el, ui.Pose{Fade: 1, Y: 4}, anim)
+	return el
 }
 
-// pressPose sinks el, a row or a card, to scale as it is pressed, and lets
-// it spring back as it is let go: what the pointer holds answers it.
-func (a *app) pressPose(el ui.Element, scale float32) {
+// pressTo sinks a row or a card to scale as it is pressed, and lets it
+// spring back as it is let go: what the pointer holds answers it.
+func (a *app) pressTo(scale float32) s.Attr {
 	if a.motion != motionFull {
-		return
+		return s.Attr{}
 	}
-	p := ui.Pose{}
-	if el.Pressed() {
-		p.Scale = scale
-	}
-	el.AnimatePose(p, motionPress)
+	return s.Of(s.Pressed(s.Scale(scale)), ui.Animate(&ui.Transition{Pose: true, Colors: true, Animation: motionPress}))
 }
 
 // indexOrPlay is a song's number in its list, or, under the pointer, the
 // play button in its place: the one shrinking and fading as the other
 // grows in, as the play button turns to pause.
-func (a *app) indexOrPlay(c *ui.Context, row ui.Element, n int, hovered bool, ink, faint ui.Color) {
-	h := b2f(hovered)
-	if a.motion == motionFull {
-		h = clamp01(row.AnimateTo("lead", h, motionPress))
-	} else if a.motion == motionLite {
-		h = clamp01(row.AnimateTo("lead", h, motionHover))
+func (a *app) indexOrPlay(n func() string, hovered func() bool, ink, faint s.Color) {
+	anim := motionPress
+	switch a.motion {
+	case motionLite:
+		anim = motionHover
+	case motionOff:
+		anim = ui.Animation{Duration: time.Nanosecond}
 	}
-	ui.Box(c.Key("lead")).Size(26, 18).Children(func() {
-		if h < 1 {
-			s := 1 - 0.3*h
-			ui.Row(c.Key("n")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Center).
-				Opacity(1-h).Scale(s, s).Children(func() {
-				ui.Textf(c, "%d", n).FontSize(13).FontFeatures("tnum").TextColor(faint)
+	h := ui.AnimateTo(func() float32 { return b2f(hovered()) }, anim)
+	ui.Box().Style(s.Width(26), s.Height(18)).Children(func() {
+		ui.Row().Style(fills, centered, ui.LiveOpacity(func() float32 { return 1 - clamp01(h.Get()) }),
+			ui.LivePose(func() s.Transform { return s.Transform{Scale: 1 - 0.3*clamp01(h.Get())} })).Children(func() {
+			ui.Text(n).Style(s.FontSize(13), s.FontFeatures("tnum"), s.TextColor(faint))
+		})
+		ui.Show(func() bool { return h.Get() > 0 }, func() {
+			ui.Row().Style(fills, centered, ui.LiveOpacity(func() float32 { return clamp01(h.Get()) }),
+				ui.LivePose(func() s.Transform { return s.Transform{Scale: 0.6 + 0.4*clamp01(h.Get())} })).Children(func() {
+				ui.Icon(iconPlay).Style(square(13), s.TextColor(ink))
 			})
-		}
-		if h > 0 {
-			s := 0.6 + 0.4*h
-			ui.Row(c.Key("play")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Center).
-				Opacity(h).Scale(s, s).Children(func() {
-				ui.Icon(c, iconPlay).Size(13, 13).TextColor(ink)
-			})
-		}
-	})
-}
-
-// pressedLift is where a card's cover stands, lifted as lift under the
-// pointer: pressed, it sinks back under it, a little smaller, and springs up
-// again as it is let go.
-func (a *app) pressedLift(card ui.Element, lift ui.Pose) ui.Pose {
-	if card.Pressed() && a.motion == motionFull {
-		return ui.Pose{Y: -1, Scale: 0.97}
-	}
-	return lift
-}
-
-// growInside grows a panel the framework places, a popover's or a
-// combobox's, out of from, k of the way: the panel shows nothing of its
-// own; a pane of glass inside it goes from from to the panel's box, holding
-// what fill builds where it is open, width wide and height tall (as tall
-// as it is, with none), which it uncovers as it grows. Grown, the glass is
-// the panel's pane. Before the panel has a box, the frame shows nothing of
-// it. The panel's padding and gaps go to the body fill fills.
-func (a *app) growInside(c *ui.Context, panel ui.Element, key string, k float32, open bool, from ui.Rect, fromR, radius, width, height float32, fill func(body ui.Element)) {
-	g := a.growKeep(key)
-	full := panel.LayoutBounds()
-	switch {
-	case full.W > 0 && open:
-		g.full = full
-	case full.W <= 0 && !open:
-		// Going, built anew where it was (growGhost).
-		full = g.full
-	}
-	growing := a.motion == motionFull && (k < 0.999 || k > 1.001) && from.W > 0 && from.H > 0
-	// Going, its elements are others than the panel's, which the
-	// framework would take for these moved.
-	part := key
-	if !open {
-		part += "-going"
-	}
-	shape := ui.Column(c.Key(part + "-glass")).AlignItems(ui.Stretch)
-	var dx, dy float32
-	if growing && full.W > 0 {
-		fullH := height
-		if fullH <= 0 {
-			fullH = max(g.h, from.H)
-		}
-		// The panel keeps its height as the glass grows in it: smaller,
-		// it would fit under what opened it and show there, then go over
-		// it as it grew too tall to.
-		panel.Height(fullH)
-		t := 1 - k
-		dx, dy = (from.X-full.X)*t, (from.Y-full.Y)*t
-		// Placed, not moved by a transform: a clip under a transform is
-		// drawn on the CPU, which draws no glass, the pane going white.
-		shape.Absolute().Left(dx).Top(dy).Width(lerp(from.W, width, k)).Height(lerp(from.H, fullH, k)).Clip()
-		a.paneGrowing(shape, lerp(fromR, radius, clamp01(k)), false, min(width, fullH))
-		if f := smoothstep(0, 0.18, k); f < 1 {
-			shape.Opacity(f)
-		}
-	} else {
-		shape.Width(width)
-		if height > 0 {
-			shape.Height(height)
-		}
-		a.pane(shape, radius, false)
-		if growing || a.motion == motionLite && k < 1 {
-			// No box yet to grow into, or lite: it only fades.
-			shape.Opacity(clamp01(k) * b2f(full.W > 0 || !growing))
-		}
-	}
-	shape.Children(func() {
-		body := ui.Column(c.Key(part + "-body")).Width(width)
-		if height > 0 {
-			body.Height(height)
-		}
-		if growing {
-			if full.W > 0 {
-				body.Absolute().Left(-dx).Top(-dy)
-			}
-			shown := accountShown(k, open)
-			if shown < 1 {
-				body.Opacity(shown)
-			}
-			if blur := (1 - shown) * 6; blur > 0.05 {
-				body.Blur(blur)
-			}
-		}
-		fill(body)
-		if b := body.LayoutBounds(); b.H > 0 {
-			g.h, g.ready = b.H, true
-		}
+		})
 	})
 }
 
 // cardIn fades el, a card of a page's grid, in over the skeleton it
 // replaces, a little after the card before it, as loadedIn does the parts
 // of a page's head: the first dozen one after another, the rest with the
-// twelfth. With press, the card sinks to it as it is pressed (pressPose):
-// one pose for both.
-func (a *app) cardIn(el ui.Element, press float32) {
-	n := a.mk.cards
-	a.mk.cards++
-	if press > 0 && a.motion == motionFull && el.Pressed() {
-		el.AnimatePose(ui.Pose{Scale: press}, motionPress)
-		return
-	}
+// twelfth.
+func (a *app) cardIn(el ui.Element) ui.Element {
 	if a.mk.skeleton == a.route {
 		anim := motionLand
-		anim.Delay = time.Duration(min(n, 12)) * 18 * time.Millisecond
-		a.enterAfterPaint(el, ui.Pose{Fade: 1, Y: 6}, anim)
-		return
+		anim.Delay = time.Duration(min(a.nextCard(), 12)) * 18 * time.Millisecond
+		a.enters(el, came{y: 6, fade: true}, anim)
 	}
-	if press > 0 && a.motion == motionFull {
-		el.AnimatePose(ui.Pose{}, motionPress)
+	return el
+}
+
+// nextCard counts the cards made at once, from 0.
+func (a *app) nextCard() int {
+	if time.Since(a.mk.cardsAt) > 100*time.Millisecond {
+		a.mk.cards = 0
 	}
+	a.mk.cardsAt = time.Now()
+	a.mk.cards++
+	return a.mk.cards - 1
 }
 
 // commentIn fades a comment in, a little after the one above it, as it
 // comes in place of the comments' skeleton, or under the skeleton of more:
 // only then, not as the comments show again with nothing loading.
 func (a *app) commentIn(el ui.Element) {
-	n := a.mk.cards
-	a.mk.cards++
 	if time.Since(a.mk.comments) > 2*time.Second {
 		return
 	}
 	anim := motionLand
-	anim.Delay = time.Duration(min(n, 8)) * 30 * time.Millisecond
-	a.enterAfterPaint(el, ui.Pose{Fade: 1, Y: 6}, anim)
-}
-
-// growGhost builds, as the pane key goes back into from, k of the way, the
-// panel the framework stopped building as it closed, which growInside grew:
-// where it was, as it was, and taking neither the pointer nor the focus.
-// fill builds what it held, without what it did: rows, not items.
-func (a *app) growGhost(c *ui.Context, key string, k float32, from ui.Rect, fromR, radius, width, height float32, fill func(body ui.Element)) {
-	g := a.growKeep(key)
-	if k <= growGone || g.full.W <= 0 || a.motion == motionOff {
-		return
-	}
-	g.ghost = a.mk.frame
-	ui.Overlay(c, func() {
-		panel := ui.Box(c.Key(key + "-ghost")).Absolute().Left(g.full.X).Top(g.full.Y).Width(g.full.W).Inert()
-		panel.Children(func() {
-			a.growInside(c, panel, key, k, false, from, fromR, radius, width, height, fill)
-		})
-	})
+	anim.Delay = time.Duration(min(a.nextCard(), 8)) * 30 * time.Millisecond
+	a.enters(el, came{y: 6, fade: true}, anim)
 }
 
 // How a highlight that slides from one choice to the next, a segmented
@@ -549,40 +534,51 @@ var (
 	lensSlide    = ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.06}}
 )
 
-// lensLift is how far the highlight el slides, now at pos on its way to
-// to, has risen into a lens: up as it is held or sets off, and down as it
-// nears to, by how near it is, so that it is down as it gets there rather
-// than float a moment after.
-func lensLift(el ui.Element, pos, to float32, held bool) float32 {
-	dist := pos - to
-	if dist < 0 {
-		dist = -dist
+// lensLift is how far the highlight at pos, on its way to to, has risen into
+// a lens: up as it is held or sets off, and down as it nears to, by how near
+// it is, so that it is down as it gets there rather than float a moment
+// after.
+func lensLift(pos *ui.Animated, to func() float32, held func() bool) func() float32 {
+	dist := func() float32 { return abs32(pos.Get() - to()) }
+	lift := ui.NewAnimated(0, lensLiftUp)
+	ui.Watch(func() bool { return held() || dist() > 0.02 }, func(up, _ bool) {
+		if up {
+			lift.Animate(1, lensLiftUp)
+		} else {
+			lift.Animate(0, lensLiftDown)
+		}
+	})
+	return func() float32 {
+		v := clamp01(lift.Get())
+		if !held() {
+			// Down before the spring's long last stretch, which would leave
+			// it hanging there, half a lens, as it crept the last of the way.
+			v = min(v, smoothstep(0.06, 0.5, dist()))
+		}
+		return v
 	}
-	up := held || dist > 0.02
-	anim := lensLiftDown
-	if up {
-		anim = lensLiftUp
-	}
-	lift := clamp01(el.AnimateTo("lift", b2f(up), anim))
-	if !held {
-		// Down before the spring's long last stretch, which would leave
-		// it hanging there, half a lens, as it crept the last of the way.
-		lift = min(lift, smoothstep(0.06, 0.5, dist))
-	}
-	return lift
 }
 
-// liquidLens builds the lens over r, in its parent, lift of the way risen:
-// grown by grow of its width and height, centered on r, the app's liquid
-// glass, the player bar's, clear in its middle, what is under it read
-// through it, and bending it only at its rim, its shadow under it. It takes
-// no presses.
-func (a *app) liquidLens(c *ui.Context, key string, r ui.Rect, lift, growW, growH float32) {
-	a.mk.lens = a.mk.frame
-	w, h := r.W*(1+growW*lift), r.H*(1+growH*lift)
-	ui.Box(c.Key(key)).Absolute().Left(r.X-(w-r.W)/2).Top(r.Y-(h-r.H)/2).Size(w, h).Radius(h/2).PassThrough().
-		Shadow(0, 5*lift, 16*lift, -2, ui.RGBA(0, 0, 0, 0.16*lift)).
-		Material(barGlass{dark: a.pal.dark, clear: 1, bend: 0.18, surface: true, basis: r.H}).Opacity(smoothstep(0.05, 0.45, lift))
+// liquidLens builds the lens over at, in its parent, lift of the way risen:
+// grown by growW and growH of its width and height, centered on it, the
+// app's liquid glass, the player bar's, clear in its middle, what is under
+// it read through it, and bending it only at its rim, its shadow under it.
+// It takes no presses.
+func (a *app) liquidLens(at func() ui.Rect, lift func() float32, growW, growH float32) {
+	ui.Show(func() bool { return lift() > 0.01 }, func() {
+		r := func() ui.Rect {
+			r, l := at(), lift()
+			w, h := r.W*(1+growW*l), r.H*(1+growH*l)
+			return ui.Rect{X: r.X - (w-r.W)/2, Y: r.Y - (h-r.H)/2, W: w, H: h}
+		}
+		ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(func() float32 { return r().X }), s.Top(func() float32 { return r().Y }),
+			s.Width(func() float32 { return r().W }), s.Height(func() float32 { return r().H }), s.Radius(func() float32 { return r().H / 2 }),
+			s.Shadow(func() []s.BoxShadow {
+				l := lift()
+				return []s.BoxShadow{{Y: 5 * l, Blur: 16 * l, Spread: -2, Color: s.RGBA(0, 0, 0, 0.16*l)}}
+			}), ui.LiveOpacity(func() float32 { return smoothstep(0.05, 0.45, lift()) })).
+			Material(barGlass{dark: a.pal.dark, clear: 1, bend: 0.18, surface: true, basis: ui.Untrack(at).H})
+	})
 }
 
 // liquidOK reports whether highlights may rise into lenses: with full

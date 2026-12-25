@@ -1,8 +1,6 @@
 package app
 
 import (
-	"time"
-
 	"errors"
 	"fmt"
 	"image/png"
@@ -10,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -29,9 +28,9 @@ func TestShortcutFromEvent(t *testing.T) {
 		{ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyUnknown, Mods: ui.Ctrl}, "", false},
 		// The keypad's keys are their own (#93).
 		{ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.Key1, Mods: ui.Ctrl | ui.Alt}, "Ctrl+Alt+1", true},
-		{ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.Key1, Keypad: true, Mods: ui.Ctrl | ui.Alt}, "Ctrl+Alt+Num1", true},
-		{ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyEqual, Keypad: true, Mods: ui.Ctrl}, "Ctrl+NumAdd", true},
-		{ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeySlash, Keypad: true, Mods: ui.Alt}, "Alt+NumDiv", true},
+		{ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.Key1, Code: ui.CodeNumpad1, Mods: ui.Ctrl | ui.Alt}, "Ctrl+Alt+Num1", true},
+		{ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyEqual, Code: ui.CodeNumpadAdd, Mods: ui.Ctrl}, "Ctrl+NumAdd", true},
+		{ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeySlash, Code: ui.CodeNumpadDivide, Mods: ui.Alt}, "Alt+NumDiv", true},
 	}
 	for _, c := range cases {
 		got, ok := shortcutFromEvent(c.ev)
@@ -194,7 +193,7 @@ func TestShortcutRowsFrames(t *testing.T) {
 					a.keys.holder = "另一个 Cloudy"
 				}
 				a.openSettingsAt(settingsShortcuts)
-				tt := ui.NewTester(a.view, size.w, size.h)
+				tt := ui.NewTester(a.view, float32(size.w), float32(size.h))
 				tt.SetDark(dark)
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 				tt.Frame()

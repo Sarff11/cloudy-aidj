@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -97,11 +98,11 @@ func (a *app) cloudDeleteConfirmed() {
 	a.redraw()
 }
 
-func (a *app) cloudDeleteDialog(c *ui.Context) {
+func (a *app) cloudDeleteDialog() {
 	d := &a.cloud.deletion
-	a.dialog(c, "cloud-delete", 0.35, &d.open, func(panel ui.Element) {
+	a.dialog("cloud-delete", 0.35, &d.open, func(panel ui.Element) {
 		ink := a.inkOn(false)
-		panel.Width(420).TextColor(ink.text)
+		panel.Style(s.Width(420), s.TextColor(ink.text))
 		a.dialogPane(panel, 26, false)
 		panel.Children(func() {
 			body := fmt.Sprintf("确定从音乐云盘删除选中的 %d 首吗？", len(d.tracks))
@@ -113,22 +114,21 @@ func (a *app) cloudDeleteDialog(c *ui.Context) {
 				body += "，共 " + cloudBytes(d.size)
 			}
 			body += "。"
-			dialogHeader(c, ink, "从云盘删除", body, func() {
+			shut := func() {
 				if !d.busy {
 					d.open = false
 				}
-			})
-			dialogFooter(c, func() {
-				if settingButton(c.Key("cancel"), ink, "取消", nil, d.busy, false).Clicked() && !d.busy {
-					d.open = false
-				}
-				label := "删除"
-				if d.busy {
-					label = "正在删除…"
-				}
-				if dangerButton(c.Key("delete"), label, iconTrash, d.busy).Clicked() {
-					a.cloudDeleteConfirmed()
-				}
+			}
+			dialogHeader(ink, "从云盘删除", body, shut)
+			dialogFooter(func() {
+				by(func() bool { return d.busy }, func(busy bool) {
+					settingButton(ink, "取消", nil, busy, false).OnClick(shut)
+					label := "删除"
+					if busy {
+						label = "正在删除…"
+					}
+					dangerButton(label, iconTrash).Disabled(busy).OnClick(a.cloudDeleteConfirmed)
+				})
 			})
 		})
 	})

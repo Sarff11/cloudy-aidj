@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -43,7 +44,7 @@ func TestPrivateStickerDecoding(t *testing.T) {
 			t.Fatal("ordinary artwork did not retain first-frame decoding")
 		}
 		a := art.sticker
-		tt := ui.NewTester(func(c *ui.Context) { ui.Box(c).Size(16, 16).Draw(a.paint) }, 20, 20)
+		tt := ui.NewTester(func() { ui.Box().Style(s.Width(16), s.Height(16)).Draw(a.paint) }, 20, 20)
 		check := func(want color.RGBA) {
 			t.Helper()
 			if got := tt.Image().RGBAAt(8, 8); got != want {
@@ -51,13 +52,15 @@ func TestPrivateStickerDecoding(t *testing.T) {
 			}
 		}
 		check(red)
-		tt.Advance(70 * time.Millisecond)
+		// Advance moves the clock on 16 ms past what it is given: these look
+		// at 70, 95, 215 and 245 ms.
+		tt.Advance(54 * time.Millisecond)
 		check(red)
-		tt.Advance(25 * time.Millisecond)
+		tt.Advance(9 * time.Millisecond)
 		check(blue)
-		tt.Advance(120 * time.Millisecond)
+		tt.Advance(104 * time.Millisecond)
 		check(blue)
-		tt.Advance(30 * time.Millisecond)
+		tt.Advance(14 * time.Millisecond)
 		check(red)
 	}
 	static, err := decodeStickerArt(staticPNG.Bytes())
@@ -82,13 +85,14 @@ func TestPrivateStickerArtworkOnLoad(t *testing.T) {
 			a.motion = motionFull
 			posted := make(chan func(), 1)
 			a.art = newArtCache(func(fn func()) { posted <- fn })
-			a.pal.hover = ui.RGB(200, 200, 200)
+			a.pal.hover = s.RGB(200, 200, 200)
 			sticker := music.Sticker{ID: "42", Name: "样本", URL: path}
 			show := true
-			tt := ui.NewTester(func(c *ui.Context) {
-				if show {
-					a.privateStickerImage(c, sticker, 42, animate)
-				}
+			tt := ui.NewTester(func() {
+				a.liveHere()
+				when(func() bool { return show }, func() {
+					a.privateStickerImage(sticker, 42, animate)
+				})
 			}, 80, 80)
 			tt.Frame()
 			before, hadPlaceholder := tt.Find("表情：样本")
@@ -98,12 +102,13 @@ func TestPrivateStickerArtworkOnLoad(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("artwork did not finish loading")
 			}
+			a.redraw()
 			art, _ := a.privateStickerArtwork(sticker, animate)
 			if bitmap(art) == nil {
 				t.Fatal("artwork did not decode")
 			}
 			tt.Frame()
-			if tt.FramePending() != animate {
+			if tt.FrameRequested() != animate {
 				t.Fatalf("unexpected fade after load, history = %t", animate)
 			}
 			room, ok := tt.Find("表情：样本")
@@ -111,28 +116,30 @@ func TestPrivateStickerArtworkOnLoad(t *testing.T) {
 				t.Fatalf("artwork changed bounds from %v to %v", before, room)
 			}
 			if animate {
-				tt.Advance(artFade.Duration / 2)
+				tt.Advance(nArtFade.Duration / 2)
 				if art.sticker == nil || art.sticker.started.IsZero() {
 					t.Fatal("the animated sticker did not draw during the fade")
 				}
 			} else if got := tt.Image().RGBAAt(int(room.X+room.W/2), int(room.Y+room.H/2)); got != (color.RGBA{R: 255, A: 255}) {
 				t.Fatalf("the first ready frame did not paint the thumbnail: %v", got)
 			}
-			tt.Advance(artFade.Duration)
+			tt.Advance(nArtFade.Duration)
 			tt.Frame()
-			if tt.FramePending() {
+			if tt.FrameRequested() {
 				t.Fatal("settled artwork restarted its fade")
 			}
 			show = false
+			a.redraw()
 			tt.Frame()
 			tt.Advance(time.Second)
 			show = true
+			a.redraw()
 			tt.Frame()
 			got, ok := tt.Find("表情：样本")
 			if !ok || got != room {
 				t.Fatal("cached artwork did not return at the same bounds")
 			}
-			if tt.FramePending() {
+			if tt.FrameRequested() {
 				t.Fatal("cached artwork asked for another fade")
 			}
 		})
@@ -173,7 +180,7 @@ func TestPrivateStickerPlayback(t *testing.T) {
 	if !ok || history.W != 112 || art.sticker.started.IsZero() {
 		t.Fatal("history animation is missing")
 	}
-	if err := tt.Click("音源表情"); err != nil {
+	if err := tt.Click("平台表情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(motionPane.Duration)
@@ -184,7 +191,7 @@ func TestPrivateStickerPlayback(t *testing.T) {
 	}
 	cycle := 230 * time.Millisecond
 	for _, phase := range []time.Duration{40 * time.Millisecond, 120 * time.Millisecond} {
-		elapsed := tt.Now().Sub(art.sticker.started)
+		elapsed := testerNow(tt).Sub(art.sticker.started)
 		tt.Advance((phase - elapsed%cycle + cycle) % cycle)
 		img := tt.Image()
 		first := color.RGBA{R: 255, A: 255}

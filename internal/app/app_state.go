@@ -1,10 +1,10 @@
 package app
 
 import (
-	"github.com/egoist/mygo"
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/download"
@@ -23,7 +23,6 @@ type downloadState struct {
 	fixed     bool   // the downloads without tags were looked at
 	artDir    string // where covers found in the folder are kept
 	index     string // where the index of downloaded songs is kept
-	box       ui.Handle
 	pathDraft string // the folder path being typed in the settings
 	view      queueWindow
 	deletion  downloadDelete
@@ -89,7 +88,7 @@ type settingsView struct {
 	// query is what is searched in the settings, searchBox its field, and
 	// searchScroll how far what it found is scrolled.
 	query        string
-	searchBox    ui.Handle
+	searchBox    ui.Element
 	searchScroll ui.ScrollState
 	dirty        bool                   // a slider moved, and the settings are not kept yet
 	accentDraft  accentPick             // the color well open, and the color it shows
@@ -99,6 +98,7 @@ type settingsView struct {
 	materialOpen bool                   // the parts of the material show, to set each
 	latentOpen   bool                   // the rows that set 隐现 out show
 	thumbs       map[string]*sceneThumb // the backdrops' pictures on their cards
+	thumbAt      time.Time              // the frame one of them first drew in
 	preview      npPreview              // Now Playing in small, at the head of its page
 	viewTop      float32                // the top of the page's view, as last laid out
 	glassPv      npPreview              // the glass in small, over the two sliders that set it

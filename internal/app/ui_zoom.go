@@ -2,8 +2,6 @@ package app
 
 import (
 	"math"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // The zooms of the window the listener can choose, as a browser's: for
@@ -38,14 +36,4 @@ func (a *app) zoomBy(by float64) {
 	}
 	a.settings.UIZoom = z
 	a.changed()
-}
-
-// zoom zooms the main window as chosen, and takes Ctrl+= and Ctrl+- (⌘ on
-// macOS) to zoom it in and out, and Ctrl+0 back, as browsers do.
-func (a *app) zoom(c *ui.Context) {
-	c.OnShortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(0.1) })
-	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyEqual, func() { a.zoomBy(0.1) })
-	c.OnShortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-0.1) })
-	c.OnShortcut(ui.Cmd, ui.Key0, func() { a.zoomBy(0) })
-	c.SetZoom(a.uiZoom())
 }

@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 // The pitch classes of a key's scale, its tonic triad the loudest, are
 // heard in that key, major or minor; silence has none.

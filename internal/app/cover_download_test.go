@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -135,7 +136,7 @@ func coverMenuApp(nowPlaying bool) (*app, *ui.Tester) {
 	a.dl.loaded = true
 	tr := fixtureTrack(7, music.Track{Name: "雨后的岛屿", Artists: []music.Artist{{Name: "测试歌手"}}, Album: music.Album{Name: "海边来信", ImageURL: "cover-fixture"}, Duration: 240000})
 	for _, key := range []string{"cover-fixture", "cover-fixture#backdrop"} {
-		a.art.add(key, &artwork{bmp: ui.NewBitmap(coverTestImage()), tint: ui.RGB(70, 120, 180), used: time.Now(), size: 1})
+		a.art.add(key, &artwork{bmp: ui.NewBitmap(coverTestImage()), tint: s.RGB(70, 120, 180), used: time.Now(), size: 1})
 	}
 	a.pl.Cue([]music.Track{tr})
 	a.pl.SetLyrics(nil)

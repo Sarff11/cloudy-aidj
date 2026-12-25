@@ -1,54 +1,55 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui"
 	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // A new row can be constructed in overscan, outside the viewport.
 // Start only after its committed geometry actually reaches the viewport.
 type privateBubbleEntrance struct {
-	handle ui.Handle
-	at     time.Time
-	done   bool
+	at   time.Time
+	done bool
 }
 
 var privateHistoryFollow = ui.Animation{Duration: 240 * time.Millisecond, Ease: motionEase}
 
 const privateBubbleDuration = 380 * time.Millisecond
 
-func (a *app) privateBubbleMotion(c *ui.Context, row ui.Element, in *privateBubbleEntrance, history *ui.ListState) {
-	row.Bind(&in.handle)
-	if in.done {
-		return
-	}
-	if a.motion == motionOff {
+func (a *app) privateBubbleMotion(row ui.Element, in *privateBubbleEntrance, history *privateHistoryList) {
+	if in.done || a.motion == motionOff {
 		in.done = true
 		return
 	}
-	if in.at.IsZero() {
-		r, v := in.handle.Bounds(c), history.Handle.Bounds(c)
-		visible := r.H > 0 && v.H > 0 && r.Y < v.Y+v.H && r.Y+r.H > v.Y
-		if !visible {
-			row.Opacity(0)
-			history.Visible() // Rebuild when scrolling changes the visible rows.
-			if r.H == 0 || v.H == 0 {
-				c.AnimationFrame()
-			}
+	shown := ui.NewSignal(float32(0))
+	row.Style(ui.LiveOpacity(shown))
+	if a.motion == motionFull {
+		row.Style(s.Origin(1, 1), ui.LivePose(func() s.Transform { k := shown.Get(); return s.Transform{Y: 16 * (1 - k), Scale: .985 + .015*k} }))
+	}
+	c := ui.Current()
+	running := false
+	ui.AfterFrame(func() {
+		if running || in.done || !privateVisible(row, history.viewport) {
 			return
 		}
-		in.at = c.Now()
-	}
-	elapsed := c.Now().Sub(in.at)
-	if elapsed >= privateBubbleDuration {
-		in.done = true
-		return
-	}
-	c.AnimationFrame()
-	shown := privateRowProgress(elapsed, privateBubbleDuration)
-	a.privateEntranceStyle(row, shown, 16)
-	if a.motion == motionFull {
-		scale := float32(0.985) + 0.015*shown
-		row.TransformOrigin(1, 1).Scale(scale, scale)
-	}
+		running = true
+		if in.at.IsZero() {
+			in.at = c.Now()
+		}
+		advance := func(t time.Time) bool {
+			elapsed := t.Sub(in.at)
+			shown.Set(privateRowProgress(elapsed, privateBubbleDuration))
+			if elapsed >= privateBubbleDuration {
+				in.done = true
+				a.redraw()
+				return false
+			}
+			return true
+		}
+		if advance(c.Now()) {
+			ui.OnFrame(func(f ui.Frame) bool { return advance(f.Now) })
+		}
+	})
 }

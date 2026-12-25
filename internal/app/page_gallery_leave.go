@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -239,40 +240,71 @@ func pageBurnFrom(dotW float32) ui.Point {
 	return ui.Point{X: 8 + max(dotW, 24)/2, Y: 20}
 }
 
-// pageLeaveCard poses the card of a picture on its way, look: burning,
-// coming back in as a material arriving, a little small and soft first,
-// or, in Lite, a little smaller as it fades.
-func (a *app) pageLeaveCard(card ui.Element, look pageLeaveLook) {
-	l := a.pageGallery.leave
-	switch {
-	case a.motion == motionLite || a.motion == motionFull && l != nil && !l.back && !l.burn:
-		k := 1 - 0.04*look.card
-		card.Scale(k, k).Opacity(1 - look.card)
-	case look.burning && l != nil:
-		if look.card >= 1 {
-			card.Opacity(0) // burnt
-			return
-		}
-		card.Effect(burnEffect(look.burn, pageBurnFrom(l.dotW), pageCardW, pageCardH, 14, a.pal.dark))
-	case look.card > 0.001:
-		k := 1 - 0.06*look.card
-		card.Scale(k, k).Opacity(1 - look.card).Blur(6 * look.card)
+// pageLeaveCard poses the card of a picture, pressed to press: on its way,
+// as leave says, burning, coming back in as a material arriving, a little
+// small and soft first, or, in Lite, a little smaller as it fades.
+func (a *app) pageLeaveCard(card ui.Element, leave func() (pageLeaveLook, bool), press func() float32) {
+	// lite has it fade, rather than burn or come back soft.
+	lite := func() bool {
+		l := a.pageGallery.leave
+		return a.motion == motionLite || a.motion == motionFull && l != nil && !l.back && !l.burn
 	}
+	card.Style(
+		ui.LivePose(func() style.Transform {
+			k := press()
+			switch look, on := leave(); {
+			case !on:
+			case lite():
+				k *= 1 - 0.04*look.card
+			case !look.burning:
+				k *= 1 - 0.06*look.card
+			}
+			return style.Transform{Scale: k}
+		}),
+		ui.LiveOpacity(func() float32 {
+			switch look, on := leave(); {
+			case !on:
+				return 1
+			case !lite() && look.burning:
+				return b2f(look.card < 1) // burnt
+			default:
+				return 1 - look.card
+			}
+		}))
+	card.Blur(func() float64 {
+		if look, on := leave(); on && !lite() && !look.burning && look.card > 0.001 {
+			return float64(6 * look.card)
+		}
+		return 0
+	})
+	burnt := false
+	ui.Effect(func() {
+		look, on := leave()
+		l := a.pageGallery.leave
+		switch {
+		case on && look.burning && look.card < 1 && !lite() && l != nil:
+			burnt = true
+			card.Effect(burnEffect(look.burn, pageBurnFrom(l.dotW), pageCardW, pageCardH, 14, a.pal.dark)).Repaint()
+		case burnt:
+			burnt = false
+			card.Effect(nil).Repaint()
+		}
+	})
 }
 
 // pageBurnSparks draws the sparks and flakes off a card burning, over it,
 // and over the cards about it.
-func (a *app) pageBurnSparks(c *ui.Context, look pageLeaveLook) {
+func (a *app) pageBurnSparks(look func() pageLeaveLook) {
 	l := a.pageGallery.leave
-	if l == nil || !look.burning {
+	if l == nil {
 		return
 	}
-	from, t, dark := pageBurnFrom(l.dotW), look.burn, a.pal.dark
-	ui.Box(c.Key("burn-sparks")).Absolute().Left(0).Top(0).Size(pageCardW, pageCardH).PassThrough().
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			p.AnimationFrame()
-			drawBurnParticles(p, r, t, from, dark)
-		})
+	from := pageBurnFrom(l.dotW)
+	sparks := ui.Box().Key("burn-sparks").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(pageCardW), style.Height(pageCardH)).PassThrough(true)
+	redrawn(sparks, func() { look() })
+	sparks.Draw(func(p *ui.Painter, r ui.Rect) {
+		drawBurnParticles(p, r, look().burn, from, a.pal.dark)
+	})
 }
 
 // pageBurnLight is how the fire of a card burning lights the card at place

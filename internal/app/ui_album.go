@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -49,124 +50,127 @@ func (a *app) loadAlbum(ref music.Ref) {
 	}()
 }
 
-func (a *app) albumPage(c *ui.Context) {
+func (a *app) albumPage() {
 	r := a.route
-	d := a.albums[r.ref]
-	if d == nil {
-		return
-	}
-	if d.album == nil {
-		if !d.loading {
-			a.centered(c, d.err, func() { a.load(r) })
-			return
+	by(func() int {
+		switch d := a.albums[r.ref]; {
+		case d == nil:
+			return 0
+		case d.album != nil:
+			return 3
+		case d.loading:
+			return 2
 		}
-		s := a.pageShimmer(c)
-		a.trackSkeleton(c, s, false, func(c *ui.Context) { a.playlistHeaderSkeleton(c, s) })
-		return
-	}
-	a.toolRows(c, d.album.Tracks, false, func(c *ui.Context) { a.albumHeader(c, d) })
+		return 1
+	}, func(kind int) {
+		d := a.albums[r.ref]
+		switch kind {
+		case 1:
+			a.centered(func() string { return d.err }, func() { a.load(r) })
+		case 2:
+			m := a.pageShimmer()
+			a.trackSkeleton(m, false, func() { a.playlistHeaderSkeleton(m) })
+		case 3:
+			a.toolRows(func() []music.Track { return d.album.Tracks }, false, func() { a.albumHeader(d) })
+		}
+	})
 }
 
-func (a *app) albumHeader(c *ui.Context, d *albumData) {
-	p, al := a.pal, &d.album.Album
+func (a *app) albumHeader(d *albumData) {
+	al := &d.album.Album
 	ref := a.route.ref
-	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
-		a.headCover(c, al.ImageURL)
-		info := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8)
+	ui.Row().Style(s.Gap(28), s.Align(s.End), s.Padding(0, 0, 26, 0)).Children(func() {
+		a.headCover(func() string { return al.ImageURL })
+		info := ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8))
 		a.loadedIn(info, 0)
 		info.Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "专辑").FontSize(12).FontWeight(600).TextColor(p.accent)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("专辑").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(pal.accent))
 				if al.Explicit {
-					explicitBadge(c, p.muted, p.bg, 15)
+					explicitBadge(pal.muted, pal.bg, 15)
 				}
 			})
-			ui.Text(c, al.Name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
-			ui.RichText(c).FontSize(13).TextColor(p.muted).Children(func() {
+			ui.Text(al.Name).Style(s.FontSize(30), s.FontWeight(800), s.LetterSpacing(-0.6), s.MaxLines(2), s.LineHeight(1.2))
+			ui.RichText(func() {
 				for i, ar := range al.Artists {
 					if i > 0 {
-						ui.Text(c, ", ")
+						ui.Text(", ")
 					}
-					a.link(c.Key(i), ar.Name, p.muted, p.text, route{page: pageArtist, ref: music.Ref{Source: ref.Source, ID: ar.ID}})
+					a.link(ar.Name, pal.muted, pal.text, route{page: pageArtist, ref: music.Ref{Source: ref.Source, ID: ar.ID}})
 				}
 				meta := fmt.Sprintf(" · %d 首", len(d.album.Tracks))
 				if al.ReleasedAt > 0 {
 					meta = " · " + time.UnixMilli(al.ReleasedAt).Format("2006-01-02") + meta
 				}
-				ui.Text(c, meta)
-			})
-			a.introLine(c, "专辑介绍", al.Description, music.Ref{})
-			buttons, fit := a.headRow(c, a.pageWidth(c), a.pageWidth(c) < socialWide)
+				ui.Text(meta)
+			}).Style(s.FontSize(13), s.TextColor(pal.muted))
+			a.introLine("专辑介绍", func() string { return al.Description }, music.Ref{})
+			w := now(a.pageWidth)
+			buttons, fit := a.headRow(func() bool { return w() < socialWide })
 			buttons.Children(func() {
-				if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-					a.playList(d.album.Tracks, false)
-				}
-				if ref.Source != music.NetEase {
-					return
-				}
-				if a.savePill(c, a.albumSaved(ref), d.counts.Saved, fit).Clicked() {
-					a.toggleAlbum(*al)
-				}
-				a.commentPill(c, d.counts.Comments, fit)
-				a.sharePill(c, "专辑", al.Name, al.URL, d.counts.Shares, fit)
+				pillButton(iconPlay, "播放", pal.accent, pal.onAccent).OnClick(func() { a.playList(d.album.Tracks, false) })
+				when(func() bool { return ref.Source == accountSource() && accountCan("saveAlbum") }, func() {
+					a.savePill(func() bool { return a.albumSaved(ref) }, func() int { return d.counts.Saved }, fit).OnClick(func() { a.toggleAlbum(*al) })
+				})
+				a.commentPill(func() int { return d.counts.Comments }, fit)
+				a.sharePill("专辑", func() (string, string) { return al.Name, al.URL }, func() int { return d.counts.Shares }, fit)
 				if sourceExtensions(ref).Download == nil {
 					return
 				}
 				// The whole album at once (#86). It says 已下载 once every
 				// song it may download is on the disk, and still downloads
 				// again one deleted by hand since.
-				label, icon, color := "下载", iconDownload, p.text
-				switch a.albumDownloadState(d.album.Tracks) {
-				case albumDownloaded:
-					label, icon, color = "已下载", iconCheck, p.muted
-				case albumDownloading:
-					label = "下载中"
-				}
-				if b := pillIcon(c.Key("download"), icon, label, p.hover.Over(p.bg), color); b.Clicked() {
-					a.growFrom("download-confirm", b, 18)
-					a.confirmAlbumDownload(d.album)
-				}
+				by(func() int { return a.albumDownloadState(d.album.Tracks) }, func(state int) {
+					label, icon, color := "下载", iconDownload, pal.text
+					switch state {
+					case albumDownloaded:
+						label, icon, color = "已下载", iconCheck, pal.muted
+					case albumDownloading:
+						label = "下载中"
+					}
+					b := roundPill(bareBase(color), icon, label).Style(s.MarginLeft(fit.bareGap))
+					b.OnClick(func() {
+						a.growFrom("download-confirm", b, 18)
+						a.confirmAlbumDownload(d.album)
+					})
+				})
 			})
 		})
 	})
 }
 
 // albumGrid shows albums of source as cards, each opening its page.
-func (a *app) albumGrid(c *ui.Context, source string, albums []music.Album) {
-	ui.Grid(c).Columns(a.columns(c, 156)).GapX(20).GapY(28).Children(func() {
-		for i := range albums {
-			al := &albums[i]
-			a.albumTile(c.Key(al.ID), music.Ref{Source: source, ID: al.ID}, al.Name, al.ImageURL, music.Track{Artists: al.Artists}.ArtistNames(), al.ReleasedAt, al.Explicit)
-		}
+func (a *app) albumGrid(source string, albums func() []music.Album) {
+	grid(a.columns(156)).Style(s.GapX(20), s.GapY(28)).Children(func() {
+		ui.For(now(albums), func(al music.Album) string { return al.ID }, func(al music.Album) {
+			a.albumTile(music.Ref{Source: source, ID: al.ID}, al.Name, al.ImageURL, albumArtists(&al), al.ReleasedAt, al.Explicit)
+		})
 	})
 }
 
 // albumCard is an album's cover, lifting under the pointer, over its name
 // and the year it came out. It returns the card, for a menu of its own.
 // al is of the account's source, as the listener's saved albums are.
-func (a *app) albumCard(c *ui.Context, al *music.Album) ui.Element {
-	return a.albumTile(c, accountRef(al.ID), al.Name, al.ImageURL, albumArtists(al), al.ReleasedAt, al.Explicit)
+func (a *app) albumCard(al *music.Album) ui.Element {
+	return a.albumTile(accountRef(al.ID), al.Name, al.ImageURL, albumArtists(al), al.ReleasedAt, al.Explicit)
 }
 
-func (a *app) albumTile(c *ui.Context, ref music.Ref, name, image, artists string, released int64, explicit bool) ui.Element {
-	p := a.pal
-	card := ui.ButtonBase(c).Column().Gap(10).AlignItems(ui.Stretch).FocusRing(false).Label(name)
-	hovered := card.Hovered()
-	var artAt ui.Rect
+func (a *app) albumTile(ref music.Ref, name, image, artists string, released int64, explicit bool) ui.Element {
+	card := ui.ButtonBase().Style(s.Direction(s.Vertical), s.Gap(10), s.Align(s.Stretch), s.Justify(s.Start)).FocusRing(false).Label(name)
+	hovered := a.hoverOr(card)
+	var art ui.Element
 	card.Children(func() {
-		art := ui.Box(c).AspectRatio(1).Radius(14)
-		artAt = art.Bounds()
-		a.landBack(c, art, image)
-		lift := ui.Pose{}
-		if hovered {
-			lift = ui.Pose{Y: -3}
-			art.Shadow(0, 12, 28, -6, p.cardShade)
-		} else {
-			art.Shadow(0, 2, 8, -2, p.cardShade)
+		// Not cardArt: an album's cover lifts less, and does not grow.
+		pressed := pressing(card)
+		art = ui.Box().Style(s.AspectRatio(1), s.Radius(14), s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Spread: -2, Color: pal.cardShade}),
+			s.When(hovered, s.Shadow(s.BoxShadow{Y: 12, Blur: 28, Spread: -6, Color: pal.cardShade}), s.Y(-3)),
+			ui.Animate(&ui.Transition{Pose: true, Shadow: true, Animation: motionPress}))
+		if a.motion == motionFull {
+			art.Style(s.When(pressed.Get, s.Y(-1), s.Scale(0.97)))
 		}
-		art.AnimatePose(a.pressedLift(card, lift), motionPress)
-		art.Children(func() { a.coverFill(c, image, 400, 14) })
-		ui.Text(c, name).FontSize(13).FontWeight(500).MaxLines(2).LineHeight(1.35)
+		art.Children(func() { a.coverFill(func() string { return image }, 400, 14) })
+		a.landBack(art, image)
+		ui.Text(name).Style(s.FontSize(13), s.FontWeight(500), s.MaxLines(2), s.LineHeight(1.35))
 		var meta []string
 		if a.route.page != pageArtist {
 			meta = append(meta, artists)
@@ -174,17 +178,17 @@ func (a *app) albumTile(c *ui.Context, ref music.Ref, name, image, artists strin
 		if released > 0 {
 			meta = append(meta, time.UnixMilli(released).Format("2006"))
 		}
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Margin(-6, 0, 0, 0).Children(func() {
+		ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Margin(-6, 0, 0, 0)).Children(func() {
 			if explicit {
-				explicitBadge(c, p.muted, p.bg, 12)
+				explicitBadge(pal.muted, pal.bg, 12)
 			}
-			ui.Text(c, strings.Join(meta, " · ")).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(12), s.TextColor(pal.muted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 		})
 	})
-	if card.Clicked() {
-		a.flyFrom(c, image, artAt, 14)
+	card.OnClick(func() {
+		a.flyFrom(image, art.Bounds(), 14)
 		a.open(route{page: pageAlbum, ref: ref})
-	}
+	})
 	return card
 }
 

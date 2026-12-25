@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/testmusic"
 )
 
 // Clicking the account row drops its menu, which takes the focus so the
@@ -33,6 +34,7 @@ func TestAccountMenu(t *testing.T) {
 	if !tt.Focused("我的主页") {
 		t.Fatal("the first item has no focus")
 	}
+	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
@@ -80,6 +82,39 @@ func TestAccountMenuOpensOwnPage(t *testing.T) {
 	}
 	if a.accountOpen {
 		t.Fatal("the menu stayed open")
+	}
+}
+
+// With one source, the menu still opens the login window: others are added
+// there. Signed in to the main one, it has the way out, and nothing to make
+// the main one.
+func TestAccountMenuOpensLoginWindow(t *testing.T) {
+	a := newTestApp()
+	withSources(t, &accountStandIn{Source: testmusic.Source{ID: accountSource()}})
+	a.settings = defaultSettings()
+	a.profile = &music.Account{ID: "42", Name: "小明"}
+	if n := len(a.loginSources()); n != 1 {
+		t.Fatalf("%d sources to sign in to, want one", n)
+	}
+	tt := ui.NewTester(a.view, 1100, 760)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	settle(tt)
+	tt.Click("小明")
+	settle(tt)
+	if err := tt.Click("音源账号…"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if a.accountOpen || !a.login.open || a.login.pick != accountSource() {
+		t.Fatalf("menu open %v, login window %+v", a.accountOpen, a.login)
+	}
+	for _, words := range []string{"添加插件…", "已登录网易云音乐账号", "退出登录…"} {
+		if !tt.HasText(words) {
+			t.Errorf("no %q in the window", words)
+		}
+	}
+	if tt.HasText("设为主平台") {
+		t.Error("the only source can be made the main one")
 	}
 }
 
@@ -160,7 +195,7 @@ func TestOwnPageFrameBudget(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	tt.Advance(time.Second)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the page asks for frames while idle")
 	}
 }
@@ -209,7 +244,7 @@ func TestAccountMenuFrames(t *testing.T) {
 		tt.Frame()
 		img := tt.Image()
 		s := float32(img.Bounds().Dx()) / 1000
-		crop := image.Rect(0, int(400*s), int((sidebarWidth+20)*s), img.Bounds().Dy())
+		crop := image.Rect(0, int(350*s), int((sidebarWidth+20)*s), img.Bounds().Dy())
 		out := image.NewRGBA(image.Rect(0, 0, crop.Dx(), crop.Dy()))
 		draw.Draw(out, out.Bounds(), img, crop.Min, draw.Src)
 		name := "account-light.png"

@@ -17,22 +17,26 @@ func TestCommentCountHoldsWhileLoading(t *testing.T) {
 	a, tt, _ := coverApp(t)
 	a.npComments = true
 	a.comments = commentState{track: neteaseKey(2), loaded: true, total: 128}
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
 	a.pl.Next()
 	a.comments = commentState{track: neteaseKey(3), loading: true}
+	a.redraw()
 	tt.Frame()
 	if _, ok := tt.Find("评论 128"); !ok {
 		t.Fatal("the count went as the next song's loads")
 	}
 	a.comments.loading, a.comments.loaded, a.comments.total = false, true, 96
+	a.redraw()
 	tt.Frame()
 	if _, ok := tt.Find("评论 96"); !ok {
 		t.Error("the count did not change once loaded")
 	}
 	a.pl.Next()
 	a.comments = commentState{track: neteaseKey(1), loaded: true}
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if _, ok := tt.Find("评论"); !ok {
@@ -90,6 +94,7 @@ func TestLikeComment(t *testing.T) {
 	cm := music.Comment{ID: "9", Text: "好听", Likes: 41}
 	a.comments = commentState{track: neteaseKey(2), source: music.NetEase, thread: "R_SO_4_2", loaded: true, total: 1, hot: []music.Comment{cm}, latest: []music.Comment{cm}}
 	a.npComments = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -125,15 +130,17 @@ func TestCommentsDrawerOnlyOverLyrics(t *testing.T) {
 	a, tt, _ := coverApp(t)
 	a.comments = commentState{track: neteaseKey(2), loaded: true, total: 3}
 	a.npComments, a.npPane = true, paneLyrics
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if _, ok := tt.Find("收起评论"); !ok {
 		t.Fatal("the drawer is not out over the lyrics")
 	}
 	a.npPane = paneQueue
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if a.npCommentsOut() || a.npDrawer > 0.01 {
+	if a.npCommentsOut() || a.npDrawer.Get() > 0.01 {
 		t.Errorf("over the queue the drawer is out (%.2f)", a.npDrawer)
 	}
 	a.npPane = paneLyrics
@@ -162,6 +169,7 @@ func TestCommentsBestOrLatest(t *testing.T) {
 	a.comments = commentState{track: neteaseKey(2), source: music.NetEase, thread: "R_SO_4_2", loaded: true, total: 2,
 		hot: []music.Comment{best}, latest: []music.Comment{late}}
 	a.npComments = true
+	a.redraw()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if _, ok := tt.Find("精彩的一条"); !ok {
@@ -200,6 +208,7 @@ func TestCommentSelectCopy(t *testing.T) {
 	cm.Author = "听歌的人"
 	a.comments = commentState{track: neteaseKey(2), source: music.NetEase, thread: "R_SO_4_2", loaded: true, total: 1, hot: []music.Comment{cm}, latest: []music.Comment{cm}}
 	a.npComments = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -208,14 +217,14 @@ func TestCommentSelectCopy(t *testing.T) {
 		t.Fatal("no comment")
 	}
 	y := r.Y + r.H/2
-	tt.Press(r.X+2, y)
+	tt.Press(ui.Point{X: r.X + 2, Y: y}, 0)
 	for i := 1; i <= 6; i++ {
 		tt.Advance(16 * time.Millisecond)
-		tt.Move(r.X+2+(r.W*0.4)*float32(i)/6, y)
+		tt.MoveTo(ui.Point{X: r.X + 2 + (r.W*0.4)*float32(i)/6, Y: y})
 	}
-	tt.Release(r.X+2+r.W*0.4, y)
+	tt.Release(ui.Point{X: r.X + 2 + r.W*0.4, Y: y})
 	tt.Frame()
-	tt.RightClickAt(r.X+r.W*0.2, y)
+	tt.RightClickAt(ui.Point{X: r.X + r.W*0.2, Y: y})
 	tt.Frame()
 	items := strings.Join(tt.Menu(), " ")
 	if !strings.Contains(items, "复制评论") {

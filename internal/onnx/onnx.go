@@ -98,14 +98,17 @@ func load(path string) error {
 	}
 	api.fn = *(*[slotCount]uintptr)(cptr(t))
 	id := cstr("cloudy")
-	if err := call(slotCreateEnv, loggingWarning, ptr(id), ptr(&api.env)); err != nil {
+	if err := call(slotCreateEnv, loggingWarning, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&api.env))); err != nil {
 		return err
 	}
-	return call(slotCreateCpuMemoryInfo, deviceAllocator, memTypeDefault, ptr(&api.mem))
+	return call(slotCreateCpuMemoryInfo, deviceAllocator, memTypeDefault, uintptr(unsafe.Pointer(&api.mem)))
 }
 
 // call calls slot with args and turns the OrtStatus it returns into an
-// error.
+// error. What a uintptr in the call points at stays where it is until it
+// returns, so the conversion is written in the call itself.
+//
+//go:uintptrescapes
 func call(slot int, args ...uintptr) error {
 	st, _, _ := purego.SyscallN(api.fn[slot], args...)
 	if st == 0 {
@@ -145,7 +148,7 @@ func Open(path string, o Options) (*Session, error) {
 		return nil, errors.New("onnx: the runtime is not loaded")
 	}
 	var opts uintptr
-	if err := call(slotCreateSessionOptions, ptr(&opts)); err != nil {
+	if err := call(slotCreateSessionOptions, uintptr(unsafe.Pointer(&opts))); err != nil {
 		return nil, err
 	}
 	defer release(slotReleaseSessionOptions, opts)
@@ -171,7 +174,7 @@ func Open(path string, o Options) (*Session, error) {
 	if p == nil {
 		return nil, fmt.Errorf("onnx: bad model path %q", path)
 	}
-	err := call(slotCreateSession, api.env, uintptr(p), opts, ptr(&s.s))
+	err := call(slotCreateSession, api.env, uintptr(p), opts, uintptr(unsafe.Pointer(&s.s)))
 	runtime.KeepAlive(p)
 	if err != nil {
 		return nil, err
@@ -212,8 +215,8 @@ func NewValue(t Tensor) (*Value, error) {
 		return nil, fmt.Errorf("onnx: %d values for shape %v", len(t.Data), t.Shape)
 	}
 	v := &Value{data: t.Data}
-	if err := call(slotCreateTensorWithData, api.mem, ptr(&t.Data[0]), uintptr(4*n),
-		ptr(&t.Shape[0]), uintptr(len(t.Shape)), elementFloat, ptr(&v.v)); err != nil {
+	if err := call(slotCreateTensorWithData, api.mem, uintptr(unsafe.Pointer(&t.Data[0])), uintptr(4*n),
+		uintptr(unsafe.Pointer(&t.Shape[0])), uintptr(len(t.Shape)), elementFloat, uintptr(unsafe.Pointer(&v.v))); err != nil {
 		return nil, err
 	}
 	return v, nil
@@ -255,8 +258,8 @@ func (s *Session) RunValues(inNames []string, in []*Value, outNames []string) ([
 		outN[i] = keep.of(n)
 	}
 	outs := make([]uintptr, len(outNames))
-	err := call(slotRun, s.s, 0, ptr(&inN[0]), ptr(&vals[0]), uintptr(len(vals)),
-		ptr(&outN[0]), uintptr(len(outN)), ptr(&outs[0]))
+	err := call(slotRun, s.s, 0, uintptr(unsafe.Pointer(&inN[0])), uintptr(unsafe.Pointer(&vals[0])), uintptr(len(vals)),
+		uintptr(unsafe.Pointer(&outN[0])), uintptr(len(outN)), uintptr(unsafe.Pointer(&outs[0])))
 	runtime.KeepAlive(in)
 	runtime.KeepAlive(keep)
 	if err != nil {
@@ -311,18 +314,18 @@ func (s *Session) Run(inNames []string, in []Tensor, outNames []string) ([]Tenso
 // read copies a float tensor out of the runtime's memory.
 func read(v uintptr) (Tensor, error) {
 	var info uintptr
-	if err := call(slotGetTensorTypeAndShape, v, ptr(&info)); err != nil {
+	if err := call(slotGetTensorTypeAndShape, v, uintptr(unsafe.Pointer(&info))); err != nil {
 		return Tensor{}, err
 	}
 	defer release(slotReleaseTypeAndShape, info)
 	var rank uintptr
-	if err := call(slotGetDimensionsCount, info, ptr(&rank)); err != nil {
+	if err := call(slotGetDimensionsCount, info, uintptr(unsafe.Pointer(&rank))); err != nil {
 		return Tensor{}, err
 	}
 	shape := make([]int64, rank)
 	n := int64(1)
 	if rank > 0 {
-		if err := call(slotGetDimensions, info, ptr(&shape[0]), rank); err != nil {
+		if err := call(slotGetDimensions, info, uintptr(unsafe.Pointer(&shape[0])), rank); err != nil {
 			return Tensor{}, err
 		}
 	}
@@ -330,7 +333,7 @@ func read(v uintptr) (Tensor, error) {
 		n *= d
 	}
 	var data uintptr
-	if err := call(slotGetTensorMutableData, v, ptr(&data)); err != nil {
+	if err := call(slotGetTensorMutableData, v, uintptr(unsafe.Pointer(&data))); err != nil {
 		return Tensor{}, err
 	}
 	out := make([]float32, n)
@@ -339,8 +342,6 @@ func read(v uintptr) (Tensor, error) {
 	}
 	return Tensor{Shape: shape, Data: out}, nil
 }
-
-func ptr[T any](p *T) uintptr { return uintptr(unsafe.Pointer(p)) }
 
 // cstrings keeps the C strings of one call alive until it returns.
 type cstrings [][]byte

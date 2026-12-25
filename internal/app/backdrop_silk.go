@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -148,7 +149,7 @@ var silkTones = [5]float64{0.12, 0.26, 0.35, 0.45, 0.74}
 // one of the cover's, as colorful, made as light as its place in the
 // silk asks. A cover of fewer colors has the others turned from its own,
 // one of none from tint.
-func silkColors(tint ui.Color, pal []ui.Color) (deep ui.Color, cs [4]ui.Color) {
+func silkColors(tint style.Color, pal []style.Color) (deep style.Color, cs [4]style.Color) {
 	gh, gs, more := coverColors(tint, pal, 4)
 	deep = silkTone(hsvColor(gh, min(gs, 0.75), 1), silkTones[0])
 	// The finest strand is the lightest of them, whitened.
@@ -161,7 +162,7 @@ func silkColors(tint ui.Color, pal []ui.Color) (deep ui.Color, cs [4]ui.Color) {
 	for i := range 3 {
 		cs[i] = silkTone(more[i], silkTones[i+1])
 	}
-	cs[3] = silkTone(more[lightest].Mix(ui.RGB(255, 255, 255), 0.35), silkTones[4])
+	cs[3] = silkTone(more[lightest].Mix(style.RGB(255, 255, 255), 0.35), silkTones[4])
 	return deep, cs
 }
 
@@ -170,7 +171,7 @@ func silkColors(tint ui.Color, pal []ui.Color) (deep ui.Color, cs [4]ui.Color) {
 // its ground, the cover's own if it has a color, else tint's; and at least
 // n of its other colors, those it has and, too few, the next turned from
 // them by turns warmer and cooler, tint's for a cover of none.
-func coverColors(tint ui.Color, pal []ui.Color, n int) (gh, gs float64, more []ui.Color) {
+func coverColors(tint style.Color, pal []style.Color, n int) (gh, gs float64, more []style.Color) {
 	ground := tint
 	if len(pal) > 0 {
 		ground, more = pal[0], slices.Clone(pal[1:])
@@ -180,7 +181,7 @@ func coverColors(tint ui.Color, pal []ui.Color, n int) (gh, gs float64, more []u
 		gh, gs, _ = hsv(float64(tint.R)/255, float64(tint.G)/255, float64(tint.B)/255)
 	}
 	if len(more) == 0 {
-		more = []ui.Color{tint}
+		more = []style.Color{tint}
 	}
 	turns := [...]float64{28, -32, 16}
 	base := len(more)
@@ -194,7 +195,7 @@ func coverColors(tint ui.Color, pal []ui.Color, n int) (gh, gs float64, more []u
 
 // silkTone returns c made as light as lum, keeping its hue; its color,
 // if it has one, a little fuller, as silk's is.
-func silkTone(c ui.Color, lum float64) ui.Color {
+func silkTone(c style.Color, lum float64) style.Color {
 	h, s, _ := hsv(float64(c.R)/255, float64(c.G)/255, float64(c.B)/255)
 	if s > 0.12 {
 		s = min(max(s*1.15, 0.3), 0.8)
@@ -205,10 +206,10 @@ func silkTone(c ui.Color, lum float64) ui.Color {
 	r, g, b := float64(col.R)/255, float64(col.G)/255, float64(col.B)/255
 	k := lum / max(0.2126*r+0.7152*g+0.0722*b, 1e-3)
 	ch := func(v float64) uint8 { return uint8(min(1, v*k)*255 + 0.5) }
-	return ui.RGB(ch(r), ch(g), ch(b))
+	return style.RGB(ch(r), ch(g), ch(b))
 }
 
-func luminance(c ui.Color) float64 {
+func luminance(c style.Color) float64 {
 	return (0.2126*float64(c.R) + 0.7152*float64(c.G) + 0.0722*float64(c.B)) / 255
 }
 
@@ -272,7 +273,7 @@ func (sp *silkPointer) stirring() bool { return sp.force > 0 }
 // cover's colors, the treble, and the pointer. None, for a picture of it
 // (its card, a test), paints it with no pointer, in tint's colors.
 type silkInput struct {
-	palette    []ui.Color
+	palette    []style.Color
 	bass, high float32 // as silkSwell has them
 	pointer    *silkPointer
 }
@@ -312,8 +313,8 @@ func (sw *silkSwell) step(now time.Time, bass, high float32) {
 }
 
 // drawSilk paints the silk for a cover of tint in r at drift seconds.
-func drawSilk(p *ui.Painter, r ui.Rect, tint ui.Color, drift, bass float32, in *silkInput) {
-	var pal []ui.Color
+func drawSilk(p *ui.Painter, r ui.Rect, tint style.Color, drift, bass float32, in *silkInput) {
+	var pal []style.Color
 	high := float32(0.3)
 	var pointer [4]float32
 	var pull [2]float32

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,8 +53,8 @@ func TestPrivateStickerAPNGWithExtraTransparency(t *testing.T) {
 	if err != nil || art.sticker == nil || len(art.sticker.frames) != 3 || art.sticker.plays != 1 {
 		t.Fatalf("history did not retain the APNG sequence and loop count: %v", err)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Size(3, 1).Draw(art.sticker.paint)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(3), s.Height(1)).Draw(art.sticker.paint)
 	}, 3, 1)
 	for _, want := range []color.NRGBA{green, blue, green, green} {
 		got := tt.Image().RGBAAt(1, 0)

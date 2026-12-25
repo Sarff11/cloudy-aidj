@@ -144,7 +144,8 @@ func TestPrivateClosureOffscreenAvatars(t *testing.T) {
 		t.Fatalf("offscreen avatar accessed the cache: request=%t, last used=%v", a.art.busy[key], cached.used)
 	}
 
-	a.dm.listScroll.Y = a.dm.listScroll.MaxY
+	a.dm.listScroll.ScrollTo(0, a.dm.listScroll.MaxY())
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Millisecond)
 	select {
@@ -153,8 +154,9 @@ func TestPrivateClosureOffscreenAvatars(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("avatar did not start loading when scrolled into view")
 	}
+	a.redraw()
 	tt.Frame()
-	tt.Advance(artFade.Duration)
+	tt.Advance(nArtFade.Duration)
 	row, ok := tt.Find("会话：" + last.Name)
 	if !ok || tt.Image().RGBAAt(int(row.X+28), int(row.Y+row.H/2)) != green || cached.used != now {
 		t.Fatal("scrolling the contact into view did not paint and touch its artwork")
@@ -197,6 +199,7 @@ func testPrivateClosureEmptyHistoryRetry(t *testing.T, alreadyLoaded bool) {
 		t.Fatal("clicking refresh during retry started another history request")
 	}
 	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.ID, gen, 0, music.HistoryPage{}, nil)
+	a.redraw()
 	tt.Frame()
 	if _, found := tt.Find("暂无消息"); !found || chat.loading {
 		t.Fatal("successful retry did not bring back the empty history state")

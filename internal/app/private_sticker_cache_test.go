@@ -58,7 +58,7 @@ func TestPrivateStickerPickerCachesThumbnails(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 780)
 	tt.Frame()
 	privateShowContents(tt)
-	if err := tt.Click("音源表情"); err != nil {
+	if err := tt.Click("平台表情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(500 * time.Millisecond)

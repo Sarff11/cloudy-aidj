@@ -1,8 +1,8 @@
 package app
 
 import (
-	"bytes"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -126,7 +126,7 @@ func TestCadenzaFitsTheStage(t *testing.T) {
 			a := cadenzaStage([]lyrics.Line{l, {Text: "下一句歌词在这里", At: at + 10*time.Second, End: at + 12*time.Second}})
 			// Every word sung, at its largest or just past it.
 			a.pl.Hold(l.Words[len(l.Words)-1].Start + 100*time.Millisecond)
-			tt := ui.NewTester(a.view, size[0], size[1])
+			tt := ui.NewTester(a.view, float32(size[0]), float32(size[1]))
 			for range 3 {
 				tt.Frame()
 				tt.Advance(300 * time.Millisecond)
@@ -161,6 +161,7 @@ func TestCadenzaFitsTheStage(t *testing.T) {
 			// the fonts the window has, not only a test's measure (an
 			// English line overlapped so in the first test build).
 			a.pl.Hold(l.Words[len(l.Words)-1].End + 1500*time.Millisecond)
+			a.redraw()
 			tt.Frame()
 			seen := map[string]int{}
 			for _, w := range l.Words {
@@ -195,23 +196,37 @@ func TestCadenzaFitsTheStage(t *testing.T) {
 func TestCadenzaSeekShowsThePlayedFrame(t *testing.T) {
 	l := cadenzaTestLine("晚风把路灯一盏一盏点亮", 10*time.Second)
 	moment := l.Words[5].Start + 120*time.Millisecond
-	frame := func(path []time.Duration) []byte {
+	// frame plays path, waiting on its last moment for as many frames as n
+	// takes: what moves on its own is then as far along in each. Then it
+	// waits a few more, for text whose scale changed to settle on the pixels.
+	frame := func(path []time.Duration, n int) *image.RGBA {
+		for len(path) < n {
+			path = append(path[:len(path):len(path)], path[len(path)-1])
+		}
 		a := cadenzaStage([]lyrics.Line{l})
 		tt := ui.NewTester(a.view, 1000, 700)
 		for _, pos := range path {
 			a.pl.Hold(pos)
+			a.redraw()
 			tt.Frame()
 		}
-		var b bytes.Buffer
-		png.Encode(&b, tt.Image())
-		return b.Bytes()
+		for range 8 {
+			tt.Frame()
+		}
+		return grab(tt)
 	}
 	var played []time.Duration
 	for pos := l.At - time.Second; pos < moment; pos += 50 * time.Millisecond {
 		played = append(played, pos)
 	}
 	played = append(played, moment)
-	if !bytes.Equal(frame(played), frame([]time.Duration{moment})) {
-		t.Error("seeking showed another frame than playing to the same moment")
+	// Text settles on the pixels from where it came, a shade apart at most.
+	a, b := frame(played, 0), frame([]time.Duration{moment}, len(played))
+	if n := pixelsApart(a, b, 8); n > 0 {
+		t.Errorf("seeking showed another frame than playing to the same moment: %d pixels apart, %d by more than 8, %d by more than 32", pixelsApart(a, b, 0), n, pixelsApart(a, b, 32))
+	}
+	// The frames do follow the position, or the two above are one by default.
+	if pixelsApart(frame(played, 0), frame(append(played[:len(played)-1:len(played)-1], l.Words[1].Start), 0), 0) < 100 {
+		t.Error("another moment of the line showed the same frame")
 	}
 }

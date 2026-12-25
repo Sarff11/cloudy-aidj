@@ -2,7 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // accentSystem is settings.Accent following the desktop's accent: the
@@ -27,7 +27,7 @@ func (a *app) readSysAccent() {
 	was := a.sysAccent
 	a.sysAccent = ""
 	if c := prefs.Accent; c.A != 0 {
-		a.sysAccent = hexOf(ui.RGB(c.R, c.G, c.B))
+		a.sysAccent = hexOf(s.RGB(c.R, c.G, c.B))
 	}
 	if a.sysAccent != was && a.settings.Accent == accentSystem {
 		a.redraw()

@@ -1,6 +1,8 @@
 package app
 
-import "github.com/egoist/mygo"
+import (
+	"github.com/egoist/mygo"
+)
 
 // The floating windows' spots, kept on a screen that is there (#29): a
 // spot left on a monitor since unplugged, or one the framework scaled off

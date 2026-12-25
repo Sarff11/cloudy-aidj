@@ -47,6 +47,10 @@ func canMatch(p *plugin.Plugin) bool { return p.Can("search") && p.Can("lyrics")
 
 func init() {
 	music.WhyMissing = func(id string) string {
+		// Also called by the workers, so it goes by the version alone.
+		if isRelease(appVersion()) && (id == music.NetEase || sourceStateOf(id) == stateOn) {
+			return "现在还不能使用"
+		}
 		switch sourceStateOf(id) {
 		case stateOff:
 			return "它的插件已停用"

@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 // Now Playing's gear opens the settings at 播放页 or 歌词, whichever was
 // last looked at from there; at first, at those of the tab showing. A
@@ -15,6 +17,8 @@ func TestNpGearKeepsTheCategory(t *testing.T) {
 	gear := func() {
 		a.openSettingsAt(a.npSettingsAt())
 		a.settingsView.fromNp = true
+
+		a.redraw()
 	}
 	gear()
 	a.keepNpGear(settingsNowPlaying)

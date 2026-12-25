@@ -71,6 +71,14 @@ Listeners choose 稳定版 or 预览版 in 设置 → 关于 → 更新 (Windows
 gh workflow run preview.yml --repo nya-owo/cloudy -f notes="要大家试什么"
 gh workflow run preview.yml --repo nya-owo/cloudy -f replace=true -f notes="$(cat notes.md)"
 gh workflow run preview.yml --repo nya-owo/cloudy -f commit=4fea990c   # leave out what came after it on main
+gh workflow run preview.yml --repo nya-owo/cloudy --ref claude/mygo-1.0 -f hold=true   # build only, into a draft
+```
+
+Until main takes the move to MyGo 1.0, its previews are of `claude/mygo-1.0`, started with `--ref`. Both share the previews' versions and manifests, so don't publish one of main after it: listeners would go back to the engine before, and cannot do that in the app (releases up to 1.5.4 lack the signature its updater asks for). With `hold`, the builds stay in the draft for a look and nothing is published; the next run deletes that draft and builds again, unless it is given the draft's version, to build macOS alone for it on another kind of machine when GitHub has none of the usual to give (start several, stop the rest once one has a machine), or to publish it as it is; `draft` also builds macOS for a preview published without it:
+
+```bash
+gh workflow run preview.yml --repo nya-owo/cloudy --ref claude/mygo-1.0 -f draft=1.5.5-preview.5 -f mac=macos-26 -f hold=true
+gh workflow run preview.yml --repo nya-owo/cloudy --ref claude/mygo-1.0 -f draft=1.5.5-preview.5 -f mac=none   # publish it
 ```
 
 A preview is the prerelease `preview-1.4.5-preview.N`, its notes the titles of the commits, without those that only add supporters to the thanks wall: they reach listeners with the next change of the app. Installed previews find it by the manifests in the prerelease tagged `preview`: never delete that one, nor the last few previews, which its manifests name and the next deltas are made from. The three systems build at once into a draft, published once Windows is in: a macOS or Linux build that fails leaves its listeners on the preview before, with a warning in the run, and a failed Windows build publishes nothing and leaves the draft, which the next run deletes. A bad preview is replaced by the next, not withdrawn: revert on main, then start the workflow. Check what it offers:
@@ -78,6 +86,23 @@ A preview is the prerelease `preview-1.4.5-preview.N`, its notes the titles of t
 ```bash
 curl -sL https://github.com/nya-owo/cloudy/releases/download/preview/update-windows-amd64.json
 ```
+
+## The NetEase plugin
+
+Cloudy carries a release of the official NetEase plugin, `internal/app/bundled/netease.zip` and its signature `netease.sig`, built into the app of every system: a new listener signs in at once, without a download (`internal/app/ui_source_setup.go`). Installed plugins still update by themselves from nya-owo/cloudy-netease. Before a release or a preview, see that it is the plugin's latest; if not, take that, and let the test check its signature:
+
+```bash
+gh release view --repo nya-owo/cloudy-netease --json tagName -q .tagName
+unzip -p internal/app/bundled/netease.zip plugin.json | jq -r .version
+
+gh release download v0.1.2 --repo nya-owo/cloudy-netease --clobber -p '*.zip' -O internal/app/bundled/netease.zip
+gh release download v0.1.2 --repo nya-owo/cloudy-netease --clobber -p cloudy.sig -O internal/app/bundled/netease.sig
+go test ./internal/app -run TestBundledNetEase
+```
+
+A release (a version without `-preview.`) says nothing of plugins or other sources, only that more are to come, unless another plugin is installed (`showsPlugins`): leave them out of its notes too. Previews show them.
+
+Its `minVersion` must not be above the version being released, or the app cannot load it.
 
 ## The speech recognition libraries
 

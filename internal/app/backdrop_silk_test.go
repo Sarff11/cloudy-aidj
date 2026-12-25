@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // A cover mostly of one color, with a band of another, gives its ground
@@ -42,15 +42,15 @@ func TestCoverPaletteGroundFirst(t *testing.T) {
 // The silk's colors are as light as their place asks, whatever the
 // cover: white reads over the ground and the broad folds.
 func TestSilkColorsKeepTheirTones(t *testing.T) {
-	covers := [][]ui.Color{
+	covers := [][]s.Color{
 		nil,
-		{ui.RGB(250, 250, 250)},
-		{ui.RGB(20, 60, 160), ui.RGB(240, 200, 40)},
-		{ui.RGB(10, 10, 10), ui.RGB(200, 30, 90), ui.RGB(30, 200, 90), ui.RGB(90, 30, 200), ui.RGB(250, 240, 230)},
+		{s.RGB(250, 250, 250)},
+		{s.RGB(20, 60, 160), s.RGB(240, 200, 40)},
+		{s.RGB(10, 10, 10), s.RGB(200, 30, 90), s.RGB(30, 200, 90), s.RGB(90, 30, 200), s.RGB(250, 240, 230)},
 	}
 	for i, pal := range covers {
-		deep, cs := silkColors(ui.RGB(40, 90, 220), pal)
-		got := []ui.Color{deep, cs[0], cs[1], cs[2], cs[3]}
+		deep, cs := silkColors(s.RGB(40, 90, 220), pal)
+		got := []s.Color{deep, cs[0], cs[1], cs[2], cs[3]}
 		for j, c := range got {
 			if l := luminance(c); math.Abs(l-silkTones[j]) > 0.06 {
 				t.Errorf("cover %d color %d: luminance %.3f, want about %.2f", i, j, l, silkTones[j])

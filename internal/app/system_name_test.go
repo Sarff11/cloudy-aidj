@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 // The settings name the system the app runs on: on Linux the desktop, not
 // Windows (#254).

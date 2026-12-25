@@ -4,12 +4,12 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // Landing used to stack two gray tracks at full strength, then flash darker.
 func TestFlyingScrubTrackHandover(t *testing.T) {
-	track := ui.RGBA(255, 255, 255, .18)
+	track := s.RGBA(255, 255, 255, .18)
 	alpha := float32(track.A) / 255
 	for _, k := range []float32{.90, .995, .996, .997, .998, .999, .9995, 1} {
 		land := easeRange(k, 1-flightEnd, 1-flightTouch)

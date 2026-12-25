@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -303,9 +304,9 @@ func supportInitial(name string) string {
 }
 
 // supportTints are the colors of the rounds, chosen by the name.
-var supportTints = []ui.Color{ui.Hex("#5b7bd5"), ui.Hex("#c58a3a"), ui.Hex("#4a9a7a"), ui.Hex("#9a5bb5"), ui.Hex("#d0605e"), ui.Hex("#3f8fb0")}
+var supportTints = []style.Color{style.Hex("#5b7bd5"), style.Hex("#c58a3a"), style.Hex("#4a9a7a"), style.Hex("#9a5bb5"), style.Hex("#d0605e"), style.Hex("#3f8fb0")}
 
-func supportTint(name string) ui.Color {
+func supportTint(name string) style.Color {
 	h := uint32(2166136261)
 	for _, b := range []byte(name) {
 		h = (h ^ uint32(b)) * 16777619

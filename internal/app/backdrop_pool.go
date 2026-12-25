@@ -4,7 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // The ripple scene is a pool on a summer's day, looked straight down
@@ -241,7 +241,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 // lights. Light and clear whatever the cover, never deep: a red cover
 // gives a soft coral, not a pool of red. Each step is as bright as the
 // same step of any other hue, dark enough for white to read over.
-func poolColors(h, s float64) (deep, a, b, c ui.Color) {
+func poolColors(h, s float64) (deep, a, b, c style.Color) {
 	// The warm hues take less color than the cool, being the ones that
 	// alarm.
 	sat := 0.8 - 0.36*max(0, math.Cos(h*math.Pi/180))
@@ -250,12 +250,12 @@ func poolColors(h, s float64) (deep, a, b, c ui.Color) {
 	}
 	// Yellow, as dark as white needs it, is mud: it leans to green.
 	h = turnHue(h, 38*math.Exp(-(h-55)*(h-55)/(28*28)))
-	tone := func(turn, k, lum float64) ui.Color {
+	tone := func(turn, k, lum float64) style.Color {
 		col := hsvColor(turnHue(h, turn), sat*k, 1)
 		r, g, bl := float64(col.R)/255, float64(col.G)/255, float64(col.B)/255
 		scale := lum / (0.2126*r + 0.7152*g + 0.0722*bl)
 		ch := func(v float64) uint8 { return uint8(min(1, v*scale)*255 + 0.5) }
-		return ui.RGB(ch(r), ch(g), ch(bl))
+		return style.RGB(ch(r), ch(g), ch(bl))
 	}
 	return tone(0, 1, 0.41), tone(-3, 0.92, 0.49), tone(-6, 0.8, 0.58), hsvColor(h, 0.06, 1)
 }

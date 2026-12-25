@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -58,7 +59,7 @@ func burnFar(click ui.Point, w, h float32) float32 {
 
 // burnEffect is the card burning, t into it, from click, in DIPs from its
 // corner, its corners radius round.
-func burnEffect(t time.Duration, click ui.Point, w, h, radius float32, dark bool) ui.Effect {
+func burnEffect(t time.Duration, click ui.Point, w, h, radius float32, dark bool) ui.ElementEffect {
 	return burnShader().Effect(shader.Options{
 		Uniforms: map[string]any{
 			"Time":   float32(t.Seconds()),
@@ -269,8 +270,8 @@ func drawBurnParticles(p *ui.Painter, r ui.Rect, t time.Duration, click ui.Point
 			// faint glow.
 			size := (2.5 + 2*burnHash(i, 7)) * max(k, 0.8) * (1 - 0.4*u)
 			g := size * 1.3
-			p.Fill(ui.Rect{X: px - g, Y: py - g, W: 2 * g, H: 2 * g}, ui.RGBA(255, 140, 30, 0.16*fade), g)
-			core := ui.RGBA(255, uint8(158+90*(1-u)), uint8(41+170*(1-u)*(1-u)), fade)
+			p.Fill(ui.Rect{X: px - g, Y: py - g, W: 2 * g, H: 2 * g}, style.RGBA(255, 140, 30, 0.16*fade), g)
+			core := style.RGBA(255, uint8(158+90*(1-u)), uint8(41+170*(1-u)*(1-u)), fade)
 			h := size / 2
 			p.Fill(ui.Rect{X: px - h, Y: py - h, W: size, H: size}, core, h)
 			continue
@@ -290,9 +291,9 @@ func drawBurnParticles(p *ui.Painter, r ui.Rect, t time.Duration, click ui.Point
 			}
 		}
 		path.Close()
-		gray := ui.RGBA(196, 188, 178, 0.6*fade)
+		gray := style.RGBA(196, 188, 178, 0.6*fade)
 		if dark {
-			gray = ui.RGBA(150, 142, 134, 0.6*fade)
+			gray = style.RGBA(150, 142, 134, 0.6*fade)
 		}
 		p.FillPath(&path, gray)
 	}
@@ -354,9 +355,9 @@ func drawBurnLight(p *ui.Painter, r ui.Rect, k float32, at ui.Point, dark bool) 
 	}
 	// The point of r nearest the fire.
 	c := ui.Point{X: min(max(at.X, 0), r.W), Y: min(max(at.Y, 0), r.H)}
-	col := ui.RGBA(255, 176, 96, k)
+	col := style.RGBA(255, 176, 96, k)
 	if dark {
-		col = ui.RGBA(255, 176, 96, k/2)
+		col = style.RGBA(255, 176, 96, k/2)
 	}
 	burnLightShader().Draw(p, r, shader.Options{
 		Uniforms: map[string]any{"Center": [2]float32{c.X, c.Y}, "Reach": 115 * burnK(r.W, r.H), "Color": col},

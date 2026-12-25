@@ -11,15 +11,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/picture"
 )
 
+// shadowRig is the cover and its flight on their own: where the bar has the
+// cover, and how far the flight from there to Now Playing's has come.
+type shadowRig struct {
+	tt  *ui.Tester
+	bar *ui.Signal[ui.Rect]
+}
+
+// set has the flight k of the way, and draws it there.
+func (r shadowRig) set(a *app, k float32) {
+	a.npK.Jump(k)
+	r.tt.Frame()
+	r.tt.Frame()
+}
+
 // shadowCover runs the real cover and flight on a plain backdrop, so the
 // shadow can be measured without lyrics, fog or a changing song position.
-func shadowCover(playing bool) (*app, *ui.Tester, *float32) {
+func shadowCover(playing bool) (*app, *ui.Tester, shadowRig) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.BarSpin = false
@@ -27,28 +42,32 @@ func shadowCover(playing bool) (*app, *ui.Tester, *float32) {
 	url := "https://fixture.invalid/shadow-cover"
 	markArt(a, url, 120)
 	art := a.art.peek(picture.Sized(url, 120))
+	a.art.add(picture.Sized(url, 600), art)
 	a.art.add(picture.Sized(url, 600)+"#backdrop", art)
 	tr := fixtureTrack(1, music.Track{Name: "Shadow", Duration: 180000, Album: music.Album{ImageURL: url}})
 	a.pl.Cue([]music.Track{tr})
 	if playing {
 		a.pl.Hold(30 * time.Second)
 	}
-	a.barSpot = flightSpot{cover: ui.Rect{X: 100, Y: 610, W: 48, H: 48}, radius: 24}
-	k := float32(1)
-	tt := ui.NewTester(func(c *ui.Context) {
+	rig := shadowRig{bar: ui.NewSignal(ui.Rect{X: 100, Y: 610, W: 48, H: 48})}
+	a.barSpot = flightSpot{radius: 24}
+	rig.tt = ui.NewTester(func() {
+		a.liveHere()
+		c := ui.Current()
 		a.pal = paletteFor(c.Theme())
-		a.npK = k
-		ui.Box(c).Fill().Background(ui.RGB(192, 192, 192)).Children(func() {
-			ui.Box(c.Key("target")).Absolute().Left(250).Top(90).Size(360, 360).Children(func() {
-				a.npCover(c, a.pl.Current(), art, 360)
+		a.npK = ui.NewAnimated(1, npOpening)
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(192, 192, 192))).Children(func() {
+			a.barSpot.cover = ui.Box().Style(at(rig.bar.Get))
+			ui.Box().Key("target").Style(style.Position(style.Absolute), style.Left(250), style.Top(90), style.Width(360), style.Height(360)).Children(func() {
+				a.npCover(&npView{tr: lasting(a.pl.Current)}, just(float32(360)))
 			})
-			a.flights(c, a.pl.Current(), k)
+			a.flights()
 		})
 	}, 900, 700)
-	tt.Frame()
-	tt.Advance(2 * time.Second)
-	tt.Frame()
-	return a, tt, &k
+	rig.tt.Frame()
+	rig.tt.Advance(2 * time.Second)
+	rig.tt.Frame()
+	return a, rig.tt, rig
 }
 
 // shadowDarkness samples below the cover, outside both cover images.
@@ -71,21 +90,18 @@ func TestCoverShadowHandover(t *testing.T) {
 		for _, density := range []float32{1, 1.25} {
 			for _, hover := range []bool{false, true} {
 				t.Run(fmt.Sprintf("playing=%v/scale=%.2f/hover=%v", playing, density, hover), func(t *testing.T) {
-					_, tt, k := shadowCover(playing)
+					a, tt, rig := shadowCover(playing)
 					tt.SetScale(density)
 					if hover {
-						tt.Move(430, 270)
+						tt.MoveTo(ui.Point{X: 430, Y: 270})
 						tt.Advance(2 * time.Second)
 						tt.Frame()
 					}
 					end := tt.Image()
 					settled := shadowDarkness(end)
-					frames := make(map[float32][]byte)
 					for _, progress := range []float32{.90, .95, .98, .99, .995, .996, .997, .998, .999, .99925, .9995, .99975, 1} {
-						*k = progress
-						tt.Frame()
+						rig.set(a, progress)
 						img := tt.Image()
-						frames[progress] = append([]byte(nil), img.Pix...)
 						dark := shadowDarkness(img)
 						t.Logf("k=%.6f darkness=%.6f settled=%.6f", progress, dark, settled)
 						if progress >= .999 {
@@ -117,10 +133,18 @@ func TestCoverShadowHandover(t *testing.T) {
 							}
 						}
 					}
+					// Both ways, once the tilt under the pointer has come to rest.
+					rested := func(progress float32) []byte {
+						rig.set(a, progress)
+						tt.Advance(2 * time.Second)
+						return bytes.Clone(tt.Image().Pix)
+					}
+					frames := make(map[float32][]byte)
+					for _, progress := range []float32{.90, .95, .98, .99, .995, .996, .997, .998, .999, .99925, .9995, .99975, 1} {
+						frames[progress] = rested(progress)
+					}
 					for _, progress := range []float32{.99975, .9995, .99925, .999, .998, .997, .996, .995, .99, .98, .95, .90} {
-						*k = progress
-						tt.Frame()
-						if !bytes.Equal(tt.Image().Pix, frames[progress]) {
+						if !bytes.Equal(rested(progress), frames[progress]) {
 							t.Errorf("reverse shadow differs at the same progress k=%v", progress)
 						}
 					}
@@ -134,14 +158,14 @@ func TestCoverShadowHandover(t *testing.T) {
 // not turn a fixed screen sampling rectangle into a false strength reading.
 func TestCoverShadowConstantPixels(t *testing.T) {
 	for _, playing := range []bool{false, true} {
-		a, tt, k := shadowCover(playing)
-		s, r := a.npCoverScale, a.npSpot.cover
-		a.barSpot.cover = ui.Rect{X: r.X + r.W*(1-s)/2, Y: r.Y + r.H*(1-s)/2, W: r.W * s, H: r.H * s}
+		a, tt, rig := shadowCover(playing)
+		s, r := a.npSpot.stands().scale, a.npSpot.cover.LayoutBounds()
+		rig.bar.Set(ui.Rect{X: r.X + r.W*(1-s)/2, Y: r.Y + r.H*(1-s)/2, W: r.W * s, H: r.H * s})
 		a.barSpot.radius = 14 * s
+		tt.Frame() // the bar's cover is there before it flies
 		end := tt.Image()
 		for _, progress := range []float32{.001, .1, .25, .5, .75, .90, .95, .98, .99, .995, .997, .999, .9995, 1} {
-			*k = progress
-			tt.Frame()
+			rig.set(a, progress)
 			img := tt.Image()
 			dark, final := shadowDarkness(img), shadowDarkness(end)
 			t.Logf("aligned playing=%v k=%.6f darkness=%.6f final=%.6f", playing, progress, dark, final)
@@ -162,13 +186,12 @@ func TestCoverShadowConstantPixels(t *testing.T) {
 
 // The spinning bar's cover must carry its shadow to the same original endpoint.
 func TestCoverShadowSpinningHandover(t *testing.T) {
-	a, tt, k := shadowCover(true)
+	a, tt, rig := shadowCover(true)
 	a.settings.BarSpin = true
-	a.spin = discState{angle: 137, since: tt.Now()}
+	a.spin = discState{angle: 137, since: testerNow(tt)}
 	end := tt.Image()
 	for _, progress := range []float32{.999, .9995, .9999, 1} {
-		*k = progress
-		tt.Frame()
+		rig.set(a, progress)
 		img := tt.Image()
 		for y := 460; y < 550; y++ {
 			for x := 210; x < 660; x++ {

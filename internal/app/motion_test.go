@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -23,7 +24,7 @@ func markArt(a *app, url string, px int) {
 	for i := 0; i < len(img.Pix); i += 4 {
 		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = 255, 0, 255, 255
 	}
-	a.art.add(picture.Sized(url, px), &artwork{bmp: ui.NewBitmap(img), tint: ui.RGB(120, 60, 120), used: time.Now(), size: 1})
+	a.art.add(picture.Sized(url, px), &artwork{bmp: ui.NewBitmap(img), tint: style.RGB(120, 60, 120), used: time.Now(), size: 1})
 }
 
 // A mark is where that color shows in a frame, in DIPs, and how much of it.
@@ -94,7 +95,6 @@ func watchCover(t *testing.T, a *app, tt *ui.Tester, frames int, at func(i int))
 			f = "F"
 		}
 		t.Logf("%3d ms %s  x %7.1f  y %7.1f  area %6d", i*16, f, m.x, m.y, m.area)
-		tt.Advance(motionFrame)
 	}
 	return marks
 }
@@ -118,8 +118,9 @@ func TestCoverFlightFrames(t *testing.T) {
 	}
 	a, tt, url := flightApp()
 	a.playlists[neteaseRef(7)] = new(fixtureList(music.Playlist{ID: "7", Name: "钢琴曲", ImageURL: url}))
-	a.flight = coverFlight{url: url, from: ui.Rect{X: 300, Y: 420, W: 180, H: 180}, asked: tt.Now()}
+	testFlight(a, url, ui.Rect{X: 300, Y: 420, W: 180, H: 180})
 	a.open(route{page: pagePlaylist, ref: neteaseRef(7)})
+	a.redraw()
 	watchCover(t, a, tt, 40, nil)
 }
 
@@ -133,7 +134,7 @@ func TestCoverFlightLoadingFrames(t *testing.T) {
 		t.Logf("loads at frame %d", loadsAt)
 		a, tt, url := flightApp()
 		a.loadingPl[neteaseRef(7)] = true
-		a.flight = coverFlight{url: url, from: ui.Rect{X: 300, Y: 420, W: 180, H: 180}, asked: tt.Now()}
+		testFlight(a, url, ui.Rect{X: 300, Y: 420, W: 180, H: 180})
 		a.open(route{page: pagePlaylist, ref: neteaseRef(7)})
 		long := ""
 		for range 12 {
@@ -200,7 +201,6 @@ func TestOtherMotionFrames(t *testing.T) {
 		s.do(a)
 		line := ""
 		for i := 0; i < 36; i++ {
-			tt.Advance(motionFrame)
 			tt.Frame()
 			now := grab(tt)
 			line += " " + itoa(frameDiff(now, last))
@@ -226,8 +226,9 @@ func itoa(n int) string {
 func TestCoverShowsAllTheWay(t *testing.T) {
 	a, tt, url := flightApp()
 	a.playlists[neteaseRef(7)] = new(fixtureList(music.Playlist{ID: "7", Name: "钢琴曲", ImageURL: url}))
-	a.flight = coverFlight{url: url, from: ui.Rect{X: 300, Y: 420, W: 180, H: 180}, asked: tt.Now()}
+	testFlight(a, url, ui.Rect{X: 300, Y: 420, W: 180, H: 180})
 	a.open(route{page: pagePlaylist, ref: neteaseRef(7)})
+	a.redraw()
 	marks := watchCover(t, a, tt, 44, nil)
 	for i, m := range marks {
 		if m.area < 30000 {
@@ -248,7 +249,7 @@ func TestCoverStaysAsPageLoads(t *testing.T) {
 	for _, loadsAt := range []int{10, 36} {
 		a, tt, url := flightApp()
 		a.loadingPl[neteaseRef(7)] = true
-		a.flight = coverFlight{url: url, from: ui.Rect{X: 300, Y: 420, W: 180, H: 180}, asked: tt.Now()}
+		testFlight(a, url, ui.Rect{X: 300, Y: 420, W: 180, H: 180})
 		a.open(route{page: pagePlaylist, ref: neteaseRef(7)})
 		long := ""
 		for range 40 {
@@ -304,14 +305,13 @@ func TestNowPlayingCoverGoesAndComesBack(t *testing.T) {
 		if i == 45 {
 			a.nowPlaying = false
 		}
-		tt.Advance(motionFrame)
 		tt.Frame()
 		m := findMark(tt.Image(), s)
 		if m.area < rest.area*8/10 {
 			t.Fatalf("frame %d shows %d of the cover, at rest %d", i, m.area, rest.area)
 		}
 		// Two covers apart would pull the middle of it off the way it goes.
-		if a.npK > 0.02 && a.npK < 0.98 && m.area > 2*rest.area && m.y > 690 {
+		if a.npK.Get() > 0.02 && a.npK.Get() < 0.98 && m.area > 2*rest.area && m.y > 690 {
 			t.Errorf("frame %d, %v of the way, still shows the bar's cover: %v", i, a.npK, m)
 		}
 	}
@@ -334,7 +334,6 @@ func TestDialogComesAndGoes(t *testing.T) {
 	moves := func() int {
 		n, last := 0, grab(tt)
 		for range 30 {
-			tt.Advance(motionFrame)
 			tt.Frame()
 			now := grab(tt)
 			if frameDiff(now, last) > 30 {
@@ -345,10 +344,12 @@ func TestDialogComesAndGoes(t *testing.T) {
 		return n
 	}
 	a.settingsView.open = true
+	a.redraw()
 	if n := moves(); n < 6 {
 		t.Errorf("it came in over %d frames", n)
 	}
 	a.settingsView.open = false
+	a.redraw()
 	if n := moves(); n < 6 {
 		t.Errorf("it went over %d frames", n)
 	}
@@ -398,6 +399,7 @@ func TestColorsFollowTheCoverPlaying(t *testing.T) {
 	}
 	was := a.npArt
 	a.pl.Next()
+	a.redraw()
 	tt.Frame()
 	if a.npArt == was {
 		t.Error("the colors stayed the last song's")

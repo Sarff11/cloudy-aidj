@@ -20,6 +20,7 @@ func TestNowPlayingClosesAsOneLayer(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.SetDark(false)
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -28,6 +29,7 @@ func TestNowPlayingClosesAsOneLayer(t *testing.T) {
 	}
 	// Mid-way out, it still covers the page and the sidebar alike.
 	a.nowPlaying = false
+	a.redraw()
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	tt.Frame()
@@ -48,17 +50,28 @@ func TestNowPlayingClosesAsOneLayer(t *testing.T) {
 }
 
 // The sidebar must be out of view before lyrics appear over the shared
-// glass, and stay out until those lyrics have faded on the way back.
+// glass, and stay out until those lyrics have faded on the way back. Turned
+// on in a window already open, the glass left the page there until a restart.
 func TestGlobalGlassFadesPageBehindLyrics(t *testing.T) {
+	t.Run("on at start", func(t *testing.T) { testGlassFadesPage(t, false) })
+	t.Run("turned on later", func(t *testing.T) { testGlassFadesPage(t, true) })
+}
+
+func testGlassFadesPage(t *testing.T, later bool) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.settings.GlobalGlass = true
+	a.settings.GlobalGlass = !later
 	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000})})
 	tt := ui.NewTester(a.view, 1100, 700)
 	tt.SetDark(true)
 	tt.SetVibrancy(true)
 	tt.Frame()
 	tt.Advance(time.Second)
+	if later {
+		a.settings.GlobalGlass = true
+		a.redraw()
+		tt.Frame()
+	}
 	nav, ok := tt.Find("最近播放")
 	if !ok {
 		t.Fatal("sidebar did not appear")
@@ -82,10 +95,11 @@ func TestGlobalGlassFadesPageBehindLyrics(t *testing.T) {
 	checkTransition := func(open bool) {
 		t.Helper()
 		a.nowPlaying = open
+		a.redraw()
 		tt.Frame()
-		for elapsed := time.Duration(0); elapsed < npSettle; elapsed += 16 * time.Millisecond {
+		for elapsed := time.Duration(0); elapsed < time.Second; elapsed += 16 * time.Millisecond {
 			tt.Advance(16 * time.Millisecond)
-			if a.npK > 0.55 && a.npK < 0.68 {
+			if k := a.npAt(); k > 0.55 && k < 0.68 {
 				if visible() {
 					t.Fatalf("sidebar text still shows while lyrics are visible (opening: %v)", open)
 				}
@@ -116,10 +130,11 @@ func TestGlobalGlassNowPlayingDoesNotFlash(t *testing.T) {
 	tt.SetVibrancy(true)
 	tt.Frame()
 	a.nowPlaying = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
-	if a.npK != 1 {
-		t.Fatalf("expected playback view at full size, got %v", a.npK)
+	if a.npAt() != 1 {
+		t.Fatalf("expected playback view at full size, got %v", a.npAt())
 	}
 	backdrop := func() uint8 {
 		img := tt.Image()
@@ -132,6 +147,7 @@ func TestGlobalGlassNowPlayingDoesNotFlash(t *testing.T) {
 		t.Errorf("the backdrop jumped as opening settled: %d to %d", before, after)
 	}
 	a.nowPlaying = false
+	a.redraw()
 	tt.Frame()
 	if first := backdrop(); first != after {
 		t.Errorf("the backdrop jumped on the first closing frame: %d to %d", after, first)
@@ -290,8 +306,10 @@ func TestNowPlayingTabsStayPut(t *testing.T) {
 	for _, pane := range []int{paneStage, paneLyrics} {
 		a.npPane = pane
 		a.comments.loaded, a.comments.total = true, 0
+		a.redraw()
 		settle()
 		a.comments.total = 12345678
+		a.redraw()
 		settle()
 		if r, _ := tt.Find("歌词"); r.X != first.X || r.Y != first.Y {
 			t.Errorf("in pane %d, with the count, the 歌词 tab is at %v,%v, was at %v,%v", pane, r.X, r.Y, first.X, first.Y)

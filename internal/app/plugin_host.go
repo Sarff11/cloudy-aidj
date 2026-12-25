@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,13 @@ import (
 )
 
 type pluginSecrets struct{ plugin.Secrets }
+
+// systemSecrets is the system's keyring (mygo.Secrets) as plugins take it.
+type systemSecrets struct{}
+
+func (systemSecrets) Get(key string) ([]byte, error) { return mygo.Secrets.Get(key) }
+func (systemSecrets) Set(key string, v []byte) error { return mygo.Secrets.Set(key, v) }
+func (systemSecrets) Delete(key string) error        { return mygo.Secrets.Delete(key) }
 
 func (s pluginSecrets) Get(key string) ([]byte, error) {
 	b, err := s.Secrets.Get(key)
@@ -154,8 +162,7 @@ func readLegacySession() ([]byte, error) {
 
 // Keep the original for preview rollback. A separate marker survives plugin logout.
 func claimSession(s plugin.Secrets, key string, legacy func() ([]byte, error)) error {
-	const marker = "cloudy-claimed-netease-v1"
-	if _, err := s.Get(marker); !errors.Is(err, plugin.ErrSecretNotFound) {
+	if _, err := s.Get(claimedMarker); !errors.Is(err, plugin.ErrSecretNotFound) {
 		return err
 	}
 	if _, err := s.Get(key); errors.Is(err, plugin.ErrSecretNotFound) {
@@ -171,8 +178,12 @@ func claimSession(s plugin.Secrets, key string, legacy func() ([]byte, error)) e
 	} else if err != nil {
 		return err
 	}
-	return s.Set(marker, []byte("1"))
+	return s.Set(claimedMarker, []byte("1"))
 }
+
+// claimedMarker is the secret that says the official plugin has taken 1.x's
+// login over.
+const claimedMarker = "cloudy-claimed-netease-v1"
 
 type pluginManager struct {
 	dir, data  string
@@ -233,7 +244,7 @@ func (a *app) startPlugins() {
 	plugin.SetOpenURL(openURL)
 	plugin.SetWebSignIn(pluginWebSignIn)
 	m.host = plugin.Host{Sources: sources,
-		Secrets:     fileSecrets{pluginSecrets{mygo.Secrets}, filepath.Join(root, "plugins", "secrets"), sessionInFile()},
+		Secrets:     fileSecrets{pluginSecrets{systemSecrets{}}, filepath.Join(root, "plugins", "secrets"), sessionInFile()},
 		PlayerState: func() plugin.PlayerState { s, _ := m.snapshot.Load().(plugin.PlayerState); return s },
 		Emit: func(id, topic string, b json.RawMessage) {
 			a.post(func() {
@@ -252,10 +263,18 @@ func (a *app) startPlugins() {
 	}
 	a.homeLoading = true
 	a.publishSourceStates() // for the worker, which loads them as they are
+	seen, offered := a.settings.NetEaseSeen, a.settings.NetEaseOffered
 	go func() {
+		seen, err := settleNetEase(m.dir, m.host.Secrets, seen, offered)
+		if err != nil {
+			log.Printf("plugin: the NetEase plugin Cloudy carries: %v", err)
+		}
 		installed, err := discoverPlugins(m.dir, m.data, m.host)
 		a.post(func() {
 			m.installed, m.err, m.busy = installed, err, false
+			if seen {
+				a.netEaseSeen()
+			}
 			// NetEase's route is the official plugin's alone; installed
 			// now, it takes over 1.x's login as it would at startup.
 			m.host.Register = a.registerPlugin
