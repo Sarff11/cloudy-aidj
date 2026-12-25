@@ -708,6 +708,7 @@ func (a *app) npActions(v *npView, size float32) {
 	ink := just(white.Alpha(0.7))
 	a.likeCountButton(v.tr, size, ink)
 	a.commentCountButton(v.tr, size, ink)
+	a.djToggleButton(ink, just(white), size, size+16)
 	when(a.inTogether, func() {
 		// In a room, the two: what opens it (the song menu's row
 		// does too).
@@ -735,7 +736,10 @@ func (a *app) npControls(v *npView) []ui.Element {
 			ui.Text(func() string { ticks(); return clock(pl.Position()) }).Style(digits)
 			ui.Spacer()
 			// An episode's speed, where a song shows its quality.
-			when(func() bool { return v.tr().IsEpisode() }, a.speedButton, a.qualityBadge)
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				when(a.aidjOverlayActive, a.djVoiceBadge)
+				when(func() bool { return v.tr().IsEpisode() }, a.speedButton, a.qualityBadge)
+			})
 			ui.Spacer()
 			ui.Text(func() string {
 				ticks()

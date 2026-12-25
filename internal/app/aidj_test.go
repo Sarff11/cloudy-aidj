@@ -1,0 +1,504 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/nya-owo/cloudy/internal/music"
+)
+
+func TestAIDJToggleVerifyAndDisable(t *testing.T) {
+	origVerify := verifyCompanion
+	origFetch := fetchCompanionIntros
+	defer func() {
+		verifyCompanion = origVerify
+		fetchCompanionIntros = origFetch
+	}()
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.useAIDJ()
+
+	// Signed-out click must not enable AI DJ.
+	a.toggleAIDJ()
+	if a.aidjEnabled() || a.aidj.verifying {
+		t.Fatalf("signed-out toggle unexpectedly activated aidj: enabled=%v verifying=%v", a.aidjEnabled(), a.aidj.verifying)
+	}
+	if a.stopLoginQR != nil {
+		a.stopLoginQR()
+	}
+
+	// Signed in, verification error surfaces friendly message and leaves AI DJ off.
+	a = newTestApp()
+	a.settings = defaultSettings()
+	a.useAIDJ()
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.pl.Cue([]music.Track{namedSong(101, "Alpha")})
+	verifyCompanion = func(context.Context) error { return errAIDJUnsupported }
+	posts := make(chan func(), 8)
+	a.postHook = func(fn func()) { posts <- fn }
+	drainPost := func() {
+		t.Helper()
+		select {
+		case fn := <-posts:
+			fn()
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for postHook")
+		}
+	}
+	a.toggleAIDJ()
+	if !a.aidj.verifying {
+		t.Fatal("expected verifying=true while companion verification is in flight")
+	}
+	drainPost()
+	if a.aidjEnabled() || a.aidj.verifying {
+		t.Fatalf("expected AI DJ off after verify failure, got enabled=%v verifying=%v", a.aidjEnabled(), a.aidj.verifying)
+	}
+	if a.toast != errAIDJUnsupported.Error() {
+		t.Fatalf("toast=%q, want %q", a.toast, errAIDJUnsupported.Error())
+	}
+
+	// Verification success enables AI DJ and prefetches upcoming intros.
+	verifyCompanion = func(context.Context) error { return nil }
+	fetchCompanionIntros = func(context.Context, []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		return map[music.Ref]*music.DJIntro{}, nil
+	}
+	a.toggleAIDJ()
+	drainPost()
+	if !a.aidjEnabled() || !a.settings.AIDJ {
+		t.Fatalf("expected AI DJ enabled after verification, enabled=%v setting=%v", a.aidjEnabled(), a.settings.AIDJ)
+	}
+
+	// Clicking toggle again disables AI DJ cleanly.
+	a.toggleAIDJ()
+	if a.aidjEnabled() || a.settings.AIDJ {
+		t.Fatalf("expected AI DJ disabled, enabled=%v setting=%v", a.aidjEnabled(), a.settings.AIDJ)
+	}
+
+	// Clicking toggle while verifying cancels pending activation.
+	block := make(chan struct{})
+	verifyCompanion = func(context.Context) error {
+		<-block
+		return nil
+	}
+	a.toggleAIDJ()
+	if !a.aidj.verifying {
+		t.Fatal("expected verifying=true")
+	}
+	a.toggleAIDJ()
+	if a.aidj.verifying {
+		t.Fatal("expected verifying=false after cancel")
+	}
+	close(block)
+	drainPost()
+	if a.aidjEnabled() {
+		t.Fatal("canceled verification must not enable AI DJ")
+	}
+}
+
+func TestAIDJNilPlayerSafetyAndCacheCompaction(t *testing.T) {
+	origFetch := fetchCompanionIntros
+	defer func() { fetchCompanionIntros = origFetch }()
+
+	fetchCompanionIntros = func(ctx context.Context, tracks []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		out := make(map[music.Ref]*music.DJIntro, len(tracks))
+		for _, tr := range tracks {
+			out[tr.Ref()] = &music.DJIntro{
+				AudioURL: fmt.Sprintf("https://cdn.example.com/%s.mp3", tr.ID),
+				Voice:    "voice-1",
+			}
+		}
+		return out, nil
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.pl = nil
+	a.useAIDJ()
+
+	// Nil-player lifecycle calls must not panic.
+	_ = a.aidjActive()
+	a.aidj.verifyGen = 1
+	a.finishAIDJVerify(1, nil)
+	if !a.settings.AIDJ || !a.aidjEnabled() {
+		t.Fatal("expected finishAIDJVerify to enable AI DJ even with nil player")
+	}
+	a.pauseAIDJForTogether()
+	a.disableAIDJ()
+	a.resetAIDJ()
+
+	// Cache eviction zeroes old slots and compacts backing slice.
+	a.aidj.cache.mu.Lock()
+	a.aidj.cache.order = make([]djIntroOrderItem, 0, aidjCacheMax*4)
+	a.aidj.cache.mu.Unlock()
+	tracks := make([]music.Track, aidjCacheMax+16)
+	for i := range tracks {
+		tracks[i] = namedSong(int64(1000+i), fmt.Sprintf("Song %d", i))
+	}
+	slots := a.aidjFetchBatch(tracks)
+	for _, slot := range slots {
+		<-slot.done
+	}
+	a.aidj.cache.mu.Lock()
+	gotLen, gotCap := len(a.aidj.cache.order), cap(a.aidj.cache.order)
+	a.aidj.cache.mu.Unlock()
+	if gotLen != aidjCacheMax || gotCap > aidjCacheMax*2 {
+		t.Fatalf("cache order len=%d cap=%d, want len=%d cap<=%d", gotLen, gotCap, aidjCacheMax, aidjCacheMax*2)
+	}
+}
+
+func TestAIDJMultiChunkAndTransientErrorNoPoison(t *testing.T) {
+	origFetch := fetchCompanionIntros
+	defer func() { fetchCompanionIntros = origFetch }()
+
+	var calls atomic.Int32
+	fetchCompanionIntros = func(ctx context.Context, tracks []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		n := calls.Add(1)
+		if n == 2 {
+			return nil, errors.New("temporary network glitch")
+		}
+		out := make(map[music.Ref]*music.DJIntro, len(tracks))
+		for _, tr := range tracks {
+			out[tr.Ref()] = &music.DJIntro{
+				AudioURL: fmt.Sprintf("https://cdn.example.com/%s.mp3", tr.ID),
+				Voice:    "voice-1",
+			}
+		}
+		return out, nil
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+
+	tracks := make([]music.Track, 10)
+	for i := range tracks {
+		tracks[i] = namedSong(int64(2000+i), fmt.Sprintf("T%d", i))
+	}
+	slots := a.aidjFetchBatch(tracks)
+	for _, slot := range slots {
+		<-slot.done
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls=%d, want 2 (8 + 2 chunks)", calls.Load())
+	}
+	// Chunk 1 succeeded; chunk 2 failed transiently and must not be pinned as a miss.
+	if slots[tracks[0].Ref()].intro == nil {
+		t.Fatal("expected chunk 1 intro populated")
+	}
+	if slots[tracks[9].Ref()].intro != nil {
+		t.Fatal("expected failed chunk 2 intro nil on first attempt")
+	}
+
+	// Retrying track 9 should immediately refetch and succeed.
+	intro := a.aidjIntroFor(context.Background(), tracks[9])
+	if intro == nil || intro.Voice != "voice-1" {
+		t.Fatalf("expected retry to recover from transient error, got %+v", intro)
+	}
+}
+
+// Radio feed enrichment attaches companion intros and heartPick honors the active accountSource.
+func TestAIDJRadioAndHeartPick(t *testing.T) {
+	origFM := personalFM
+	origFetch := fetchCompanionIntros
+	defer func() {
+		personalFM = origFM
+		fetchCompanionIntros = origFetch
+	}()
+
+	gotModes := make(chan string, 2)
+	personalFM = func(mode string) ([]music.Track, error) {
+		gotModes <- mode
+		return []music.Track{namedSong(5001, "Rainy Night")}, nil
+	}
+	fetchCompanionIntros = func(ctx context.Context, tracks []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		out := map[music.Ref]*music.DJIntro{}
+		for _, tr := range tracks {
+			out[tr.Ref()] = &music.DJIntro{
+				AudioURL: "https://cdn.example.com/5001.mp3",
+				Voice:    "voice-1",
+			}
+		}
+		return out, nil
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+	a.postHook = func(fn func()) { fn() }
+
+	gotTracks := make(chan []music.Track, 1)
+	a.radioFeed("fm:" + music.FMDefault)(func(ts []music.Track) { gotTracks <- ts })
+
+	select {
+	case mode := <-gotModes:
+		if mode != music.FMDefault {
+			t.Fatalf("fm mode = %q, want %q", mode, music.FMDefault)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for personalFM call")
+	}
+
+	select {
+	case ts := <-gotTracks:
+		if len(ts) != 1 || !ts[0].HasDJIntro() || ts[0].DJIntro.Voice != "voice-1" {
+			t.Fatalf("expected enriched companion intro on radio track, got %+v", ts)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for enriched tracks")
+	}
+
+	// heartPick honors active accountSource().
+	oldMain := mainSource.Load()
+	custom := "custom-source"
+	mainSource.Store(&custom)
+	defer mainSource.Store(oldMain)
+
+	likedRef := music.Ref{Source: custom, ID: "99"}
+	a.mine = []music.Playlist{{ID: "99", Fixed: true}}
+	a.route = route{page: pagePlaylist, ref: likedRef}
+	a.pl.AttachRadio(heartRadio, func(func([]music.Track)) {})
+	tr := music.Track{Source: custom, ID: "777", Name: "Liked"}
+	if !a.heartPick(&tr) {
+		t.Fatal("expected heartPick to accept track from active accountSource()")
+	}
+}
+
+func TestAIDJSignOutAndTogetherLifecycle(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+	if !a.aidjEnabled() {
+		t.Fatal("expected aidj enabled")
+	}
+
+	// Entering Together pauses AI DJ without losing persisted preference.
+	a.together.in = true
+	a.pauseAIDJForTogether()
+	if a.aidjEnabled() || a.aidjEnabledAtomic() {
+		t.Fatal("expected aidj paused during Together")
+	}
+	if !a.settings.AIDJ {
+		t.Fatal("expected settings.AIDJ preserved during Together")
+	}
+
+	// Leaving Together restores AI DJ automatically.
+	a.togetherLeft(togetherEnd{})
+	if !a.aidjEnabled() || !a.aidjEnabledAtomic() {
+		t.Fatal("expected aidj restored after leaving Together")
+	}
+
+	// Sign-out clears in-memory cache and disables atomic flag.
+	a.aidj.cache.mu.Lock()
+	a.aidj.cache.entries = map[music.Ref]*djIntroSlot{{Source: music.NetEase, ID: "1"}: {done: make(chan struct{})}}
+	a.aidj.cache.mu.Unlock()
+	a.resetAIDJ()
+	if a.aidjEnabledAtomic() {
+		t.Fatal("expected atomic enabled=false after resetAIDJ")
+	}
+	a.aidj.cache.mu.Lock()
+	n := len(a.aidj.cache.entries)
+	a.aidj.cache.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("expected cleared cache entries after resetAIDJ, got %d", n)
+	}
+}
+
+func TestAIDJFMPageUI(t *testing.T) {
+	origVerify := verifyCompanion
+	origFM := personalFM
+	origFetch := fetchCompanionIntros
+	defer func() {
+		verifyCompanion = origVerify
+		personalFM = origFM
+		fetchCompanionIntros = origFetch
+	}()
+
+	verifyCompanion = func(context.Context) error { return nil }
+	personalFM = func(mode string) ([]music.Track, error) { return []music.Track{namedSong(1, "Intro Song")}, nil }
+	fetchCompanionIntros = func(context.Context, []music.Track) (map[music.Ref]*music.DJIntro, error) { return nil, nil }
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+	posts := make(chan func(), 4)
+	a.postHook = func(fn func()) { posts <- fn }
+	a.route = route{page: pageFM}
+
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetDark(true)
+	tt.Frame()
+	if err := tt.Click("私人DJ"); err != nil {
+		t.Fatalf("click 私人DJ pill: %v", err)
+	}
+	select {
+	case fn := <-posts:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for companion verify post")
+	}
+	// Wait for the radioFeed goroutine started by playFM to finish before defer
+	// restores package-level stubs (personalFM, fetchCompanionIntros).
+	select {
+	case <-posts:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for radio feed post")
+	}
+	tt.Frame()
+	if !a.settings.AIDJ {
+		t.Fatal("expected clicking 私人DJ pill to enable AI DJ")
+	}
+}
+
+func TestAIDJDegradedSilentBackoffAndRecheck(t *testing.T) {
+	origVerify := verifyCompanion
+	origFetch := fetchCompanionIntros
+	defer func() {
+		verifyCompanion = origVerify
+		fetchCompanionIntros = origFetch
+	}()
+
+	var fetchCalls atomic.Int32
+	fetchCompanionIntros = func(context.Context, []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		fetchCalls.Add(1)
+		return nil, errors.New("音源暂时未能返回私人DJ内容（code=503）")
+	}
+	verifyCompanion = func(context.Context) error { return nil }
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+	posts := make(chan func(), 8)
+	a.postHook = func(fn func()) { posts <- fn }
+
+	// 1st failure records degraded state silently (no toast) without cooldown.
+	if got := a.aidjIntroFor(context.Background(), namedSong(8001, "S1")); got != nil {
+		t.Fatalf("expected nil on failed fetch, got %+v", got)
+	}
+	if a.toast != "" {
+		t.Fatalf("background fetch failure must be silent, got toast %q", a.toast)
+	}
+	status, lastErr, _, cooldown := a.aidj.cache.snapshot()
+	if status != aidjStatusDegraded || lastErr == "" || !cooldown.IsZero() {
+		t.Fatalf("after 1st fail: status=%v err=%q cooldown=%v", status, lastErr, cooldown)
+	}
+
+	// 2nd consecutive failure engages backoff cooldown; 3rd call skips network silently.
+	_ = a.aidjIntroFor(context.Background(), namedSong(8002, "S2"))
+	_, _, _, cooldown = a.aidj.cache.snapshot()
+	if cooldown.IsZero() {
+		t.Fatal("expected backoff cooldown after 2nd consecutive failure")
+	}
+	callsBefore := fetchCalls.Load()
+	_ = a.aidjIntroFor(context.Background(), namedSong(8003, "S3"))
+	if fetchCalls.Load() != callsBefore {
+		t.Fatalf("expected silent skip during cooldown: calls %d -> %d", callsBefore, fetchCalls.Load())
+	}
+	if a.toast != "" {
+		t.Fatalf("cooldown degradation must stay silent, got toast %q", a.toast)
+	}
+
+	// Recheck from Settings clears cooldown and restores Ready without changing settings.AIDJ.
+	a.settings.AIDJ = false
+	for len(posts) > 0 {
+		<-posts
+	}
+	a.recheckAIDJ()
+	select {
+	case fn := <-posts:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for recheckAIDJ post")
+	}
+	status, lastErr, _, cooldown = a.aidj.cache.snapshot()
+	if status != aidjStatusReady || lastErr != "" || !cooldown.IsZero() {
+		t.Fatalf("after recheck: status=%v err=%q cooldown=%v", status, lastErr, cooldown)
+	}
+	if a.settings.AIDJ {
+		t.Fatal("recheckAIDJ must not flip settings.AIDJ on when it was off")
+	}
+}
+
+func TestAIDJFrequencyAndDuckSettingsUI(t *testing.T) {
+	origFetch := fetchCompanionIntros
+	defer func() { fetchCompanionIntros = origFetch }()
+
+	if g := aidjDuckGain(0); g < 0.59 || g > 0.61 {
+		t.Fatalf("aidjDuckGain(0) = %v, want 0.60", g)
+	}
+	if g := aidjDuckGain(0.72); g < 0.23 || g > 0.25 {
+		t.Fatalf("aidjDuckGain(0.72) = %v, want 0.24", g)
+	}
+	if g := aidjDuckGain(1); g < 0.09 || g > 0.11 {
+		t.Fatalf("aidjDuckGain(1) = %v, want 0.10", g)
+	}
+
+	var calls atomic.Int32
+	fetchCompanionIntros = func(ctx context.Context, tracks []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		calls.Add(1)
+		return map[music.Ref]*music.DJIntro{}, nil
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+
+	// Normal mode batches 3 tracks in 1 call; high mode splits into 3 single-track calls.
+	batch := []music.Track{namedSong(9001, "A"), namedSong(9002, "B"), namedSong(9003, "C")}
+	for _, slot := range a.aidjFetchBatch(batch) {
+		<-slot.done
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("normal mode calls=%d, want 1", calls.Load())
+	}
+	a.setAIDJFrequency(aidjFreqHigh)
+	calls.Store(0)
+	batchHigh := []music.Track{namedSong(9011, "D"), namedSong(9012, "E"), namedSong(9013, "F")}
+	for _, slot := range a.aidjFetchBatch(batchHigh) {
+		<-slot.done
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("high mode calls=%d, want 3 single-track calls", calls.Load())
+	}
+	a.setAIDJFrequency(aidjFreqLow)
+	if a.aidjIntroGap() != 2 {
+		t.Fatalf("low mode gap=%d, want 2", a.aidjIntroGap())
+	}
+
+	// Playback settings page displays Private DJ diagnostics, frequency picker, and ducking slider.
+	a.settingsView.open = true
+	a.settingsView.tab = settingsPlayback
+	tt := ui.NewTester(a.view, 1200, 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	for _, want := range []string{"私人DJ", "可用性状态", "解读频率", "人声压低力度"} {
+		if !tt.HasText(want) {
+			t.Fatalf("playback settings missing %q", want)
+		}
+	}
+	if err := tt.Click("高频"); err != nil {
+		t.Fatalf("click 高频: %v", err)
+	}
+	tt.Frame()
+	if a.settings.AIDJFrequency != aidjFreqHigh {
+		t.Fatalf("AIDJFrequency=%q after clicking 高频, want %q", a.settings.AIDJFrequency, aidjFreqHigh)
+	}
+}

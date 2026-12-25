@@ -134,3 +134,20 @@ var (
 	iconInfo     = strokeIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7h.01"/>`)
 	iconSignOut  = strokeIcon(`<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>`)
 )
+
+// Private DJ icons: five gently left-curving soundwave arcs, with "DJ" in the
+// bottom-right when off and a vivid green indicator dot (#54D236) when active.
+const aidjWavePaths = `<path d="M2.8 9.0Q2.2 11.8 2.8 14.6"/><path d="M7.2 6.0Q6.1 11.6 7.2 17.2"/><path d="M11.8 3.5Q10.1 11.8 11.8 20.1"/><path d="M16.2 5.9Q15.4 9.3 15.7 12.6"/><path d="M20.4 8.8Q20.1 10.7 20.3 12.6"/>`
+
+const aidjDJLetters = `<g stroke-width="1.45"><path d="M14.7 15.3L14.0 20.1H15.3C16.9 20.1 17.8 19.0 17.9 17.6C18.0 16.2 17.2 15.3 15.8 15.3Z"/><path d="M22.2 15.3L21.6 18.7C21.4 19.6 20.8 20.1 20.0 20.1C19.6 20.1 19.3 19.9 19.1 19.6"/></g>`
+
+var (
+	// iconAIDJOff is the inactive state (five curved waveform bars + "DJ").
+	iconAIDJOff = parseIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">` + aidjWavePaths + aidjDJLetters + `</svg>`)
+	// iconAIDJOn is the active state (five curved waveform bars + vivid green
+	// dot), drawn with ui.Image so currentColor follows TextColor while the
+	// dot keeps its #54D236 green in light, dark, and Now Playing surfaces.
+	iconAIDJOn = parseIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">` + aidjWavePaths + `<circle cx="18.3" cy="17.7" r="2.95" fill="#54D236" stroke="none"/></svg>`)
+	// iconAIDJ is the monochrome fallback used inside menus and chips.
+	iconAIDJ = iconAIDJOff
+)

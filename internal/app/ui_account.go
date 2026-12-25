@@ -86,7 +86,9 @@ func (a *app) signedIn(prof *music.Account) {
 	}
 	a.likeNext = time.Time{}
 	a.cancelRadioStart()
+	a.resetAIDJ()
 	a.profile = prof
+	a.syncAIDJEnabled()
 	accountUID.Store(a.uid())
 	if prof != nil {
 		mainAccountID.Store(&prof.ID)

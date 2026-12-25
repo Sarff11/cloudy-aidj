@@ -72,6 +72,11 @@ type app struct {
 	// together is the 一起听 room the listener is in, if any (together.go).
 	together togetherState
 
+	// aidj is the in-memory AI companion state and commentary cache (aidj.go).
+	aidj aidjState
+	// postHook overrides post in tests that run without a live window.
+	postHook func(func())
+
 	win   *mygo.Window
 	notch *notch
 	tray  *mygo.Tray // the icon in the menu bar or notification area, while it shows
@@ -395,6 +400,10 @@ type app struct {
 // post runs fn on the main thread and redraws both windows. Without a
 // window, as in tests, it drops fn.
 func (a *app) post(fn func()) {
+	if a.postHook != nil {
+		a.postHook(fn)
+		return
+	}
 	if a.win == nil {
 		return
 	}
@@ -564,6 +573,7 @@ func Run() error {
 		a.pl.Smart = a.togetherSmart
 		a.pl.BuildUp = func() bool { return a.settings.BuildUp }
 		a.useAutomix()
+		a.useAIDJ()
 		a.pl.Cache = newSongCache(a.settings.CacheFolder, a.settings.CacheMB)
 		a.pl.Loud = openLoudness()
 		a.pl.Curves = openCurves()

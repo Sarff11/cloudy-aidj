@@ -670,6 +670,7 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 			k.toggle("chorus-marks", "在进度条上标出副歌", &s.ChorusMarks, false, nil)
 		})
 	})
+	a.aidjSettingsGroup(k)
 	k.group("播客", func() {
 		a.podcastSpeedRow(k.row)
 		if a.captionsShown() {

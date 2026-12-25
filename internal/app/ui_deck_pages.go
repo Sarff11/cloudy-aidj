@@ -314,6 +314,7 @@ func (a *app) fmSheet(back func() bool) {
 					return "开始收听"
 				})
 				pillButton(iconPlay, label, white, dark).OnClick(a.playFM)
+				a.djToggleButton(just(white.Alpha(0.85)), just(white), 20, 36)
 			})
 		}, func() {
 			track := func() *music.Track { return a.fmPlaying() }
@@ -350,6 +351,7 @@ func (a *app) fmSheet(back func() bool) {
 					iconButton(iconTrash, 19, white.Alpha(0.85), "不喜欢").OnClick(a.trashFM)
 				})
 				a.likeButton(track, 20, white.Alpha(0.85))
+				a.djToggleButton(just(white.Alpha(0.85)), just(white), 20, 36)
 			})
 		})
 	}, func(hovered func() bool) {
@@ -944,5 +946,6 @@ func (a *app) fmModeRow() {
 		when(roaming, func() {
 			ui.Text(now(func() string { return radioLabel(chosen()) })).Style(s.FontSize(11.5), s.TextColor(white.Alpha(0.6)), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 		})
+		when(a.aidjOverlayActive, a.djVoiceBadge)
 	})
 }
