@@ -32,10 +32,11 @@ type preload struct {
 	level  string
 	cancel context.CancelFunc
 
-	audio chan struct{}
-	info  *Stream
-	s     stream
-	err   error
+	audio   chan struct{}
+	info    *Stream
+	s       stream
+	djIntro *djVoicePCM
+	err     error
 
 	words *lyricsLoad
 
@@ -92,7 +93,8 @@ func (p *Player) startPreload(at int) {
 		audio: make(chan struct{}), words: p.startLyrics(t), art: make(chan struct{}), started: make(chan struct{})}
 	n.starting, n.stopStarting = context.WithCancel(context.Background())
 	p.pre = n
-	if p.smart() {
+	wantIntro := p.wantIntroFor(t)
+	if p.smart() && !wantIntro {
 		go n.measureStart(p.Beats, p.Stems)
 	} else {
 		close(n.started)
@@ -100,7 +102,7 @@ func (p *Player) startPreload(at int) {
 	go func() {
 		defer close(n.audio)
 		defer cancel()
-		n.info, n.s, n.err = p.openContext(ctx, t, n.level)
+		n.info, n.s, n.djIntro, n.err = p.openWithDJIntro(ctx, t, n.level, wantIntro)
 	}()
 	go func() {
 		defer close(n.art)
@@ -490,7 +492,7 @@ func (p *Player) nearEnd(left time.Duration) {
 	}
 	d := p.crossfade()
 	if p.smart() {
-		if smart && !next.IsEpisode() && next.Length() >= smartLeast && p.smartEnd(at) {
+		if smart && !next.IsEpisode() && !p.wantIntroFor(next) && next.Length() >= smartLeast && p.smartEnd(at) {
 			return
 		}
 		// Not measured: a plain fade, but within an album.
@@ -499,10 +501,10 @@ func (p *Player) nearEnd(left time.Duration) {
 			d = 0
 		}
 	}
-	// Episodes play on as they are. A fade takes at most a quarter of
-	// either song, so a short interlude is not half fading; one cut that
-	// short is no fade at all, and the songs change as they would.
-	if p.track.IsEpisode() || next.IsEpisode() {
+	// Episodes and private DJ intro overlays play on as they are. A fade takes
+	// at most a quarter of either song, so a short interlude is not half fading;
+	// one cut that short is no fade at all, and the songs change as they would.
+	if p.track.IsEpisode() || next.IsEpisode() || p.wantIntroFor(next) {
 		return
 	}
 	if d = fadeRoom(d, p.Duration(), next.Length()); d <= 0 {
@@ -701,6 +703,9 @@ func (p *Player) skipFades(at int) bool {
 	if p.out == nil || !p.playing || !p.out.Playing() || p.track == nil || p.track.IsEpisode() {
 		return false
 	}
+	if p.DJOverlayActive() {
+		return false
+	}
 	if p.crossfade() <= 0 && !p.smart() {
 		return false
 	}
@@ -708,6 +713,9 @@ func (p *Player) skipFades(at int) bool {
 		return false
 	}
 	next := p.queue[p.order[at]]
+	if p.wantIntroFor(next) {
+		return false
+	}
 	return !next.IsEpisode() && next.Ref() != p.track.Ref()
 }
 
@@ -715,6 +723,10 @@ func (p *Player) skipFades(at int) bool {
 // it is, for stop to leave alone.
 func (p *Player) leave() *tail {
 	p.cutTail()
+	if p.djOverlay != nil {
+		p.djOverlay.cancel()
+		p.djOverlay = nil
+	}
 	level, gain := p.fade.detach()
 	t := &tail{out: p.out, s: p.stream}
 	t.fade.gain = gain

@@ -19,6 +19,7 @@ func (p *Player) PlayNext(tracks []music.Track) int {
 		if p.track == nil {
 			p.load(max(p.at, 0))
 		} else {
+			p.prefetchDJIntros()
 			p.sync()
 		}
 	}
@@ -123,6 +124,7 @@ func (p *Player) RemoveAt(pos int) bool {
 		p.at--
 	}
 	p.refill()
+	p.prefetchDJIntros()
 	p.sync()
 	return true
 }
@@ -164,6 +166,7 @@ func (p *Player) Reorder(rows []int, to int) {
 		p.at = slices.Index(p.order, cur)
 	}
 	p.refill()
+	p.prefetchDJIntros()
 	p.sync()
 }
 
