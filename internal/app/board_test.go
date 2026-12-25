@@ -38,7 +38,7 @@ func TestBoard(t *testing.T) {
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.settings.LastVersion, a.settings.loaded = "1.5.2", true
 	a.plugins.installed = map[string]*plugin.Plugin{}
-	a.noteVersion("1.5.5")
+	a.noteVersion("1.5.5-preview.6")
 	w := &a.whatsNew
 	if !w.open || !w.group || !w.call || w.plugin {
 		t.Fatalf("the update: %+v", *w)
@@ -55,7 +55,7 @@ func TestBoard(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	for _, text := range []string{"已更新到 1.5.5", "网易云音乐改为插件", "一起来做多音源", qqGroup} {
+	for _, text := range []string{"已更新到 1.5.5-preview.6", "网易云插件没有装上", "一起来做多音源", qqGroup} {
 		if !tt.HasText(text) {
 			t.Errorf("the board does not say %q", text)
 		}
@@ -86,7 +86,7 @@ func TestBoard(t *testing.T) {
 		t.Fatal("知道了 does not close the board")
 	}
 
-	a.noteVersion("1.5.6")
+	a.noteVersion("1.5.5-preview.7")
 	if !w.open || w.cards() {
 		t.Fatalf("the next update: %+v", *w)
 	}

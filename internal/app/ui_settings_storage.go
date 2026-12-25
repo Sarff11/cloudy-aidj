@@ -211,7 +211,11 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 		}
 		a.downloadLayoutRows(k)
 		if sourceExtensions(music.Ref{Source: music.NetEase}).Download != nil {
-			k.row("下载音质", "可以和播放音质不同，只用于网易云的歌，其他音源的歌按各自的播放音质下载；无损、Hi-Res 与超清母带占用的空间大得多", func() {
+			which := ""
+			if a.showsPlugins() {
+				which = "，只用于网易云的歌，其他音源的歌按各自的播放音质下载"
+			}
+			k.row("下载音质", "可以和播放音质不同"+which+"；无损、Hi-Res 与超清母带占用的空间大得多", func() {
 				labels, needs := make([]string, len(downloadLevels)), make([]*music.Needs, len(downloadLevels))
 				levels := levelsOf(music.NetEase)
 				chosen := func() string {

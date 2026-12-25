@@ -87,6 +87,23 @@ A preview is the prerelease `preview-1.4.5-preview.N`, its notes the titles of t
 curl -sL https://github.com/nya-owo/cloudy/releases/download/preview/update-windows-amd64.json
 ```
 
+## The NetEase plugin
+
+Cloudy carries a release of the official NetEase plugin, `internal/app/bundled/netease.zip` and its signature `netease.sig`, built into the app of every system: a new listener signs in at once, without a download (`internal/app/ui_source_setup.go`). Installed plugins still update by themselves from nya-owo/cloudy-netease. Before a release or a preview, see that it is the plugin's latest; if not, take that, and let the test check its signature:
+
+```bash
+gh release view --repo nya-owo/cloudy-netease --json tagName -q .tagName
+unzip -p internal/app/bundled/netease.zip plugin.json | jq -r .version
+
+gh release download v0.1.2 --repo nya-owo/cloudy-netease --clobber -p '*.zip' -O internal/app/bundled/netease.zip
+gh release download v0.1.2 --repo nya-owo/cloudy-netease --clobber -p cloudy.sig -O internal/app/bundled/netease.sig
+go test ./internal/app -run TestBundledNetEase
+```
+
+A release (a version without `-preview.`) says nothing of plugins or other sources, only that more are to come, unless another plugin is installed (`showsPlugins`): leave them out of its notes too. Previews show them.
+
+Its `minVersion` must not be above the version being released, or the app cannot load it.
+
 ## The speech recognition libraries
 
 Podcast captions run sherpa-onnx, whose libraries the app downloads with the model from the `sherpa-onnx-<version>` release, not from the app's own. They only change with sherpa-onnx's version, in `scripts/sherpa`. Then pack them again, commit the `internal/speech/natives.go` it writes, and upload them as a prerelease, which never becomes the latest that updates look for:

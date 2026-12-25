@@ -64,7 +64,7 @@ func (p *privateStickerPicker) title() string {
 
 func (a *app) privateStickerButton(chat *privateChat, ink paneInk) {
 	p := &a.dm.stickers
-	button := iconButton(iconPrivateSmile, 18, ink.muted, "音源表情").Key("dm-stickers").Style(s.Width(32), s.Height(32)).Disabled(now(func() bool { return chat.sending }))
+	button := iconButton(iconPrivateSmile, 18, ink.muted, "平台表情").Key("dm-stickers").Style(s.Width(32), s.Height(32)).Disabled(now(func() bool { return chat.sending }))
 	// The press on the button also lands outside the picker, which shuts it
 	// before the click: the click goes by how the picker was as it was pressed.
 	wasOpen := false
@@ -82,7 +82,7 @@ func (a *app) privateStickerButton(chat *privateChat, ink paneInk) {
 	const key = "dm-sticker-picker"
 	// It grows up out of its button, and goes back into it.
 	a.pop(popSpec{key: key, open: func() bool { return p.open }, shut: func() { p.open = false }, anchor: button, anchorR: 14, above: true, align: s.Start, width: privateStickerPanelWidth, radius: 20, height: just(float32(310))}, func(body ui.Element, g *grown) {
-		body.Label("选择音源表情").Style(s.Padding(privateStickerPanelPadding), s.Gap(8), s.TextColor(ink.text)).Children(func() {
+		body.Label("选择平台表情").Style(s.Padding(privateStickerPanelPadding), s.Gap(8), s.TextColor(ink.text)).Children(func() {
 			title := now(p.title)
 			ui.Text(title).Key("sticker-title").Style(s.FontSize(16), s.FontWeight(600), s.Shrink(0), s.SingleLine(true)).Label(func() string { return "表情分组：" + title() })
 			// Where each list of emoji is scrolled to, while the picker shows.

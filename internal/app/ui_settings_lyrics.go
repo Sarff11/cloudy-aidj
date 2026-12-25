@@ -465,7 +465,7 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 			a.segmented(a.lyricUnder, a.setLyricUnder, lyricUnderLabels...)
 
 		})
-		k.row("其他来源逐字歌词", "音源只有逐行歌词时，从 AMLL 歌词库或酷狗找逐字歌词", func() {
+		k.row("其他来源逐字歌词", "歌曲只有逐行歌词时，从 AMLL 歌词库或酷狗找逐字歌词", func() {
 			k.toggle("more-words", "其他来源逐字歌词", &s.MoreWords, false, func() { moreWordsOn.Store(s.MoreWords) })
 		})
 		k.row("隐藏制作信息", "不显示作词、作曲、编曲等行", func() {

@@ -40,7 +40,7 @@ func TestPrivateEmojiPickerInsertsText(t *testing.T) {
 	click("私信内容")
 	tt.Key(0, ui.KeyEnd)
 	tt.Key(0, ui.KeyLeft)
-	click("音源表情")
+	click("平台表情")
 	tt.Advance(250 * time.Millisecond)
 	click("Emoji 分类")
 	if _, ok := tt.Find("表情分组：Emoji"); !ok {
@@ -57,7 +57,7 @@ func TestPrivateEmojiPickerInsertsText(t *testing.T) {
 
 	chooseEmoji := func(glyph string) {
 		t.Helper()
-		click("音源表情")
+		click("平台表情")
 		tt.Advance(250 * time.Millisecond)
 		click("插入 Emoji：" + glyph)
 	}
@@ -112,7 +112,7 @@ func TestPrivateSmallEmojiSendsOriginalMarker(t *testing.T) {
 	click("私信内容")
 	tt.Key(0, ui.KeyEnd)
 	tt.Key(0, ui.KeyLeft)
-	click("音源表情")
+	click("平台表情")
 	click("多多西西")
 	click("插入表情：[西西疑问]")
 	if chat.draft != "前[西西疑问]后" || chat.sending || len(backend.sent) != 0 {
@@ -164,7 +164,7 @@ func TestPrivateSmallEmojiTabLoadsCoverOnOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	click("音源表情")
+	click("平台表情")
 	if len(a.art.busy) != 1 || !a.art.busy[server.URL] {
 		t.Fatal("opening the picker did not request just the cold tab cover")
 	}
@@ -200,8 +200,8 @@ func TestPrivateSmallEmojiTabLoadsCoverOnOpen(t *testing.T) {
 	click("Emoji 分类")
 	click("自定义表情")
 	checkCover()
-	click("音源表情")
-	click("音源表情")
+	click("平台表情")
+	click("平台表情")
 	checkCover()
 }
 

@@ -265,7 +265,11 @@ func (a *app) qualitySources() []qualityChoice {
 func (a *app) qualityLadder(k *settingsKit, srcs []qualityChoice) {
 	sv := &a.settingsView
 	source := func() int { return min(sv.soundSource, len(srcs)-1) }
-	k.row("播放音质", "切换后立即生效；会员不够时，播放所能播放的最高音质。每个音源各记各的", func() {
+	desc := "切换后立即生效；会员不够时，播放所能播放的最高音质"
+	if len(srcs) > 1 {
+		desc += "。每个音源各记各的"
+	}
+	k.row("播放音质", desc, func() {
 		if len(srcs) == 1 {
 			return
 		}
@@ -346,7 +350,7 @@ func (a *app) ladderSteps(k *settingsKit, at int, q qualityChoice) {
 // normalizePane is 音量均衡: four songs as loud as they are, or all as loud.
 func (a *app) normalizePane(k *settingsKit) {
 	s := &a.settings
-	k.row("音量均衡", "按音源提供的响度调整音量，让每首歌听起来一样响", func() { a.normalizeSwitch(k) })
+	k.row("音量均衡", "按歌曲的响度调整音量，让每首歌听起来一样响", func() { a.normalizeSwitch(k) })
 	shape := []float32{.4, .7, .5, .9, 1, .6, .8, 1, .7, .5, .8, .45}
 	ui.Row().Style(style.Padding(4, 16, 16, 16)).Style(style.Gap(12)).Children(func() {
 		for _, song := range []struct {
@@ -622,7 +626,7 @@ func (a *app) soundRows(k *settingsKit) {
 				k.chooseLevel(fmt.Sprint("quality-", i), label, chosen, q.labels, q.needs, q.pick)
 			})
 		}
-		k.row("音量均衡", "按音源提供的响度调整音量，让每首歌听起来一样响", func() { a.normalizeSwitch(k) })
+		k.row("音量均衡", "按歌曲的响度调整音量，让每首歌听起来一样响", func() { a.normalizeSwitch(k) })
 		k.row("歌曲过渡", "一首歌放完、接上下一首的方式，只对歌曲生效；开启后手动切歌也会短暂淡入淡出", func() {
 			k.pickWithTips("transition", s.transition, transitionTips, func(i int) {
 				a.chooseTransition(i)
@@ -662,7 +666,7 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 			}, "替换列表", "插播")
 		})
 		a.sleepRow(k)
-		k.row("标出副歌", "在进度条上用浅色标出副歌，鼠标停在上面显示时间。音源没有标的歌，按歌词里重复的段落推测", func() {
+		k.row("标出副歌", "在进度条上用浅色标出副歌，鼠标停在上面显示时间。没有标出的歌，按歌词里重复的段落推测", func() {
 			k.toggle("chorus-marks", "在进度条上标出副歌", &s.ChorusMarks, false, nil)
 		})
 	})

@@ -1026,6 +1026,9 @@ func (a *app) homeAnswered(gen int, at time.Time, r homeReply) {
 			a.homeErr = "无法连接" + accountSourceName() + "，请检查网络"
 			if errors.Is(r.err, music.ErrNoSource) {
 				a.homeErr = "还没有音源，请在首页添加音源"
+				if !a.showsPlugins() {
+					a.homeErr = "网易云音乐没有准备好，请在首页重试"
+				}
 			}
 		}
 		return
@@ -1138,7 +1141,7 @@ func (a *app) playlistAnswered(gen int, ref music.Ref, pl *music.Playlist, err e
 			a.playlistPlay = nil
 		}
 		a.plErr[ref] = "歌单加载失败"
-		if errors.Is(err, music.ErrNoSource) {
+		if errors.Is(err, music.ErrNoSource) && a.showsPlugins() {
 			a.plErr[ref] = "音源" + cmp.Or(sourceStateWords(sourceStateOf(ref.Source)), "未安装")
 		}
 		return

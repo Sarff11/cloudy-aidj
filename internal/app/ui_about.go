@@ -30,7 +30,11 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 	})
 	k.bare("", supportWords, func() { a.supportStrip(k) })
 	a.talkGroup(k)
-	k.bare("", "源码 开源 GitHub AGPL 原项目 "+appOriginName+" 插件开发文档 "+callForSources, func() { a.aboutLinks(k) })
+	words := "源码 开源 GitHub AGPL 原项目 " + appOriginName
+	if a.showsPlugins() {
+		words += " 插件开发文档 " + callForSources
+	}
+	k.bare("", words, func() { a.aboutLinks(k) })
 }
 
 // The about picture is the C over the clouds, aboutArtW wide, its disc's
@@ -267,7 +271,7 @@ func (a *app) talkGroup(k *settingsKit) {
 				}
 				k.button("feedback-open", label, nil, false, false).OnClick(func() { f.open = !f.open })
 				log := k.button("diag-log", "打开诊断日志", nil, false, false)
-				log.Tooltip("cloudy.log 记录播放、数据迁移和音源出的问题，不含登录凭据；crash.log 记录闪退时的错误。遇到问题或闪退时，把这两个文件发给作者")
+				log.Tooltip("cloudy.log 记录播放、数据迁移和取歌时出的问题，不含登录凭据；crash.log 记录闪退时的错误。遇到问题或闪退时，把这两个文件发给作者")
 				log.OnClick(func() {
 					if path := diag.Path(); path != "" {
 						mygo.Shell.ShowItemInFolder(path)
@@ -291,6 +295,9 @@ func (a *app) aboutLinks(k *settingsKit) {
 			{"原项目 " + appOriginName, appOrigin, ""},
 			{"插件开发文档", pluginDocsURL, callForSources},
 		} {
+			if l.url == pluginDocsURL && !a.showsPlugins() {
+				continue
+			}
 			b := aboutLink(ink, l.label)
 			if l.tip != "" {
 				b.Tooltip(l.tip)

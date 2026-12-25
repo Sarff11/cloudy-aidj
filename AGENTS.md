@@ -3,7 +3,7 @@
 ## Code map
 
 - `main.go` starts `internal/app`. Its views are written for MyGo 1.0's own engine: they run once and follow the app's state (The framework, below).
-- `internal/music`: what Cloudy knows of music whichever source it came from (Track, Ref{Source, ID}, Stream, Lyrics…), what a source does (`source.go`) and Cloudy's extensions (`ext.go`); `docs/plugins.md` is the contract plugins follow. Cloudy has no source of its own: `internal/plugin` runs source plugins, NetEase's being the official one (nya-owo/cloudy-netease).
+- `internal/music`: what Cloudy knows of music whichever source it came from (Track, Ref{Source, ID}, Stream, Lyrics…), what a source does (`source.go`) and Cloudy's extensions (`ext.go`); `docs/plugins.md` is the contract plugins follow. Cloudy has no source of its own: `internal/plugin` runs source plugins, NetEase's being the official one (nya-owo/cloudy-netease), a release of which the app carries and installs as it starts (`internal/app/bundled`, `ui_source_setup.go`). Releases don't speak of plugins or other sources in the UI, previews do: `showsPlugins` (`source_ui.go`).
 - `internal/lyrics`: parsing LRC and word-by-word lyrics, merging translations. `internal/local`: reading audio files' tags. `internal/download`: downloading a song with its tags, cover and lyrics.
 - `internal/player`: playback, the queue, streaming and the cache, fades, loudness, the system's media controls.
 - `internal/audio`: the mixer and the system's audio outputs, exclusive ones too, that `internal/player` plays through. It was MyGo's `audio` package (its own MIT license is beside it) and is changed here, not in the framework.

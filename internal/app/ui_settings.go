@@ -226,13 +226,13 @@ func (a *app) settingsSidebar() {
 			})
 		})
 		ui.ScrollView().Style(style.Grow(1)).Style(style.MinHeight(0)).Style(style.Gap(2)).Style(style.Margin(0, -6, 0, -6)).Style(style.Padding(0, 6)).Children(func() {
-			by(func() [3]string {
+			by(func() [4]string {
 				name := "-"
 				if a.profile != nil {
 					name = "+" + a.profile.Name
 				}
-				return [3]string{name, accountSourceName(), fmt.Sprint(installedSource(accountSource()))}
-			}, func([3]string) { a.settingsNavItems(ink) })
+				return [4]string{name, accountSourceName(), fmt.Sprint(installedSource(accountSource())), fmt.Sprint(a.showsPlugins())}
+			}, func([4]string) { a.settingsNavItems(ink) })
 		})
 	})
 }
@@ -244,7 +244,7 @@ func (a *app) settingsNavItems(ink paneInk) {
 	for i, category := range settingsCategories {
 		selected := now(func() bool { return a.settingsView.tab == settingsCategory(i) && !a.settingsView.searching() })
 		account := settingsCategory(i) == settingsAccount
-		if account && !installedSource(accountSource()) {
+		if account && !installedSource(accountSource()) || settingsCategory(i) == settingsPlugins && !a.showsPlugins() {
 			continue
 		}
 		button := ui.ButtonBase().Style(style.Gap(10)).Style(style.Align(style.Center)).Style(style.Justify(style.Start)).FocusRing(false).Label("设置分类：" + category.label).Checked(selected)
@@ -913,7 +913,9 @@ func (a *app) settingsPage(k *settingsKit, category settingsCategory) {
 	case settingsSystem:
 		a.settingsSystemPage(k)
 	case settingsPlugins:
-		a.settingsPluginsPage(k)
+		if a.showsPlugins() {
+			a.settingsPluginsPage(k)
+		}
 	case settingsAbout:
 		a.settingsAboutPage(k)
 	}

@@ -103,10 +103,10 @@ func (a *app) noteVersion(current string) {
 	cover := updated && !s.CoverNoticed && !s.GlobalGlass && (s.sidebarGlass() || s.mainGlass())
 	try := updated && !s.TryNoticed
 	group := updated && !s.GroupNoticed
-	call := updated && !s.SourcesCalled
+	call := updated && !s.SourcesCalled && !isRelease(current)
 	s.LastVersion, s.UpdateNotes, s.CoverNoticed, s.TryNoticed = current, nil, true, true
 	if updated {
-		s.GroupNoticed, s.SourcesCalled = true, true
+		s.GroupNoticed, s.SourcesCalled = true, s.SourcesCalled || call
 	}
 	s.save()
 	a.settleChannel(current)
@@ -257,33 +257,39 @@ func (a *app) boardCard(ink paneInk, asks bool, body func()) {
 func (a *app) boardCards(ink paneInk) {
 	w := &a.whatsNew
 	when(func() bool { return w.plugin }, func() {
+		words, icon := a.netEaseWords(), iconRefresh
+		if a.showsPlugins() {
+			words.sub, icon = "官方 · GitHub "+netEaseRepo, iconPuzzle
+		}
 		a.boardCard(ink, true, func() {
 			ui.Box().Style(style.Height(20), style.PaddingX(8), style.Radius(999), centered, style.AlignSelf(style.Start), style.Background(pal.accent)).Children(func() {
 				ui.Text("需要你处理").Style(style.FontSize(11), style.FontWeight(700), style.TextColor(pal.onAccent))
 			})
 			ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 				ui.Box().Style(square(40), style.Radius(14), centered, style.Shrink(0), style.Background(pal.accent.Alpha(0.16))).Children(func() {
-					ui.Icon(iconPuzzle).Style(square(20), style.TextColor(pal.accent))
+					ui.Icon(icon).Style(square(20), style.TextColor(pal.accent))
 				})
 				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					ui.Text("网易云音乐改为插件").Style(style.FontSize(15), style.FontWeight(700))
-					ui.Text("官方 · GitHub "+netEaseRepo).Style(style.FontSize(12), style.TextColor(ink.muted), style.SingleLine(true))
+					ui.Text(words.title).Style(style.FontSize(15), style.FontWeight(700))
+					if words.sub != "" {
+						ui.Text(words.sub).Style(style.FontSize(12), style.TextColor(ink.muted), style.SingleLine(true))
+					}
 				})
 			})
-			ui.Text("装上后登录、歌单、下载和听歌记录都和以前一样，不用重新登录。").Style(style.FontSize(13), style.LineHeight(1.6), style.TextColor(ink.text))
+			ui.Text(words.why).Style(style.FontSize(13), style.LineHeight(1.6), style.TextColor(ink.text))
 			type at struct{ installing, installed bool }
 			by(func() at { return at{a.installingNetEase(), !a.noSource() && a.plugins.installed != nil} }, func(is at) {
 				switch {
 				case is.installing:
-					ui.Text("正在下载并验证签名…").Style(style.FontSize(13), style.TextColor(pal.accent))
+					ui.Text(words.doing).Style(style.FontSize(13), style.TextColor(pal.accent))
 				case is.installed:
 					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 						ui.Icon(iconCheck).Style(square(15), style.TextColor(pal.accent))
-						ui.Text("已安装好").Style(style.FontSize(13), style.FontWeight(600))
+						ui.Text(words.done).Style(style.FontSize(13), style.FontWeight(600))
 					})
 				default:
 					ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-						primaryButton("一键安装", nil).Disabled(now(func() bool { return a.plugins.busy })).OnClick(a.installNetEase)
+						primaryButton(words.do, nil).Disabled(now(func() bool { return a.plugins.busy })).OnClick(a.installNetEase)
 						settingButton(ink, "以后再说", nil, false, false).OnClick(func() { w.plugin = false })
 					})
 				}

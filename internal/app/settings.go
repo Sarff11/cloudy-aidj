@@ -475,8 +475,13 @@ type settings struct {
 	// "custom" once a band moved.
 	Effects       player.Effects `json:"effects"`
 	EffectsPreset string         `json:"effectsPreset,omitempty"`
+	// NetEaseSeen is that the official NetEase plugin has been installed, by
+	// Cloudy, which carries it, or by the listener: missing since, they
+	// removed it, and it stays away until they install it again.
+	NetEaseSeen bool `json:"netEaseSeen,omitempty"`
 	// NetEaseOffered is that the listener of 1.x was offered the official
-	// NetEase plugin, once; the home page offers it after.
+	// NetEase plugin, once, as it could not be installed for them; the home
+	// page offers it after.
 	NetEaseOffered bool `json:"netEaseOffered,omitempty"`
 	// PowerSaver has the effects that cost power turned off, SaverBefore
 	// keeping how they were, to put back as it is turned off again.
