@@ -443,7 +443,13 @@ func (a *app) qrTile(id, name string, code *qr.Code, scanned, failed bool) {
 			if fromCloud {
 				cloud()
 			}
-			blow()
+			if old != nil {
+				blow()
+			} else {
+				// No code before this one: it came by the window's clock,
+				// a little after the time of the frame drawn.
+				p.AnimationFrame()
+			}
 			return
 		}
 		t := now.Sub(at)

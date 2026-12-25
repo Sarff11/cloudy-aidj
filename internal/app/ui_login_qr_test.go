@@ -180,3 +180,33 @@ func TestQRStillWithLessMotion(t *testing.T) {
 		}
 	}
 }
+
+// A code comes by the window's clock, which may be ahead of the frame that
+// draws it first: there is no code before it to blow away then (#739).
+func TestQRCodeAheadOfItsFrame(t *testing.T) {
+	code := encodeQ(t, neteaseQR)
+	for _, fromCloud := range []bool{true, false} {
+		a := newTestApp()
+		a.settings = defaultSettings()
+		var at time.Time
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			c := ui.Current()
+			a.pal = paletteFor(c.Theme())
+			a.motion = motionFull
+			if at.IsZero() {
+				at = c.Now().Add(time.Second)
+				a.lm.qr = qrTileState{lay: layoutQR(code), state: "code", stateAt: c.Now(), at: at, fromCloud: fromCloud}
+			}
+			ui.Box().Style(s.Width(212), s.Height(212), s.Background(white)).Children(func() {
+				a.qrTile(music.NetEase, "网易云音乐", code, false, false)
+			})
+		}, 300, 300)
+		tt.Frame()
+		if !tt.FrameRequested() {
+			t.Errorf("from the cloud %v: no frame asked for, the code would not settle", fromCloud)
+		}
+		tt.Advance(3 * time.Second)
+		tt.Frame()
+	}
+}
