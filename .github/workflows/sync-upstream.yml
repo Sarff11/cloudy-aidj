@@ -49,9 +49,40 @@ jobs:
           # Keep upstream tags in a separate namespace so they never collide with this fork's own release tags.
           git fetch upstream --no-tags --prune '+refs/tags/v*:refs/upstream-tags/v*' '+refs/tags/preview-*:refs/upstream-tags/preview-*' '+refs/heads/main:refs/remotes/upstream/main'
 
+          cur_ver="$(jq -r .version mygo.json)"
           target="${TARGET_REF:-}"
+          at_or_ahead="false"
           if [ -z "$target" ]; then
-            target="$(git for-each-ref --sort=-v:refname --format='%(refname:short)' refs/upstream-tags | sed 's|^upstream-tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)"
+            read -r target at_or_ahead < <(
+              git for-each-ref --format='%(refname:short)' refs/upstream-tags \
+                | sed 's|^upstream-tags/||' \
+                | python3 -c '
+import re, sys
+
+cur_raw = sys.argv[1].strip()
+m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d+))?", cur_raw)
+cur_key = (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if m.group(4) else 1, int(m.group(4) or 0)) if m else None
+cur_is_preview = bool(cur_key and cur_key[3] == 0)
+
+cands = []
+for raw in sys.stdin:
+    tag = raw.strip()
+    ms = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
+    if ms:
+        cands.append(((int(ms.group(1)), int(ms.group(2)), int(ms.group(3)), 1, 0), tag))
+        continue
+    if cur_is_preview:
+        mp = re.fullmatch(r"preview-(\d+)\.(\d+)\.(\d+)-preview\.(\d+)", tag)
+        if mp:
+            cands.append(((int(mp.group(1)), int(mp.group(2)), int(mp.group(3)), 0, int(mp.group(4))), tag))
+
+if not cands:
+    sys.exit(0)
+best_key, best_tag = max(cands)
+ahead = "true" if (cur_key is not None and best_key <= cur_key) else "false"
+print(f"{best_tag} {ahead}")
+' "$cur_ver"
+            )
           fi
           if [ -z "$target" ]; then
             echo "No upstream release tag found"
@@ -69,7 +100,10 @@ jobs:
           echo "target=$target" >> "$GITHUB_OUTPUT"
           echo "merge_ref=$merge_ref" >> "$GITHUB_OUTPUT"
 
-          if git merge-base --is-ancestor "$merge_ref" HEAD; then
+          if [ -z "${TARGET_REF:-}" ] && [ "$at_or_ahead" = "true" ]; then
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            echo "Current version $cur_ver is already at or ahead of latest upstream target $target — skipping"
+          elif git merge-base --is-ancestor "$merge_ref" HEAD; then
             echo "merged=false" >> "$GITHUB_OUTPUT"
             echo "Already up to date with $target"
           else
