@@ -21,7 +21,7 @@
 
 </div>
 
-Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库已归档，作者现在的项目是 [egoist/mygo-music](https://github.com/egoist/mygo-music)），用 Go 和 [MyGo](https://github.com/egoist/mygo) 编写。界面全部由应用自己绘制，不用 WebView，Windows 安装包约 28 MB。
+Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库已归档，作者现在的项目是 [egoist/mygo-music](https://github.com/egoist/mygo-music)），用 Go 和 [MyGo](https://github.com/egoist/mygo) 编写。界面全部由应用自己绘制，不用 WebView，Windows 安装包约 19 MB。
 
 本项目与网易云音乐官方无关，音乐版权归各权利人所有。
 
@@ -33,7 +33,7 @@ Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库�
 
 <img src="docs/media/cover-colors.jpg" alt="六首歌的播放页，背景各自取自封面">
 
-背景共有十种，静态、烟雾、丝绸和隐现跟着封面变色，其余默认用自己的配色，也可以打开「颜色跟随封面」。丝绸会被鼠标搅动，低音来时颜色微微起伏；波纹是夏日泳池，鼓点一响荡开一圈水纹；隐现是封面色的流光上浮着一层方格像素，鼓点来时流得更快。
+背景共有十种，静态、烟雾、丝绸和隐现跟着封面变色，其余默认用自己的配色，也可以打开「颜色跟随封面」。丝绸会被鼠标搅动，低音来时颜色微微起伏；波纹是夏日泳池，鼓点一响荡开一圈水纹；隐现是封面色的流光上浮着一层方格像素，鼓点来时流得更快，像素大小、流速和扭曲都可以自己调。
 
 <img src="docs/media/backdrops.jpg" alt="九种播放页背景">
 
@@ -51,7 +51,14 @@ Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库�
 
 ### 「律动」视图
 
-有流光、云阶、倾诉三种歌词效果：云阶把一句错落地分行弹出，倾诉拆成几行大字，唱到的字逐渐放大。还能让每个字唱到时迸出火花。
+有六种歌词效果，动画强度可以选平静、标准或混乱，还能让每个字唱到时迸出火花。
+
+- **流光**：默认样式
+- **云阶**：把一句错落地分行弹出
+- **倾诉**：拆成几行大字，唱到的字逐渐放大
+- **尺素**：整首歌排成一页，字从打字光标后浮上来，最后拉远看全文
+- **心象**：一行歌词散成一团字，唱到的字放大、发光，唱过的向外漂开
+- **换景**：按段落换布景，目前有「复古纸感」一套：横线纸、线场、剪报拼贴
 
 <img src="docs/media/demo-flow.webp" alt="律动歌词">
 
@@ -63,7 +70,7 @@ Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库�
 
 ### 设置
 
-每一行只有名称和一个控件，说明在鼠标停在名称上时才出现，左上角可以搜索。
+播放页、歌词、外观这些页，上方有一张可以直接操作的主画面，改了马上看到效果。下面每一行只有名称和一个控件，说明在鼠标停在名称上时才出现，左上角可以搜索。
 
 <img src="docs/media/settings.jpg" alt="播放页设置：选择背景">
 
@@ -75,13 +82,17 @@ Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库�
 
 **听歌**
 
-- 逐字歌词，原文、意译、音译随时切换
-- 桌面歌词：横排或竖排，五种样式，配色、字体可选，可锁定，全屏时也能显示
+- 逐字歌词，唱到哪亮到哪，原文、意译、音译随时切换
+- 桌面歌词：横排或竖排，五种样式，配色、字体可选，可锁定，Windows 上全屏时也能显示
+- 任务栏歌词（Windows）：显示在任务栏的空位里，鼠标移上去可以切歌、暂停、点红心，滚轮调音量
 - 迷你窗口：置顶小窗，能切歌、拖进度、调音量
+- 一起听：和朋友实时同步听同一首歌，对方用手机上的网易云音乐也能加入
 - 音效：原声、流行、摇滚、爵士、古典、电子等 9 种预设，10 段均衡器，8D / 360° 环绕，低音、声场、人声、混响可调
 - 智能音效按曲风调音，情绪调音按歌曲情绪和歌词调音
+- 智能混音：听出两首歌的节奏、鼓点和调性，在合适的地方接歌；可选下载 AI 模型，把鼓、贝斯、人声分开来接
 - 音量均衡、无缝播放和淡入淡出
-- 听歌识曲（Windows）：听电脑正在播放的声音认歌，从听到的位置接着放
+- 独占模式（Windows、macOS）：单独占用声卡，按每首歌的采样率输出
+- 听歌识曲（Windows）：听电脑正在播放的声音或麦克风认歌，从听到的位置接着放
 - 支持标准到 Hi-Res、超清母带音质，边下边播
 
 </td>
@@ -93,9 +104,9 @@ Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库�
 - 私人 FM、心动模式、历史日推、听歌周报
 - 云盘：上传、删除、读取你上传的歌词
 - 下载：按歌手、专辑分文件夹，自定义文件名，写入标签、封面和歌词
-- 本地音乐：MP3、FLAC、OGG、M4A、WAV、AIFF、WMA、DSD
+- 本地音乐：MP3、FLAC、OGG、WAV、AIFF、DSD，Windows 上还有 M4A、WMA
 - 私信、评论、歌曲百科
-- 歌单、专辑、搜索结果里批量操作
+- 歌单、专辑、搜索结果里批量操作，自己的歌单可以拖动排序
 
 </td>
 </tr>
@@ -107,7 +118,9 @@ Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库�
 - 面板从按钮里长出来，关闭时收回去
 - 封面在卡片和详情页之间飞入飞出
 - 深浅色切换时，新主题从按钮处以圆形扩散开
-- 主题色自选，也可跟随系统或封面
+- 主题色自选，也可跟随系统或封面；主界面可以用自己的图片做背景
+- 应用图标可选渐变、纯色、暹罗猫或自己的图片
+- 中文、英文、日文字体分别设置
 - 侧栏可以排序、隐藏
 - 省电模式，一键关掉玻璃、微光和动态背景
 
@@ -117,11 +130,13 @@ Cloudy 由 nya 维护，由 egoist 的 mygo-cloudmusic 修改而来（旧仓库�
 **好用的小事**
 
 - 任务栏缩略图：封面和播放按钮（Windows）
-- 全局快捷键，每一项都能自己录制
+- 全局快捷键，每一项都能自己录制、单独禁用
+- Discord 动态：在资料里显示正在听的歌
 - 单实例，开机启动，托盘常驻
 - 后台静默时回收内存
 - 触屏（实验性，仅 Windows）
-- 应用内更新，可选镜像源
+- 应用内更新，可选镜像源，也可以换到预览版
+- 兼容显示模式（Windows）：画面花屏、颜色错乱时打开
 - AI 控制：Claude Code、Codex 可通过 [cloudy-dev MCP](mcp/README.md) 操作 Cloudy
 
 </td>
@@ -181,14 +196,14 @@ curl -fsSL https://github.com/nya-owo/cloudy/releases/latest/download/install.sh
 <details>
 <summary><b>Linux</b>：安装方式与已知限制</summary>
 
-推荐用上面同一行命令安装，装在 `~/.local` 里，不需要 root，之后能在软件里自动更新。需要 GTK 4.14 或更新的版本（Ubuntu 24.04、Debian 13、Fedora 40 起）；更旧的系统用同一行命令会装上最后一个 1.5 版，它需要 GTK 3，以后不再更新。Debian / Ubuntu 也可以用 `sudo apt install ./Cloudy-*-linux.deb` 安装 `.deb`，但这样装的版本不能自动更新。声音走 PulseAudio / PipeWire，没有时用 ALSA。登录态存在系统钥匙串，没有钥匙串服务时改存私有文件。
+推荐用上面同一行命令安装，装在 `~/.local` 里，不需要 root，之后能在软件里自动更新。需要 GTK 4.14 或更新的版本（Ubuntu 24.04、Debian 13、Fedora 40 起）；更旧的系统用同一行命令会装上 1.5.3，那是最后一个用 GTK 3 的版本，以后不再更新。Debian / Ubuntu 也可以用 `sudo apt install ./Cloudy-*-linux.deb` 安装 `.deb`，但这样装的版本不能自动更新。声音走 PulseAudio / PipeWire，没有时用 ALSA。登录态存在系统钥匙串，没有钥匙串服务时改存私有文件。
 
 还没有在真机上充分测试，以下功能暂不可用或受限：
 
-- 桌面歌词锁定后鼠标不能穿透
-- Wayland 下窗口位置记不住，全局快捷键要经系统授权
-- 没有任务栏缩略图和缩略图按钮
+- Wayland 下窗口位置记不住，全局快捷键要经系统授权，桌面歌词锁定后没有悬停解锁按钮，要从托盘解锁
+- 没有听歌识曲、任务栏歌词、任务栏缩略图和独占模式
 - 不能选择音频输出设备
+- 不能播放 M4A 和 WMA
 - 本地音乐文件夹不会自动刷新
 
 反馈时请写上发行版和桌面环境（GNOME / KDE…，X11 还是 Wayland）。
@@ -202,7 +217,7 @@ curl -fsSL https://github.com/nya-owo/cloudy/releases/latest/download/install.sh
 
 ## 构建
 
-需要 Go 1.27+。
+需要 Go 1.27.3+。
 
 ```bash
 go tool mygo dev     # 开发模式运行
@@ -232,6 +247,7 @@ Cloudy 由 **nya-owo** 开发并维护，同时借助 AI 编程助手 **Claude**
 - [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)：eapi 加密与登录流程的参考
 - [folia-major](https://github.com/chthollyphile/folia-major)：歌词动画效果的参考
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) 与 [Silero VAD](https://github.com/snakers4/silero-vad)：本机语音识别
+- [Beat This!](https://github.com/CPJKU/beat_this) 与 [HTDemucs](https://github.com/facebookresearch/demucs)：智能混音的节拍识别和人声、乐器分离
 
 ## 许可证
 
