@@ -155,6 +155,33 @@ func TestWallShowsTheSongPlaying(t *testing.T) {
 	}
 }
 
+// Under the glass all over, the backdrop beside the covers lies as thin over
+// the desktop in the frost and under the controls as elsewhere: painted again
+// there, it showed as two dark bands across the window.
+func TestWallHasNoBandsUnderGlobalGlass(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.GlobalGlass = true
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000})})
+	a.pl.SetLyrics(nil)
+	a.nowPlaying, a.npPane = true, paneWall
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetDark(true)
+	tt.SetVibrancy(true)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	img := tt.Image()
+	least, most := uint8(255), uint8(0)
+	for y := 120; y < 790; y++ {
+		alpha := img.RGBAAt(8, y).A
+		least, most = min(least, alpha), max(most, alpha)
+	}
+	if most == 0 || most == 255 || most-least > 6 {
+		t.Errorf("down the window's edge, the backdrop is from %d to %d opaque, want one thinness", least, most)
+	}
+}
+
 // With NM_FRAMES set, saves the wall of a long queue and a short one.
 func TestWallFrames(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")

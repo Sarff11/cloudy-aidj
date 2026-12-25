@@ -441,7 +441,7 @@ func (a *app) batchBar() {
 		order
 		list
 	)
-	ui.Box().PassThrough(true).Style(fills, ui.LiveOpacity(a.npFore)).Children(func() {
+	ui.Box().PassThrough(true).Style(fills, ui.LiveOpacity(now(a.npFore))).Children(func() {
 		type shown struct {
 			kind int
 			ref  music.Ref

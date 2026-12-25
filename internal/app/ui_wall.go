@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -108,28 +107,6 @@ func (a *app) wallPane(v *npView) {
 	const frost, foot = 72, 112
 	wallY := func() float32 { return top + songH() - frost/2 }
 	a.wall(wallY, v.w, func() float32 { return v.h() - wallY() }, frost, foot, frost)
-	whole := func() ui.Rect { return ui.Rect{W: ui.Untrack(v.w), H: ui.Untrack(v.h)} }
-	// Up into the frost, covers blur more and more and fade into the
-	// backdrop, painted again over them, opaque by the frost's top: there
-	// it shows what shows above it, so that no edge does.
-	frosted := ui.Box().Key("wall-frost").Style(s.Position(s.Absolute), s.Top(wallY), s.Left(0), s.Right(0), s.Height(frost)).PassThrough(true).
-		Material(glass.Blur{Radius: 16, Mask: &ui.LinearGradient{From: s.RGB(0, 0, 0), To: s.Transparent, Angle: 180}}).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			a.backdropOver(p, whole(), r, func(t float32) float32 {
-				return 1 - smoothstep(0.1, 0.85, t)
-			})
-		})
-	// Down under the controls, they blur and fade most of the way, for
-	// the controls to read over them.
-	footed := ui.Box().Key("wall-foot").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(foot)).PassThrough(true).
-		Material(glass.Blur{Radius: 14, Mask: &ui.LinearGradient{From: s.RGB(0, 0, 0), To: s.Transparent, Angle: 0}}).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			a.backdropOver(p, whole(), r, func(t float32) float32 { return 0.7 * smoothstep(0, 0.9, t) })
-		})
-	// Another song's backdrop is another canvas, which they paint from.
-	for _, el := range []ui.Element{frosted, footed} {
-		redrawn(el, func() { v.accent() })
-	}
 	a.wallSong(top, songH)
 	a.wallBar(v.accent)
 	// Searching, they show with the pointer out of the window too.
@@ -330,7 +307,8 @@ func (a *app) wall(y, w, h func() float32, top, foot, frost float32) {
 		ws.pan = subPoint(lay().clamp(ui.Point{X: at.X - dx, Y: at.Y - dy}), ws.shown)
 		return true
 	})
-	area.Children(func() {
+	area.Effect(newWallSoften(frost, foot, true))
+	covers := func() {
 		dragging, pressed := ui.NewSignal(false), ui.NewSignal(false)
 		over, py := ui.NewSignal(-1), ui.NewSignal(float32(0))
 		// The cover under the pointer. Not one under the controls, nor deep
@@ -456,6 +434,9 @@ func (a *app) wall(y, w, h func() float32, top, foot, frost float32) {
 				})
 			})
 		})
+	}
+	area.Children(func() {
+		ui.Box().Style(fills).Effect(newWallSoften(frost, foot, false)).Children(covers)
 	})
 }
 

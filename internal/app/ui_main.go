@@ -128,7 +128,7 @@ func (a *app) view() {
 	a.shortcuts(root)
 	a.npStep()
 	root.Children(func() {
-		page := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), ui.LiveOpacity(a.npBack),
+		page := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), ui.LiveOpacity(now(a.npBack)),
 			// Covered by Now Playing, it is not painted.
 			s.Invisible(func() bool { return a.npCovers() }))
 		page.Children(func() {
@@ -227,7 +227,8 @@ func (a *app) settle() {
 
 // npFore is how much the words and controls of the page show as Now Playing
 // comes over it, and npBack the page itself: with the glass all over, the two
-// layers of text take separate halves of the way.
+// layers of text take separate halves of the way. Followed by now: the glass
+// may be turned on after the page is made.
 func (a *app) npFore() float32 {
 	if !a.settings.GlobalGlass {
 		return 1
@@ -636,7 +637,7 @@ func (a *app) sidebar() {
 	bar := c.TitleBar()
 	// Where nothing in it takes the press, the sidebar moves the window, as
 	// the title bar it reaches up into would.
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(4), ui.LiveOpacity(a.npFore), s.Padding(func() s.Edges {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(4), ui.LiveOpacity(now(a.npFore)), s.Padding(func() s.Edges {
 		// Under the window buttons where they sit over the sidebar, as the
 		// traffic lights do; elsewhere, as close to the top as to the sides.
 		top := float32(14)
@@ -835,7 +836,7 @@ func (a *app) pageTop() {
 	// The settings, left of the window's own buttons, where apps keep them;
 	// the mini window beside them, at any width (PR #11, kept in 1.3.2).
 	bar := c.TitleBar()
-	strip := s.Of(s.Position(s.Absolute), s.Top(0), s.Height(topBar()), s.Gap(4), s.Align(s.Center), ui.LiveOpacity(a.npFore))
+	strip := s.Of(s.Position(s.Absolute), s.Top(0), s.Height(topBar()), s.Gap(4), s.Align(s.Center), ui.LiveOpacity(now(a.npFore)))
 	ui.Row().Style(strip, s.Right(func() float32 { return bar.Get().Right + 10 })).Children(func() {
 		iconButton(iconMiniWin, 17, pal.muted, "迷你窗口").OnClick(a.showMini)
 		gear := iconButton(iconSettings, 17, pal.muted, "设置")
@@ -870,7 +871,7 @@ func (a *app) content() {
 		page := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Bottom(0), s.Right(now(room)))
 		page.Children(func() {
 			when(func() bool { return a.pageArt() != "" && !a.settings.mainGlass() }, func() { a.pageAura(room) })
-			body := ui.Box().Style(fills, ui.LiveOpacity(a.npFore))
+			body := ui.Box().Style(fills, ui.LiveOpacity(now(a.npFore)))
 			body.Children(func() {
 				by(func() string { return a.missingPage(r) }, func(msg string) {
 					if msg == "" {
