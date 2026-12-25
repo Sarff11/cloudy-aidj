@@ -289,6 +289,17 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 			k.toggle("start-hidden", "开机启动时隐藏到托盘", &s.StartHidden, false, nil)
 		})
 	})
+	if runtime.GOOS == "windows" {
+		k.group("显示", func() {
+			k.row("兼容显示模式", "画面花屏、颜色错乱或闪烁时打开，换一种方式把画面送到屏幕，也能避开 RTSS 等悬浮层弄花画面；全局玻璃会变成纯色，重启 Cloudy 后生效", func() {
+				k.toggle("compat-display", "兼容显示模式", &s.CompatDisplay, false, nil)
+			})
+			pending := func() bool { return s.CompatDisplay != a.compatDisplay }
+			k.sub("重启 Cloudy 后生效", "", pending, func() {
+				k.button("compat-restart", "立即重启", nil, now(func() bool { return !pending() }), false).OnClick(func() { relaunchApp() })
+			})
+		})
+	}
 	// Only on macOS, the one with a notch player (#375): its greeting turns
 	// it on, and here it is turned off.
 	if a.notch != nil {

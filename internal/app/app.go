@@ -331,6 +331,7 @@ type app struct {
 	smokedAt         time.Time          // the progress bar's smoke was last painted
 	pageGlass        pageGlass          // the cover the cover backgrounds show, as it changes
 	windowMaterial   mygo.Vibrancy
+	compatDisplay    bool         // settings.CompatDisplay, as this run started with it
 	flat             flatMaterial // the material where it is one color (page_flat.go)
 	flatSoon         bool         // the start is over, and flat may be read
 	flatRead         int          // counts its readings
@@ -539,6 +540,7 @@ func Run() error {
 		a.applyUpdateChannel()
 		a.applyOutput()
 		a.settings.applyAppearance()
+		a.useCompatDisplay()
 		a.loadFont()
 		a.npPane = a.lyricsPaneChosen()
 		// Before the window: on Windows it lays out its content as it is

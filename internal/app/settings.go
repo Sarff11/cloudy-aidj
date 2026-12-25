@@ -296,6 +296,10 @@ type settings struct {
 	// MediaCover is how large a cover the system's media controls get:
 	// 0 or 600 standard, 1080, or -1 the cover as NetEase keeps it.
 	MediaCover int `json:"mediaCover,omitempty"`
+	// CompatDisplay has the windows present the older way from the next
+	// start on, for the PCs whose drivers or overlays garble the picture
+	// (Windows, #306).
+	CompatDisplay bool `json:"compatDisplay,omitempty"`
 	// MiniX and MiniY are where the mini window was left.
 	MiniX int `json:"miniX,omitempty"`
 	MiniY int `json:"miniY,omitempty"`
