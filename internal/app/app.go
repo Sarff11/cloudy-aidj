@@ -622,6 +622,7 @@ func Run() error {
 			// Started at login, as the listener asked: to the tray.
 			Hidden: startHidden,
 		})
+		a.keepGlass()
 		a.setMenu()
 		if isolatedProfile {
 			quitWithParent()

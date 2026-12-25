@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -99,12 +100,23 @@ func (a *app) changed() {
 		if material := a.settings.mainWindowMaterial(); material != a.windowMaterial {
 			a.windowMaterial = material
 			a.win.SetVibrancy(material)
+			a.keepGlass()
 		}
 	}
 	if a.notch != nil {
 		a.notch.setEnabled(a.settings.Notch)
 	}
 	a.redraw()
+}
+
+// keepGlass keeps the glass all over the window while another has the
+// keyboard: Windows draws a window's material as a solid fill then, and the
+// window went from glass to plain and back with each click elsewhere, as on
+// a second display. macOS fades its own to gray, as other apps' there.
+func (a *app) keepGlass() {
+	if runtime.GOOS == "windows" {
+		a.win.SetActiveAppearance(a.windowMaterial == mygo.VibrancyGlassClear)
+	}
 }
 
 // settingsPanel is the settings, a pane over the window while they are open.
