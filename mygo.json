@@ -2,7 +2,7 @@
   "name": "Cloudy",
   "identifier": "io.github.nya-owo.cloud-nya",
   "slug": "cloudy",
-  "version": "1.5.2",
+  "version": "1.5.5",
   "out": "build",
   "urlSchemes": ["cloudy"],
   "fileAssociations": [
