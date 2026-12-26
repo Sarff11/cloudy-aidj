@@ -36,13 +36,23 @@ on:
         description: 只构建，不发布：安装包留在草稿里，先拿来试；下一次运行会删掉这份草稿重新构建
         type: boolean
         default: false
+      draft:
+        description: 已经构建好的预览版的版本号（如 1.5.5-preview.5）：不重新构建 Windows 和 Linux，只给它补上 macOS，前面几项不用填
+        required: false
+      mac:
+        description: 用哪种机器构建 macOS；none 只和 draft 一起用：什么都不构建，直接发布那份草稿
+        type: choice
+        default: macos-15-intel
+        options: [macos-15-intel, macos-26-intel, macos-15, macos-26, none]
 
 permissions:
   contents: write # the prereleases
   actions: read # whether the tests passed
 
+# Runs that build macOS for a draft wait for a machine side by side, each for
+# one kind of them, with hold: stop the others once one of them has it.
 concurrency:
-  group: preview
+  group: preview${{ inputs.draft && inputs.hold && format('-{0}', inputs.mac) || '' }}
 
 defaults:
   run:
@@ -56,10 +66,20 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     outputs:
-      sha: ${{ steps.version.outputs.sha }}
-      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha || steps.draft.outputs.sha }}
+      version: ${{ steps.version.outputs.version || steps.draft.outputs.version }}
     steps:
+      - name: Take the draft that is there
+        id: draft
+        if: inputs.draft
+        env:
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          sha=$(gh release view "preview-$DRAFT" --repo "$GITHUB_REPOSITORY" --json targetCommitish -q .targetCommitish)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          { echo "sha=$sha"; echo "version=$DRAFT"; } >> "$GITHUB_OUTPUT"
       - name: Find the newest commit whose tests passed
+        if: ${{ !inputs.draft }}
         env:
           ASKED_COMMIT: ${{ inputs.commit }}
         run: |
@@ -103,11 +123,13 @@ jobs:
           echo "Publishing $sha"
           echo "SHA=$sha" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
+        if: ${{ !inputs.draft }}
         with:
           ref: ${{ env.SHA }}
           fetch-depth: 0
       # Since the last preview, or the last release when that came later.
       - name: Say what changed
+        if: ${{ !inputs.draft }}
         env:
           ASKED: ${{ inputs.notes }}
           REPLACE: ${{ inputs.replace }}
@@ -133,6 +155,7 @@ jobs:
       # CHANGELOG.md, whose section of the version the update shows.
       - name: Set the version and start the draft
         id: version
+        if: ${{ !inputs.draft }}
         run: |
           test -s "$RUNNER_TEMP/notes.md"
           released=$(jq -r .version mygo.json)
@@ -155,32 +178,23 @@ jobs:
 
   build:
     needs: prepare
-    if: needs.prepare.outputs.version
+    if: needs.prepare.outputs.version && inputs.mac != 'none'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows
-            runner: ubuntu-latest
-            platforms: windows/amd64,windows/arm64
-          - os: linux
-            runner: ubuntu-latest
-            platforms: linux/amd64,linux/arm64
-            # The manifests of the versions drawing with GTK 4.14: those
-            # before read update-linux-<arch>.json (see release-linux.yml).
-            feed: -gtk4
-          # GitHub's macOS arm64 runners have kept releases waiting (1.3.10,
-          # 1.4.5): the Intel one cross-builds both.
-          - os: darwin
-            runner: macos-15-intel
-            platforms: darwin/arm64,darwin/amd64
+        os: ${{ fromJSON(inputs.draft && '["darwin"]' || '["windows", "linux", "darwin"]') }}
     name: ${{ matrix.os }}
-    runs-on: ${{ matrix.runner }}
+    # GitHub's macOS arm64 runners have kept releases waiting (1.3.10, 1.4.5),
+    # and the Intel one 1.5.5-preview.5: any of them builds for both.
+    runs-on: ${{ matrix.os == 'darwin' && inputs.mac || 'ubuntu-latest' }}
     timeout-minutes: 40
     env:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.prepare.outputs.sha }}
       VERSION: ${{ needs.prepare.outputs.version }}
+      # The manifests of the versions drawing with GTK 4.14: those before read
+      # update-linux-<arch>.json (see release-linux.yml).
+      FEED: ${{ matrix.os == 'linux' && '-gtk4' || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -206,9 +220,9 @@ jobs:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           # Small updates from the last three previews, and from the release.
           MYGO_UPDATER_DELTA_FEEDS: >-
-            https://github.com/${{ github.repository }}/releases/download/preview/update-{target}${{ matrix.feed }}.json
-            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}${{ matrix.feed }}.json
-        run: go tool mygo build -platform "${{ matrix.platforms }}"
+            https://github.com/${{ github.repository }}/releases/download/preview/update-{target}${{ env.FEED }}.json
+            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}${{ env.FEED }}.json
+        run: go tool mygo build -platform "${{ matrix.os }}/amd64,${{ matrix.os }}/arm64"
       # mygo build points the manifests at the release tagged v and the
       # version: a preview's tag isn't one, so that it starts no release.
       # Installers as Cloudy-<version>-<arch>-<os>, as the releases' are.
@@ -238,8 +252,8 @@ jobs:
             find build -name "cloudy-*-to-$VERSION-$target.delta" -exec cp {} upload/ \;
             jq --arg url "$base/$(basename "$archive")" --arg base "$base" \
               '.url = $url | .deltas = [.deltas[]? | .url = $base + "/" + (.url | split("/") | last)]' \
-              "$manifest" > "feed/update-$target${{ matrix.feed }}.json"
-            jq -e --arg v "$VERSION" '.version == $v and .signature != "" and .size > 0' "feed/update-$target${{ matrix.feed }}.json"
+              "$manifest" > "feed/update-$target$FEED.json"
+            jq -e --arg v "$VERSION" '.version == $v and .signature != "" and .size > 0' "feed/update-$target$FEED.json"
           done
           ls -l upload feed
       # The manifests go into the draft too, beside what they name; the
@@ -280,7 +294,8 @@ jobs:
         run: |
           set -euo pipefail
           gh release view "preview-$VERSION" --repo "$GITHUB_REPOSITORY" --json body -q .body > "$RUNNER_TEMP/notes.md"
-          { printf '预览版：最先用上新功能和修复，更新频繁，偶尔会遇到 bug。在「设置 → 关于 → 更新」里把发布渠道换成预览版，再点「检查更新」，就会更新到最新的预览版。\n\n'
+          # One published before, macOS built for it later, has the line.
+          { grep -q '^预览版：' "$RUNNER_TEMP/notes.md" || printf '预览版：最先用上新功能和修复，更新频繁，偶尔会遇到 bug。在「设置 → 关于 → 更新」里把发布渠道换成预览版，再点「检查更新」，就会更新到最新的预览版。\n\n'
             cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/page.md"
           gh release edit "preview-$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease \
             --latest=false --tag "preview-$VERSION" --target "$SHA" --notes-file "$RUNNER_TEMP/page.md"

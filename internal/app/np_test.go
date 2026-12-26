@@ -50,17 +50,28 @@ func TestNowPlayingClosesAsOneLayer(t *testing.T) {
 }
 
 // The sidebar must be out of view before lyrics appear over the shared
-// glass, and stay out until those lyrics have faded on the way back.
+// glass, and stay out until those lyrics have faded on the way back. Turned
+// on in a window already open, the glass left the page there until a restart.
 func TestGlobalGlassFadesPageBehindLyrics(t *testing.T) {
+	t.Run("on at start", func(t *testing.T) { testGlassFadesPage(t, false) })
+	t.Run("turned on later", func(t *testing.T) { testGlassFadesPage(t, true) })
+}
+
+func testGlassFadesPage(t *testing.T, later bool) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.settings.GlobalGlass = true
+	a.settings.GlobalGlass = !later
 	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000})})
 	tt := ui.NewTester(a.view, 1100, 700)
 	tt.SetDark(true)
 	tt.SetVibrancy(true)
 	tt.Frame()
 	tt.Advance(time.Second)
+	if later {
+		a.settings.GlobalGlass = true
+		a.redraw()
+		tt.Frame()
+	}
 	nav, ok := tt.Find("最近播放")
 	if !ok {
 		t.Fatal("sidebar did not appear")

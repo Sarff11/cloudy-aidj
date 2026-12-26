@@ -296,6 +296,10 @@ type settings struct {
 	// MediaCover is how large a cover the system's media controls get:
 	// 0 or 600 standard, 1080, or -1 the cover as NetEase keeps it.
 	MediaCover int `json:"mediaCover,omitempty"`
+	// CompatDisplay has the windows present the older way from the next
+	// start on, for the PCs whose drivers or overlays garble the picture
+	// (Windows, #306).
+	CompatDisplay bool `json:"compatDisplay,omitempty"`
 	// MiniX and MiniY are where the mini window was left.
 	MiniX int `json:"miniX,omitempty"`
 	MiniY int `json:"miniY,omitempty"`
@@ -485,8 +489,13 @@ type settings struct {
 	// "custom" once a band moved.
 	Effects       player.Effects `json:"effects"`
 	EffectsPreset string         `json:"effectsPreset,omitempty"`
+	// NetEaseSeen is that the official NetEase plugin has been installed, by
+	// Cloudy, which carries it, or by the listener: missing since, they
+	// removed it, and it stays away until they install it again.
+	NetEaseSeen bool `json:"netEaseSeen,omitempty"`
 	// NetEaseOffered is that the listener of 1.x was offered the official
-	// NetEase plugin, once; the home page offers it after.
+	// NetEase plugin, once, as it could not be installed for them; the home
+	// page offers it after.
 	NetEaseOffered bool `json:"netEaseOffered,omitempty"`
 	// PowerSaver has the effects that cost power turned off, SaverBefore
 	// keeping how they were, to put back as it is turned off again.

@@ -58,6 +58,10 @@ var appVersion = func() string { return mygo.App.Version() }
 // isPreview reports whether version is one of the previews.
 func isPreview(version string) bool { return strings.Contains(version, "-preview.") }
 
+// isRelease reports whether version is out of the previews: a release, or a
+// test build of one. A development build has no version.
+func isRelease(version string) bool { return version != "" && !isPreview(version) }
+
 // releaseTag is the tag of the release on GitHub of version.
 func releaseTag(version string) string {
 	version = strings.TrimPrefix(version, "v")

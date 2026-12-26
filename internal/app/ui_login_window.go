@@ -205,10 +205,10 @@ func (a *app) loginDialog() {
 // loginColumn lists the sources, and the way to add one.
 func (a *app) loginColumn(ink paneInk, list []loginSource) {
 	line := ink.line
-	ui.Column().Key("login-sources").Style(style.Width(232), style.Shrink(0), style.Padding(22, 12, 16, 14), style.Gap(2)).Label("音源").Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Column().Key("login-sources").Style(style.Width(232), style.Shrink(0), style.Padding(22, 12, 16, 14), style.Gap(2)).Label(a.accountsTitle()).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X + r.W - 1, Y: r.Y + 20, W: 1, H: r.H - 40}, line, 0)
 	}).Children(func() {
-		ui.Text("音源账号").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(ink.muted), style.Margin(0, 0, 8, 8))
+		ui.Text(a.accountsTitle()).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(ink.muted), style.Margin(0, 0, 8, 8))
 		ui.ScrollView().Key("login-source-list").Style(style.Grow(1), style.MinHeight(0), style.Gap(2)).Children(func() {
 			a.loginLens(ink, list)
 			next := make(map[string]int, len(list))
@@ -217,6 +217,10 @@ func (a *app) loginColumn(ink paneInk, list []loginSource) {
 			}
 			a.lm.rows = next
 		})
+		if !a.showsPlugins() {
+			ui.Text("更多音源，敬请期待").Key("login-more").Style(style.FontSize(13), style.TextColor(ink.muted), style.Margin(0, 0, 8, 10))
+			return
+		}
 		add := ui.ButtonBase().Key("login-add").Style(style.Height(40), style.Padding(0, 10), style.Gap(10), style.Radius(14), style.Align(style.Center), style.Justify(style.Start)).FocusRing(false).Label("添加插件…")
 		add.Style(style.Hover(style.Background(ink.hover.Alpha(.6))))
 		add.Style(style.TextColor(ink.text)).Children(func() {
@@ -323,6 +327,9 @@ func (a *app) loginSide(ink paneInk, side ui.Element, list []loginSource) {
 	case picked == nil && len(list) > 0:
 		// What was picked went, turned off: the first in its place.
 		a.openLoginFor(list[0].id)
+	case picked == nil && !a.showsPlugins():
+		ui.Text("网易云音乐没有准备好").Style(style.FontSize(20), style.FontWeight(700))
+		ui.Text("请到首页重试").Style(style.FontSize(13), style.TextColor(ink.muted))
 	case picked == nil:
 		ui.Text("还没有能登录的音源").Style(style.FontSize(20), style.FontWeight(700))
 

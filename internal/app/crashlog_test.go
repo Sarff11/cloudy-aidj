@@ -64,12 +64,20 @@ func TestCrashLogRotates(t *testing.T) {
 }
 
 // TestCrashLogCatchesAPanic crashes a process for real: what the runtime
-// prints as it dies reaches crash.current, and the next start keeps it.
+// prints as it dies reaches crash.current, though the framework had it
+// written to a log of its own meanwhile, and the next start keeps it.
 func TestCrashLogCatchesAPanic(t *testing.T) {
 	if dir := os.Getenv("CLOUDY_CRASH_DIR"); dir != "" {
-		f := openCrashLog(dir, crashHeader("test", time.Now()))
+		crashFile = openCrashLog(dir, crashHeader("test", time.Now()))
+		catchCrashes()
+		// As the framework does when App.Run starts.
+		f, err := os.Create(filepath.Join(dir, "framework.log"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		debug.SetCrashOutput(f, debug.CrashOptions{})
 		f.Close()
+		catchCrashes()
 		panic("crash log test")
 	}
 	dir := t.TempDir()

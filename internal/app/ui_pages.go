@@ -73,7 +73,11 @@ func (a *app) homePage() {
 	}, func(kind int) {
 		switch kind {
 		case noSource:
-			a.addSourcePage()
+			if a.showsPlugins() {
+				a.addSourcePage()
+			} else {
+				a.notReadyPage()
+			}
 		case mine:
 			a.mainHome()
 		case failed:

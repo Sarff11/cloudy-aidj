@@ -160,6 +160,49 @@ func TestFMNextCoverFollowsPlayback(t *testing.T) {
 	}
 }
 
+// In the smallest window, with the sidebar as wide as it goes, the FM card's
+// buttons are all on the card; with room, the cover is as large as ever.
+func TestFMCardFitsNarrowWindow(t *testing.T) {
+	for _, w := range []float32{880, 960, 1100, 1440} {
+		a := newTestApp()
+		a.settings = defaultSettings()
+		a.settings.SidebarWidth = sidebarMax
+		a.profile = &music.Account{ID: "1", Name: "听众"}
+		a.pl.Cue([]music.Track{namedSong(1, "一首名字很长很长很长很长的歌"), namedSong(2, "二")})
+		a.pl.AttachRadio(fmRadio(music.FMDefault), func(func([]music.Track)) {})
+		a.route = route{page: pageFM}
+		tt := ui.NewTester(a.view, w, 760)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		// The page's own buttons come before the player bar's.
+		trash, ok := tt.Find("不喜欢")
+		if !ok {
+			t.Fatalf("%v wide: no 不喜欢", w)
+		}
+		next, ok := tt.Find("下一首")
+		if !ok {
+			t.Fatalf("%v wide: no 下一首", w)
+		}
+		cover, ok := tt.Find("当前封面：一首名字很长很长很长很长的歌")
+		if !ok {
+			t.Fatalf("%v wide: no cover", w)
+		}
+		if math.Abs(float64(trash.Y-next.Y)) > 1 {
+			t.Fatalf("%v wide: 下一首 found off the card's row: %+v, 不喜欢 %+v", w, next, trash)
+		}
+		if right := w - pagePad; next.X+next.W > right-20 {
+			t.Errorf("%v wide: 下一首 ends at %v, the card at %v", w, next.X+next.W, right)
+		}
+		if trash.X < cover.X+cover.W+fmCoverBeside {
+			t.Errorf("%v wide: 不喜欢 at %v is over the covers, %+v", w, trash.X, cover)
+		}
+	}
+	if cover, side, gap := fmFit(700); cover != fmCoverMost || side != 40 || gap != 40 {
+		t.Errorf("with room: cover %v, side %v, gap %v", cover, side, gap)
+	}
+}
+
 // Rapid skips and reversals keep one copy of each cover, then release the old ones.
 func TestFMCoversKeepDepartingUntilFaded(t *testing.T) {
 	a := newTestApp()
@@ -279,6 +322,7 @@ func TestFMPageFrames(t *testing.T) {
 		cover bool
 		w     int
 	}{
+		{"fm-page-least-dark.png", true, true, 880},
 		{"fm-page-dark.png", true, false, 1440},
 		{"fm-page-light.png", false, false, 1440},
 		{"fm-page-cover-dark.png", true, true, 1440},
@@ -300,6 +344,12 @@ func TestFMPageFrames(t *testing.T) {
 			a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一", Album: music.Album{ImageURL: url}})})
 		}
 		a.pl.AttachRadio(styleRadio("欢快"), func(func([]music.Track)) {})
+		if tc.w == 880 {
+			// The least room there is: all four buttons, the widest sidebar.
+			a.settings.SidebarWidth = sidebarMax
+			a.profile = &music.Account{ID: "1", Name: "听众"}
+			a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一首名字很长很长很长很长的歌", Artists: []music.Artist{{Name: "歌手"}}}), namedSong(2, "二")})
+		}
 		tt := ui.NewTester(a.view, float32(tc.w), 1120)
 		tt.SetDark(tc.dark)
 		tt.Frame()

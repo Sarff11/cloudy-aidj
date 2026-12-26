@@ -180,7 +180,7 @@ func TestPrivateStickerPlayback(t *testing.T) {
 	if !ok || history.W != 112 || art.sticker.started.IsZero() {
 		t.Fatal("history animation is missing")
 	}
-	if err := tt.Click("音源表情"); err != nil {
+	if err := tt.Click("平台表情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(motionPane.Duration)

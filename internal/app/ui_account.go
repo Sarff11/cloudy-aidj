@@ -469,7 +469,7 @@ func (a *app) accountRow() {
 					})
 					ui.Text(now(func() string {
 						if !installedSource(accountSource()) {
-							return "音源账号"
+							return a.accountsTitle()
 						}
 						return "登录" + accountSourceName()
 					})).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(pal.muted))
@@ -528,9 +528,13 @@ func (a *app) accountItems() {
 		item(a.menuItem(iconComment, "私信", ""), "private-messages", func() { a.openPrivateMessages(nil) })
 	})
 	item(a.menuItem(iconSettings, "设置…", shortcut), "settings", a.openSettings)
-	when(func() bool { return len(a.loginSources()) > 1 }, func() {
-		item(a.menuItem(iconPuzzle, "音源账号…", ""), "login", func() { a.openLoginFor(accountSource()) })
-	})
+	// There with one source too: its window is where others are added, and
+	// where the main one is chosen.
+	icon := iconPuzzle
+	if !a.showsPlugins() {
+		icon = iconUser
+	}
+	item(a.menuItem(icon, a.accountsTitle()+"…", ""), "login", func() { a.openLoginFor(accountSource()) })
 	ui.Box().Key("account-line").Style(s.Height(.5), s.Margin(4, 8), s.Background(now(func() s.Color { return popoverColors(a.pal.dark).edge })))
 	item(a.menuItem(iconSignOut, "退出登录…", ""), "sign-out", a.askSignOut)
 }

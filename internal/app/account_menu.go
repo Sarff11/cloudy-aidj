@@ -18,7 +18,7 @@ const (
 	accountPad   = 6     // the pane's padding round its rows, as a menu's
 	accountWider = 16    // how far past the row the pane reaches, to the right
 	accountGone  = 0.002 // a menu shown less than this is gone
-	accountGuess = 166   // the menu's height before it has been laid out
+	accountGuess = 197   // the menu's height before it has been laid out
 )
 
 var (

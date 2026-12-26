@@ -149,7 +149,7 @@ func TestPrivateStickerPickerClosesWithMotion(t *testing.T) {
 	initial.Pix = append([]byte(nil), initial.Pix...)
 	clickAnchor := func() {
 		t.Helper()
-		if err := tt.Click("音源表情"); err != nil {
+		if err := tt.Click("平台表情"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -158,7 +158,7 @@ func TestPrivateStickerPickerClosesWithMotion(t *testing.T) {
 		clickAnchor()
 		tt.Advance(time.Second)
 		tt.Frame()
-		r, ok := tt.Find("选择音源表情")
+		r, ok := tt.Find("选择平台表情")
 		if !ok {
 			t.Fatal("the picker did not open")
 		}
@@ -248,12 +248,12 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 			t.Fatal("no sticker page request")
 		}
 	}
-	click("音源表情")
+	click("平台表情")
 	tt.Advance(motionPane.Duration)
 	tt.Frame()
 	checkSize := func() ui.Rect {
 		t.Helper()
-		r, ok := tt.Find("选择音源表情")
+		r, ok := tt.Find("选择平台表情")
 		if !ok || r.W != 350 || r.H != 310 {
 			t.Fatalf("picker changed size: %+v", r)
 		}
@@ -459,7 +459,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 		tt.Advance(time.Second)
 	}
 	openPicker := func() {
-		click("音源表情")
+		click("平台表情")
 		tt.Advance(motionPane.Duration)
 		tt.Frame()
 	}
@@ -697,7 +697,7 @@ func TestPrivateStickerPickerWarmsFullFirstScreen(t *testing.T) {
 			t.Fatalf("group %s did not paint an image from its third page: %v", group, got)
 		}
 	}
-	click("音源表情")
+	click("平台表情")
 	tt.Advance(motionPane.Duration)
 	tt.Frame()
 	checkGrid("2", 31)
@@ -706,7 +706,7 @@ func TestPrivateStickerPickerWarmsFullFirstScreen(t *testing.T) {
 	waitForImages(29)
 	tt.Frame()
 	checkGrid("3", 60)
-	panel, _ := tt.Find("选择音源表情")
+	panel, _ := tt.Find("选择平台表情")
 	tt.Scroll(ui.Point{X: panel.X + 100, Y: panel.Y + 120}, 0, 800)
 	tt.Advance(400 * time.Millisecond)
 	awaitPage("3", "4")

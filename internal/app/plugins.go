@@ -79,6 +79,9 @@ func (a *app) consumePluginLink() {
 	}
 	repo := m.link
 	m.link = ""
+	if !a.showsPlugins() {
+		return
+	}
 	if err := a.preparePluginRepo(repo); err != nil {
 		m.err = err
 	}
@@ -181,6 +184,9 @@ func (a *app) reloadPlugin(id, path string, prior error) (func(), error) {
 		delete(m.updates, id)
 		if err == nil {
 			m.installed[id] = next
+			if id == music.NetEase {
+				a.netEaseSeen()
+			}
 		} else {
 			delete(m.installed, id)
 		}
@@ -221,6 +227,9 @@ func (a *app) removePlugin(id string, clearLogin bool) error {
 			}
 			delete(m.installed, id)
 			delete(m.updates, id)
+			if a.settingsView.tab == settingsPlugins && !a.showsPlugins() {
+				a.settingsView.tab = settingsSystem // the page went with the last of them
+			}
 			a.keepSourceState(id, stateOn) // installed again, it is on
 			a.publishSourceStates()
 			a.refreshPluginPages(id)

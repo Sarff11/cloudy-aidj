@@ -121,6 +121,7 @@ type backdropCache struct {
 	cover  mygostyle.Color // the cover's color, whatever the scene paints in
 	fog    bool
 	style  string    // the scene of the fog (settings.FogStyle)
+	waited bool      // the still one stood for a scene not ready yet
 	at     time.Time // when it was painted
 	drift  float64   // the clouds' time, in seconds, which stops on pause
 	speed  float64   // how fast drift goes: 1 playing, 0 paused
@@ -151,6 +152,9 @@ func (a *app) backdrop(artOf func() *artwork, coverTint func() mygostyle.Color, 
 		fog, still := a.settings.Fog, ui.Untrack(c.Preferences).ReduceMotion
 		style := a.settings.FogStyle
 		scene := backdropSceneOf(style)
+		// The still one, until the scene can be drawn.
+		waits := fog && p.Accelerated() && !a.sceneReadyFirst(scene.id)
+		fog = fog && !waits
 		tint := cover
 		if fog {
 			tint = a.settings.tintOf(scene.id, tint)
@@ -173,6 +177,11 @@ func (a *app) backdrop(artOf func() *artwork, coverTint func() mygostyle.Color, 
 		}
 		bd := &a.backdropCache
 		bd.cover = cover
+		if bd.waited && !waits && bd.canvas != nil {
+			// The scene comes in over the still one shown for it.
+			bd.canvas, bd.before, bd.fadeAt = nil, bd.canvas, p.Now()
+		}
+		bd.waited = waits
 		if bd.canvas != nil {
 			if w, h := bd.canvas.Size(); w != cw || h != ch {
 				bd.canvas, bd.before = nil, nil
@@ -449,39 +458,4 @@ func hsvColor(h, s, v float64) mygostyle.Color {
 	}
 	m := v - c
 	return mygostyle.RGB(uint8((r+m)*255+0.5), uint8((g+m)*255+0.5), uint8((b+m)*255+0.5))
-}
-
-// backdropOver paints the backdrop again over band, a strip of win, the
-// box the backdrop fills, as opaque at each height in band as alpha says
-// for it, from 0 at its top to 1 at its foot: what moves under the strip
-// fades into the backdrop with no edge, the very pixels around it where
-// it is opaque.
-func (a *app) backdropOver(p *ui.Painter, win, band ui.Rect, alpha func(t float32) float32) {
-	bd := &a.backdropCache
-	if bd.canvas == nil || win.W <= 0 || win.H <= 0 || band.H <= 0 {
-		return
-	}
-	cw, ch := bd.canvas.Size()
-	sx, sy := float32(cw)/win.W, float32(ch)/win.H
-	// Its song's fading in over the song before's, as the backdrop.
-	before := float32(0)
-	if bd.before != nil {
-		if k := float32(p.Now().Sub(bd.fadeAt)) / float32(backdropFade); k < 1 {
-			before = (1 - k) * (1 - k) * (1 - k)
-			p.AnimationFrame()
-		}
-	}
-	const strip = 2
-	for y := float32(0); y < band.H; y += strip {
-		o := alpha((y + strip/2) / band.H)
-		if o <= 0.004 {
-			continue
-		}
-		dst := ui.Rect{X: band.X, Y: band.Y + y, W: band.W, H: min(strip, band.H-y)}
-		src := ui.Rect{X: (dst.X - win.X) * sx, Y: (dst.Y - win.Y) * sy, W: dst.W * sx, H: dst.H * sy}
-		p.ImageRegion(bd.canvas.Bitmap(), src, dst, ui.ImageOptions{Tint: white.Alpha(o)})
-		if before > 0 {
-			p.ImageRegion(bd.before.Bitmap(), src, dst, ui.ImageOptions{Tint: white.Alpha(o * before)})
-		}
-	}
 }

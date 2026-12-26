@@ -783,6 +783,9 @@ func (a *app) aidjSettingsKey() string {
 
 func (a *app) aidjStatusDesc() string {
 	if accountExtensions().Companion == nil {
+		if !a.showsPlugins() {
+			return "当前暂不支持伴听解读"
+		}
 		return "当前主平台插件不支持伴听扩展（可安装 Sarff11/cloudy-netease-aidj）"
 	}
 	if a.profile == nil {

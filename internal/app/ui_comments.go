@@ -249,7 +249,7 @@ func (a *app) commentsPane(cs *commentState) {
 	by(func() at {
 		k := at{source: cs.source, thread: cs.thread}
 		if cs.source != "" && sourceExtensions(music.Ref{Source: cs.source}).Threads == nil {
-			k.none = "还没有可用音源，装一个插件才能查看评论"
+			k.none = a.missingSource("查看评论")
 			if !installedSource(cs.source) && (cs == &a.comments || a.more.social.songOn) {
 				k.none = music.MissingSongSource(cs.source)
 			}

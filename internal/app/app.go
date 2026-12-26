@@ -336,10 +336,11 @@ type app struct {
 	smokedAt         time.Time          // the progress bar's smoke was last painted
 	pageGlass        pageGlass          // the cover the cover backgrounds show, as it changes
 	windowMaterial   mygo.Vibrancy
+	compatDisplay    bool         // settings.CompatDisplay, as this run started with it
 	flat             flatMaterial // the material where it is one color (page_flat.go)
 	flatSoon         bool         // the start is over, and flat may be read
 	flatRead         int          // counts its readings
-	scenesWarm       bool         // the shaders of the backdrops are being made ready (shader_warm.go)
+	scenes           sceneWarm    // the shaders of the backdrops, as they are made ready (shader_warm.go)
 	flatDisplay      uintptr      // the display it was read for
 	npArt            *artwork     // the cover whose colors Now Playing shows
 	npCoverState     coverState   // the cover of Now Playing, as it is tilted and flicked
@@ -536,6 +537,7 @@ func Run() error {
 		close(ready)
 	}()
 	mygo.App.WhenReady(func() {
+		catchCrashes() // App.Run had them written to the framework's log
 		a.settings = loadSettings()
 		if isolatedProfile {
 			a.settings.GlobalKeys = false
@@ -547,6 +549,7 @@ func Run() error {
 		a.applyUpdateChannel()
 		a.applyOutput()
 		a.settings.applyAppearance()
+		a.useCompatDisplay()
 		a.loadFont()
 		a.npPane = a.lyricsPaneChosen()
 		// Before the window: on Windows it lays out its content as it is
@@ -631,6 +634,7 @@ func Run() error {
 			// Started at login, as the listener asked: to the tray.
 			Hidden: startHidden,
 		})
+		a.keepGlass()
 		a.setMenu()
 		if isolatedProfile {
 			quitWithParent()

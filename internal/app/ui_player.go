@@ -640,7 +640,7 @@ func (a *app) playerBarIn(liquid, floats bool) {
 	} else {
 		bar.Style(style.PaddingX(20))
 	}
-	fore := ui.LiveOpacity(a.npFore)
+	fore := ui.LiveOpacity(now(a.npFore))
 	side := func(need func(barRoom) float32) style.Attr {
 		return style.Of(style.Basis(0), style.Align(style.Center), style.Gap(barToolGap), fore,
 			style.Grow(func() float32 { return b2f(room().centered) }), style.MinWidth(func() float32 { return need(room()) }))

@@ -517,3 +517,30 @@ func TestAIDJFrequencyAndDuckSettingsUI(t *testing.T) {
 		t.Fatalf("AIDJFrequency=%q after clicking 高频, want %q", a.settings.AIDJFrequency, aidjFreqHigh)
 	}
 }
+
+// Release builds of this fork keep plugin management and install entries visible
+// so new listeners can install companion plugins such as cloudy-netease-aidj.
+func TestAIDJReleaseShowsPlugins(t *testing.T) {
+	was := appVersion
+	appVersion = func() string { return "1.5.5" }
+	t.Cleanup(func() { appVersion = was })
+
+	a := bundledApp(t)
+	if !a.showsPlugins() {
+		t.Fatal("expected fork release build to keep showsPlugins() true")
+	}
+	tt := ui.NewTester(a.view, 1200, 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.login.open, a.login.pick = true, music.NetEase
+	a.redraw()
+	settle(tt)
+	if !tt.HasText("添加插件…") {
+		t.Fatalf("login window missing 添加插件… in fork 1.5.5 release: %q", tt.Texts())
+	}
+	a.login.open = false
+	a.openSettings()
+	settle(tt)
+	if _, ok := tt.Find("设置分类：插件"); !ok {
+		t.Fatal("settings missing 设置分类：插件 in fork 1.5.5 release")
+	}
+}

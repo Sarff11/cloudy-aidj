@@ -479,7 +479,7 @@ func anFloor(s float32) float32 { return min(0.85, 1.4*s) }
 
 // analysisPane fills Now Playing with the analysis of tr playing; calm,
 // its buttons fade.
-func (a *app) analysisPane(tr func() *music.Track, art func() *artwork, accent func() style.Color, w, h func() float32, calm func() float32) {
+func (a *app) analysisPane(tr func() *music.Track, accent func() style.Color, w, h func() float32, calm func() float32) {
 	top := topBar() + npTabsHeight + 16
 	// What the composition is built for: it is made anew as this changes,
 	// and only then.
@@ -493,7 +493,7 @@ func (a *app) analysisPane(tr func() *music.Track, art func() *artwork, accent f
 		return layout{s, tall, max(anW, min(anWMost, (w()-96)/s)),
 			a.settings.glassIn(sceneAnalysis), a.settings.frosted(sceneAnalysis)}
 	}, func(l layout) {
-		a.analysisView(tr, art, accent, calm, l.s, l.tall, l.W,
+		a.analysisView(tr, accent, calm, l.s, l.tall, l.W,
 			func() float32 { return (w() - l.W*l.s) / 2 },
 			func() float32 { return top + max(0, (h()-top-l.tall*l.s)/2) })
 	})
@@ -501,7 +501,7 @@ func (a *app) analysisPane(tr func() *music.Track, art func() *artwork, accent f
 
 // analysisView is the composition of analysisPane at scale s, tall high and
 // W wide, its corner at x0, y0.
-func (a *app) analysisView(tr func() *music.Track, art func() *artwork, accent func() style.Color, calm func() float32, s, tall, W float32, x0, y0 func() float32) {
+func (a *app) analysisView(tr func() *music.Track, accent func() style.Color, calm func() float32, s, tall, W float32, x0, y0 func() float32) {
 	pl := a.pl
 	fl := anFloor(s)
 	textW, _, _ := anCols(W)
@@ -556,7 +556,7 @@ func (a *app) analysisView(tr func() *music.Track, art func() *artwork, accent f
 			if st.sleeveTrack != key && st.sleeveTrack != (music.TrackKey{}) && sleeve.Valid() {
 				dir = float32(stepDir(st.sleeveAt, at, len(order)))
 				// The one going leaves this way.
-				sleeve.Style(style.Exit(style.X(-dir*S(anCover)*0.5), style.Scale(0.92)))
+				sleeve.Style(style.Exit(style.Opacity(0), style.X(-dir*S(anCover)*0.5), style.Scale(0.92)))
 				if !ui.Untrack(ui.Current().Preferences).ReduceMotion {
 					st.outAt = ui.Current().Now()
 				}
@@ -568,26 +568,32 @@ func (a *app) analysisView(tr func() *music.Track, art func() *artwork, accent f
 		// glass, blurring it as it went.
 		ui.Box().Key("an-sleeves").Style(at(anSleeveX, 0, anRecX+anRecD, anCover)).Children(func() {
 			by(id, func(key music.TrackKey) {
-				// The sleeve going draws its record as it was, still.
-				var bmp *ui.Bitmap
+				// Its own song's cover, from the moment it comes until it is
+				// gone: the one the backdrop shows is the last song's until this
+				// one's has loaded. The sleeve going draws its record as it was,
+				// still.
+				own := staying(tr)
+				pic := a.picture(coverOf{
+					url:   func() string { return own().Album.ImageURL },
+					px:    just(600),
+					same:  func() any { return a.trackCoverKey(own()) },
+					small: 120,
+				})
 				going := func() bool { return key != st.sleeveTrack }
-				look := func() {
-					if !going() {
-						bmp = bitmap(art())
-					}
-				}
 				sleeve = ui.Box().Style(at(0, 0, anRecX+anRecD, anCover),
-					ui.Animate(&ui.Transition{Animation: coverSlide, Pose: true, Colors: true}),
-					style.Enter(style.X(dir*S(anCover)*0.5), style.Scale(0.92)), style.Exit(style.Scale(0.92)))
+					ui.Animate(&ui.Transition{Animation: coverSlide, Opacity: true, Pose: true, Colors: true}),
+					style.Exit(style.Opacity(0), style.Scale(0.92)))
+				if dir != 0 {
+					sleeve.Style(style.Enter(style.Opacity(0), style.X(dir*S(anCover)*0.5), style.Scale(0.92)))
+				}
 				sleeve.Children(func() {
 					record := ui.Box().Key("an-record").Style(at(anRecX, anRecY, anRecD, anRecD))
 					record.Draw(func(p *ui.Painter, r ui.Rect) {
-						look()
-						st.record(p, r, bmp, pl.Playing(), going(), s)
+						st.record(p, r, ui.Untrack(pic.Get), pl.Playing(), going(), s)
 					})
 					cover := ui.Box().Key("an-cover").Style(at(0, 0, anCover, anCover)).Label("专辑封面")
 					cover.Draw(func(p *ui.Painter, r ui.Rect) {
-						look()
+						bmp := ui.Untrack(pic.Get)
 						p.Shadow(r, S(22), 0, S(16), S(40), 0, style.RGBA(0, 0, 0, 0.42))
 						if bmp == nil {
 							p.Fill(r, white.Alpha(0.08), S(22))
@@ -595,7 +601,7 @@ func (a *app) analysisView(tr func() *music.Track, art func() *artwork, accent f
 						}
 						p.Clip(r, S(22), func() { p.Image(bmp, r, ui.Cover) })
 					})
-					reads := func() { art(); pl.Playing() }
+					reads := func() { pic.Get(); pl.Playing() }
 					redrawn(record, reads)
 					redrawn(cover, reads)
 				})

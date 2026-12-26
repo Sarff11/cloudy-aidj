@@ -18,6 +18,37 @@ func installedSource(id string) bool {
 	return err == nil
 }
 
+// showsPlugins reports whether the app speaks of plugins and of other
+// sources. A release does not: NetEase, which it carries, is all it has, and
+// more are to come. The previews do, for who makes and tries plugins, and so
+// does a release with another plugin installed, for it to be turned off or
+// removed.
+// forkAlwaysShowPlugins keeps plugin management and install links visible in
+// Sarff11/cloudy-aidj release builds so new users can install companion
+// plugins such as Sarff11/cloudy-netease-aidj. Upstream release-wording tests
+// toggle this false via runsVersion.
+var forkAlwaysShowPlugins = true
+
+func (a *app) showsPlugins() bool {
+	if forkAlwaysShowPlugins || !isRelease(appVersion()) {
+		return true
+	}
+	for id, p := range a.plugins.installed {
+		if id != music.NetEase || !p.Info().Official {
+			return true
+		}
+	}
+	return false
+}
+
+// accountsTitle is what the login window and the way to it are called.
+func (a *app) accountsTitle() string {
+	if a.showsPlugins() {
+		return "音源账号"
+	}
+	return "账号"
+}
+
 func (a *app) missingPage(r route) string {
 	if a.plugins.installed == nil {
 		return ""
@@ -63,18 +94,30 @@ func (a *app) missingPage(r route) string {
 	if ok {
 		return ""
 	}
-	return "还没有可用音源，装一个插件才能" + action
+	return a.missingSource(action)
+}
+
+// missingSource says that there is no source to do action with.
+func (a *app) missingSource(action string) string {
+	if a.showsPlugins() {
+		return "还没有可用音源，装一个插件才能" + action
+	}
+	return "网易云音乐没有准备好，暂时不能" + action
 }
 
 func (a *app) addSourceButton() {
-	ui.Button("添加音源").OnClick(func() {
+	label := "添加音源"
+	if !a.showsPlugins() {
+		label = "去首页重试"
+	}
+	ui.Button(label).OnClick(func() {
 		a.npComments, a.more.social.out = false, false
 		a.open(route{page: pageHome})
 	})
 }
 
 func accountSourceName() string {
-	if !installedSource(accountSource()) {
+	if !installedSource(accountSource()) && !isRelease(appVersion()) {
 		return "音源"
 	}
 	return sourceName(accountSource())
