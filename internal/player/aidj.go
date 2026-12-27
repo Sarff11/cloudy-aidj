@@ -164,10 +164,22 @@ func (c *djIntroCache) prefetch(intro *music.DJIntro) {
 	}()
 }
 
-// ClearDJCache drops all in-memory Douhua intro MP3 bytes and invalidates any
-// in-flight prefetches (e.g. on sign-out or account change).
+// ClearDJCache drops all in-memory Douhua intro MP3 bytes, strips ephemeral
+// Track.DJIntro metadata from the live queue/current track, and invalidates
+// any in-flight prefetches or preloads (e.g. on sign-out or account change).
 func (p *Player) ClearDJCache() {
+	p.djGen++
 	p.djCache.clear()
+	for i := range p.queue {
+		p.queue[i].DJIntro = nil
+	}
+	if p.track != nil {
+		p.track.DJIntro = nil
+	}
+	if p.pre != nil {
+		p.pre.discard()
+		p.pre = nil
+	}
 }
 
 // WarmDJIntro pre-downloads the MP3 segments of intro into the in-memory cache
@@ -184,6 +196,9 @@ func (p *Player) wantDJCompanion(t music.Track) bool {
 // wantIntroFor reports whether track t should play a companion intro overlay,
 // honoring any quiet-song gap configured by DJIntroGap.
 func (p *Player) wantIntroFor(t music.Track) bool {
+	if p.DJCompanion != nil && !p.DJCompanion() {
+		return false
+	}
 	if p.djSkipLeft > 0 {
 		return false
 	}
@@ -227,6 +242,9 @@ func (p *Player) PrefetchDJIntros() {
 // manual Next skips and natural track transitions start commentary at once.
 func (p *Player) prefetchDJIntros() {
 	if len(p.order) == 0 {
+		return
+	}
+	if p.DJCompanion != nil && !p.DJCompanion() {
 		return
 	}
 	companion := p.DJCompanion != nil && p.DJCompanion()
@@ -672,19 +690,24 @@ func (o *djOverlay) SetPosition(frame int64) error {
 	var cb func()
 	o.mu.Lock()
 	if !o.done {
-		diff := frame - o.pos
-		if diff < 0 {
-			diff = -diff
-		}
-		voiceEnd := o.leadFrames + o.voiceFrames
-		if diff > int64(o.rate/2) || frame >= voiceEnd {
+		if o.cancelFrame >= 0 {
 			o.cancelStartGain = o.musicGainAtLocked(o.pos)
 			o.cancelFrame = frame
-			o.voice = nil
-			if !o.notified {
-				o.notified = true
-				o.speaking.Store(false)
-				cb = o.onVoiceDone
+		} else {
+			diff := frame - o.pos
+			if diff < 0 {
+				diff = -diff
+			}
+			voiceEnd := o.leadFrames + o.voiceFrames
+			if diff > int64(o.rate/2) || frame >= voiceEnd {
+				o.cancelStartGain = o.musicGainAtLocked(o.pos)
+				o.cancelFrame = frame
+				o.voice = nil
+				if !o.notified {
+					o.notified = true
+					o.speaking.Store(false)
+					cb = o.onVoiceDone
+				}
 			}
 		}
 	}
@@ -797,6 +820,7 @@ func (p *Player) CancelDJOverlay() {
 // crossfade/automix transition so a toggle of Douhua companion takes effect
 // cleanly on the very next song transition without leaving an orphaned fade.
 func (p *Player) DropPreload() {
+	p.djGen++
 	if p.pre != nil {
 		p.pre.discard()
 		p.pre = nil

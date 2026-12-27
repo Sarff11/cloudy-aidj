@@ -143,12 +143,18 @@ func (a *app) radioFeed(name string) func(got func([]music.Track)) {
 				}
 				tracks = playable(more)
 			}
+			aidjGen := a.aidjCacheGen()
 			if len(tracks) > 0 && a.aidjEnabledAtomic() {
 				ctx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
 				tracks = a.enrichAIDJTracks(ctx, tracks)
 				cancel()
 			}
-			a.post(func() { got(tracks) })
+			a.post(func() {
+				if !a.aidjEnabled() || a.aidjCacheGen() != aidjGen {
+					stripTrackDJIntros(tracks)
+				}
+				got(tracks)
+			})
 		}()
 	}
 }
@@ -302,6 +308,7 @@ func (a *app) startHeartMode() {
 		var more []music.Track
 		var songs []music.Track
 		var err error
+		aidjGen := a.aidjCacheGen()
 		if seed != nil {
 			id := seed.ID
 			more, err = heartMode(id, id, pid.ID)
@@ -327,6 +334,10 @@ func (a *app) startHeartMode() {
 			if seed == nil || err != nil {
 				a.toast = "心动模式暂时无法开启，请稍后再试"
 				return
+			}
+			if !a.aidjEnabled() || a.aidjCacheGen() != aidjGen {
+				seed.DJIntro = nil
+				stripTrackDJIntros(songs)
 			}
 			if fromPlaying && a.pl.Current() != nil && a.pl.Current().Key() == seed.Key() {
 				a.pl.RadioFrom(heartRadio, songs, a.radioFeed(heartRadio))

@@ -36,6 +36,7 @@ type preload struct {
 	info    *Stream
 	s       stream
 	djIntro *djVoicePCM
+	djGen   uint64
 	err     error
 
 	words *lyricsLoad
@@ -93,6 +94,7 @@ func (p *Player) startPreload(at int) {
 		audio: make(chan struct{}), words: p.startLyrics(t), art: make(chan struct{}), started: make(chan struct{})}
 	n.starting, n.stopStarting = context.WithCancel(context.Background())
 	p.pre = n
+	n.djGen = p.djGen
 	wantIntro := p.wantIntroFor(t)
 	if p.smart() && !wantIntro {
 		go n.measureStart(p.Beats, p.Stems)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -543,4 +544,119 @@ func TestAIDJReleaseShowsPlugins(t *testing.T) {
 	if _, ok := tt.Find("设置分类：插件"); !ok {
 		t.Fatal("settings missing 设置分类：插件 in fork 1.5.5 release")
 	}
+}
+
+func TestAIDJResetStripsLiveQueueAndInFlightRadio(t *testing.T) {
+	origFM := personalFM
+	origFetch := fetchCompanionIntros
+	defer func() {
+		personalFM = origFM
+		fetchCompanionIntros = origFetch
+	}()
+
+	intro := &music.DJIntro{AudioURL: "https://aidj.music.126.net/live.mp3", Voice: music.DouhuaTimbreKey}
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+
+	// Seed live queue and current track with ephemeral DJIntro metadata.
+	tr := namedSong(7001, "Live Song")
+	tr.DJIntro = intro
+	a.pl.Cue([]music.Track{tr})
+	if a.pl.Current() == nil || !a.pl.Current().HasDJIntro() {
+		t.Fatal("expected cued track to carry DJIntro before reset")
+	}
+	a.resetAIDJ()
+	if cur := a.pl.Current(); cur != nil && cur.DJIntro != nil {
+		t.Fatalf("expected resetAIDJ to strip current track DJIntro, got %+v", cur.DJIntro)
+	}
+	if q := a.pl.Queue(); len(q) != 1 || q[0].DJIntro != nil {
+		t.Fatalf("expected resetAIDJ to strip queued track DJIntro, got %+v", q)
+	}
+
+	// In-flight radioFeed strips DJIntro if AI DJ is disabled before post runs.
+	a.settings.AIDJ = true
+	a.syncAIDJEnabled()
+	a.aidj.cache.recordOK(time.Now())
+	personalFM = func(string) ([]music.Track, error) {
+		return []music.Track{namedSong(7002, "Radio Song")}, nil
+	}
+	fetched := make(chan struct{}, 1)
+	fetchCompanionIntros = func(context.Context, []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		select {
+		case fetched <- struct{}{}:
+		default:
+		}
+		return map[music.Ref]*music.DJIntro{
+			{Source: music.NetEase, ID: "7002"}: intro,
+		}, nil
+	}
+	posts := make(chan func(), 4)
+	a.postHook = func(fn func()) { posts <- fn }
+	gotCh := make(chan []music.Track, 1)
+	a.radioFeed(fmRadio(music.FMDefault))(func(ts []music.Track) { gotCh <- ts })
+	select {
+	case <-fetched:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for fetchCompanionIntros")
+	}
+	var postFn func()
+	select {
+	case postFn = <-posts:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for radioFeed post")
+	}
+	a.disableAIDJ()
+	postFn()
+	var got []music.Track
+	select {
+	case got = <-gotCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for radioFeed callback")
+	}
+	if len(got) != 1 || got[0].DJIntro != nil {
+		t.Fatalf("expected stale radioFeed DJIntro stripped after disableAIDJ, got %+v", got)
+	}
+}
+
+func TestAIDJFrequencyAtomicSnapshotRaceFree(t *testing.T) {
+	origFetch := fetchCompanionIntros
+	defer func() { fetchCompanionIntros = origFetch }()
+	fetchCompanionIntros = func(context.Context, []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		return map[music.Ref]*music.DJIntro{}, nil
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.useAIDJ()
+	a.postHook = func(func()) {}
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for n := 0; ; n++ {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = a.aidjBatchSize()
+					_ = a.aidjMissTTLDuration()
+					_ = a.aidjIntroFor(context.Background(), namedSong(int64(9500+id*100+n%5), "Race"))
+				}
+			}
+		}(i)
+	}
+	freqs := []string{aidjFreqLow, aidjFreqNormal, aidjFreqHigh}
+	for i := 0; i < 40; i++ {
+		a.setAIDJFrequency(freqs[i%len(freqs)])
+	}
+	close(stop)
+	wg.Wait()
 }

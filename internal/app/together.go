@@ -534,7 +534,7 @@ func (a *app) togetherLeft(end togetherEnd) {
 	t := &a.together
 	a.togetherStop()
 	t.in, t.room, t.open, t.unstable = false, together.Room{}, false, false
-	a.syncAIDJEnabled()
+	a.resumeAIDJAfterTogether()
 	t.told, t.them = togetherTold{}, togetherTold{}
 	t.toldTrack, t.opening, t.localOnly = nil, false, false
 	t.invited = nil

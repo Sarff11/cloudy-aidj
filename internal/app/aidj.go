@@ -81,6 +81,23 @@ const (
 	aidjFreqHigh   = "high"
 )
 
+const (
+	aidjFreqCodeNormal int32 = iota
+	aidjFreqCodeLow
+	aidjFreqCodeHigh
+)
+
+func aidjFreqCode(freq string) int32 {
+	switch freq {
+	case aidjFreqLow:
+		return aidjFreqCodeLow
+	case aidjFreqHigh:
+		return aidjFreqCodeHigh
+	default:
+		return aidjFreqCodeNormal
+	}
+}
+
 type aidjStatusKind int
 
 const (
@@ -112,6 +129,7 @@ type djIntroOrderItem struct {
 
 type aidjIntroCache struct {
 	enabled atomic.Bool
+	freq    atomic.Int32
 	mu      sync.Mutex
 	gen     uint64
 	entries map[music.Ref]*djIntroSlot
@@ -167,14 +185,14 @@ func (a *app) aidjFreqIndex() int {
 }
 
 func (a *app) aidjBatchSize() int {
-	if a.aidjFreqMode() == aidjFreqHigh {
+	if a.aidjFreqAtomic() == aidjFreqCodeHigh {
 		return 1
 	}
 	return aidjBatchMax
 }
 
 func (a *app) aidjMissTTLDuration() time.Duration {
-	if a.aidjFreqMode() == aidjFreqHigh {
+	if a.aidjFreqAtomic() == aidjFreqCodeHigh {
 		return aidjHighMissTTL
 	}
 	return aidjMissTTL
@@ -195,6 +213,10 @@ func (a *app) setAIDJFrequency(freq string) {
 		return
 	}
 	a.settings.AIDJFrequency = freq
+	if a.aidj.cache == nil {
+		a.aidj.cache = &aidjIntroCache{}
+	}
+	a.aidj.cache.freq.Store(aidjFreqCode(freq))
 	a.changed()
 	if a.pl != nil {
 		a.pl.ResetDJSkip()
@@ -321,7 +343,7 @@ func (a *app) useAIDJ() {
 	a.pl.DJIntroGap = a.aidjIntroGap
 }
 
-// syncAIDJEnabled mirrors the main-thread companion state into an atomic flag
+// syncAIDJEnabled mirrors the main-thread companion state into atomic flags
 // so background player/fetch goroutines never race on UI fields.
 func (a *app) syncAIDJEnabled() bool {
 	on := a.settings.AIDJ && a.profile != nil && !a.inTogether()
@@ -329,7 +351,34 @@ func (a *app) syncAIDJEnabled() bool {
 		a.aidj.cache = &aidjIntroCache{}
 	}
 	a.aidj.cache.enabled.Store(on)
+	a.aidj.cache.freq.Store(aidjFreqCode(a.settings.AIDJFrequency))
 	return on
+}
+
+// aidjFreqAtomic reports the last synced frequency code safely from any goroutine.
+func (a *app) aidjFreqAtomic() int32 {
+	if a.aidj.cache == nil {
+		return aidjFreqCodeNormal
+	}
+	return a.aidj.cache.freq.Load()
+}
+
+// aidjCacheGen returns the current cache generation to discard stale in-flight lookups.
+func (a *app) aidjCacheGen() uint64 {
+	c := a.aidj.cache
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	gen := c.gen
+	c.mu.Unlock()
+	return gen
+}
+
+func stripTrackDJIntros(tracks []music.Track) {
+	for i := range tracks {
+		tracks[i].DJIntro = nil
+	}
 }
 
 // aidjEnabled reports whether Douhua AI companion is currently active for the
@@ -389,6 +438,16 @@ func (a *app) pauseAIDJForTogether() {
 	if a.pl != nil {
 		a.pl.CancelDJOverlay()
 		a.pl.DropPreload()
+	}
+}
+
+// resumeAIDJAfterTogether restores companion state when leaving a Together room
+// and refreshes preloaded tracks so intros resume cleanly.
+func (a *app) resumeAIDJAfterTogether() {
+	a.syncAIDJEnabled()
+	if a.aidjEnabled() && a.pl != nil {
+		a.pl.DropPreload()
+		a.pl.PrefetchDJIntros()
 	}
 }
 
@@ -670,7 +729,7 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 							delete(c.entries, ref)
 						}
 						c.mu.Unlock()
-					} else if !stale && slot.intro != nil && pl != nil {
+					} else if !stale && c.enabled.Load() && slot.intro != nil && pl != nil {
 						pl.WarmDJIntro(slot.intro)
 					}
 				}

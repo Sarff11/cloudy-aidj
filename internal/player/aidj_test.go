@@ -351,3 +351,103 @@ func TestDJOverlayCustomDuckGainAndSkipCadence(t *testing.T) {
 		t.Fatal("expected wantIntroFor true after ResetDJSkip")
 	}
 }
+
+func TestDJCompanionRecheckClearCacheAndBackwardSeekAfterCancel(t *testing.T) {
+	// Pre-attached DJIntro is honored when DJCompanion is nil (standalone),
+	// but suppressed as soon as DJCompanion() reports false.
+	intro := &music.DJIntro{AudioURL: "https://aidj.music.126.net/pre.mp3", Voice: music.DouhuaTimbreKey}
+	tr := music.Track{Source: music.NetEase, ID: "300", Name: "Pre", Duration: 180_000, DJIntro: intro}
+	p := New(func(fn func()) { fn() })
+	if !p.wantIntroFor(tr) {
+		t.Fatal("expected pre-attached DJIntro honored when DJCompanion is nil")
+	}
+	on := false
+	p.DJCompanion = func() bool { return on }
+	if p.wantIntroFor(tr) {
+		t.Fatal("expected wantIntroFor false when DJCompanion is off even with pre-attached DJIntro")
+	}
+
+	// ClearDJCache bumps djGen, strips DJIntro from live queue/track, and discards preload.
+	p.queue = []music.Track{tr}
+	p.order = []int{0}
+	p.track = &p.queue[0]
+	preCh := make(chan struct{})
+	close(preCh)
+	preCtx, preCancel := context.WithCancel(context.Background())
+	p.pre = &preload{cancel: preCancel, audio: preCh, words: nil, stopStarting: func() {}}
+	genBefore := p.djGen
+	p.ClearDJCache()
+	if p.djGen == genBefore {
+		t.Fatal("expected ClearDJCache to bump djGen")
+	}
+	if p.queue[0].DJIntro != nil || p.track.DJIntro != nil || p.pre != nil {
+		t.Fatalf("expected ClearDJCache to strip queue/track intros and discard preload: q=%v t=%v pre=%v", p.queue[0].DJIntro, p.track.DJIntro, p.pre)
+	}
+	if preCtx.Err() == nil {
+		t.Fatal("expected discarded preload context to be cancelled")
+	}
+
+	// opened must not attach djOverlay when introGen is stale or DJCompanion is off.
+	on = true
+	p2 := New(func(fn func()) { fn() })
+	p2.DJCompanion = func() bool { return on }
+	p2.queue = []music.Track{tr}
+	p2.order = []int{0}
+	p2.at = 0
+	p2.track = &p2.queue[0]
+	voicePCM := &djVoicePCM{samples: make([]float32, 2000), rate: 1000, gainDB: -4.0}
+	openStub := func() *stubConstDecoder {
+		return &stubConstDecoder{rate: 1000, total: 5000, sample: 0.5}
+	}
+	// Case 1: DJCompanion turned off before opened runs.
+	on = false
+	staleGen := p2.djGen
+	p2.opened(1, tr, &Stream{}, &streamStub{dec: openStub()}, voicePCM, staleGen, nil, 0, 1, 0)
+	if p2.djOverlay != nil {
+		t.Fatal("opened attached djOverlay even though DJCompanion was off")
+	}
+	p2.stop()
+	// Case 2: djGen bumped (e.g. ClearDJCache/DropPreload) before opened runs.
+	on = true
+	p2.djGen++
+	p2.opened(2, tr, &Stream{}, &streamStub{dec: openStub()}, voicePCM, staleGen, nil, 0, 1, 0)
+	if p2.djOverlay != nil {
+		t.Fatal("opened attached djOverlay for stale djGen")
+	}
+	p2.stop()
+
+	// Backward seek after cancel resets cancelFrame so gain restores cleanly.
+	const rate = 1000
+	dec := &stubConstDecoder{rate: rate, total: 5000, sample: 0.5}
+	ov := newDJOverlay(dec, &djVoicePCM{samples: make([]float32, rate*2), rate: rate, gainDB: -4.0}, 1.0, false, nil)
+	if _, err := ov.Read(make([]float32, 400*2)); err != nil {
+		t.Fatalf("Read before cancel: %v", err)
+	}
+	if !ov.cancel() {
+		t.Fatal("expected cancel to report active voiceover")
+	}
+	if err := ov.SetPosition(0); err != nil {
+		t.Fatalf("SetPosition(0) after cancel: %v", err)
+	}
+	restored := make([]float32, 400*2)
+	if _, err := ov.Read(restored); err != nil {
+		t.Fatalf("Read after backward seek: %v", err)
+	}
+	if math.Abs(float64(restored[350*2]-0.5)) > 0.005 {
+		t.Fatalf("sample after backward seek cancel ramp = %.4f, want 0.5000", restored[350*2])
+	}
+}
+
+type streamStub struct {
+	dec *stubConstDecoder
+}
+
+func (s *streamStub) SampleRate() int                    { return s.dec.SampleRate() }
+func (s *streamStub) Channels() int                      { return s.dec.Channels() }
+func (s *streamStub) Len() int64                         { return s.dec.Len() }
+func (s *streamStub) Read(dst []float32) (int, error)    { return s.dec.Read(dst) }
+func (s *streamStub) SetPosition(frame int64) error      { return s.dec.SetPosition(frame) }
+func (s *streamStub) Close() error                       { return nil }
+func (s *streamStub) source() (*download, *spectrum) {
+	return &download{dropView: func() {}}, nil
+}
