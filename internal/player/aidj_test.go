@@ -442,12 +442,12 @@ type streamStub struct {
 	dec *stubConstDecoder
 }
 
-func (s *streamStub) SampleRate() int                    { return s.dec.SampleRate() }
-func (s *streamStub) Channels() int                      { return s.dec.Channels() }
-func (s *streamStub) Len() int64                         { return s.dec.Len() }
-func (s *streamStub) Read(dst []float32) (int, error)    { return s.dec.Read(dst) }
-func (s *streamStub) SetPosition(frame int64) error      { return s.dec.SetPosition(frame) }
-func (s *streamStub) Close() error                       { return nil }
+func (s *streamStub) SampleRate() int                 { return s.dec.SampleRate() }
+func (s *streamStub) Channels() int                   { return s.dec.Channels() }
+func (s *streamStub) Len() int64                      { return s.dec.Len() }
+func (s *streamStub) Read(dst []float32) (int, error) { return s.dec.Read(dst) }
+func (s *streamStub) SetPosition(frame int64) error   { return s.dec.SetPosition(frame) }
+func (s *streamStub) Close() error                    { return nil }
 func (s *streamStub) source() (*download, *spectrum) {
 	return &download{dropView: func() {}}, nil
 }
