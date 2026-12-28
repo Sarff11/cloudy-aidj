@@ -128,12 +128,14 @@ type djIntroOrderItem struct {
 }
 
 type aidjIntroCache struct {
-	enabled atomic.Bool
-	freq    atomic.Int32
-	mu      sync.Mutex
-	gen     uint64
-	entries map[music.Ref]*djIntroSlot
-	order   []djIntroOrderItem
+	enabled     atomic.Bool
+	freq        atomic.Int32
+	mu          sync.Mutex
+	gen         uint64
+	fetchCtx    context.Context
+	fetchCancel context.CancelFunc
+	entries     map[music.Ref]*djIntroSlot
+	order       []djIntroOrderItem
 
 	status           aidjStatusKind
 	lastOK           time.Time
@@ -141,6 +143,44 @@ type aidjIntroCache struct {
 	lastErrAt        time.Time
 	consecutiveFails int
 	cooldownUntil    time.Time
+}
+
+func (c *aidjIntroCache) fetchContextLocked() context.Context {
+	if c.fetchCtx == nil {
+		c.fetchCtx, c.fetchCancel = context.WithCancel(context.Background())
+	}
+	return c.fetchCtx
+}
+
+func (c *aidjIntroCache) cancelInFlight() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.gen++
+	if c.fetchCancel != nil {
+		c.fetchCancel()
+		c.fetchCtx, c.fetchCancel = nil, nil
+	}
+	for ref, slot := range c.entries {
+		select {
+		case <-slot.done:
+		default:
+			delete(c.entries, ref)
+		}
+	}
+	kept := 0
+	for _, item := range c.order {
+		if c.entries[item.ref] == item.slot {
+			c.order[kept] = item
+			kept++
+		}
+	}
+	for i := kept; i < len(c.order); i++ {
+		c.order[i] = djIntroOrderItem{}
+	}
+	c.order = c.order[:kept]
+	c.mu.Unlock()
 }
 
 // aidjState keeps the in-memory Douhua companion cache pointer and verification
@@ -363,24 +403,6 @@ func (a *app) aidjFreqAtomic() int32 {
 	return a.aidj.cache.freq.Load()
 }
 
-// aidjCacheGen returns the current cache generation to discard stale in-flight lookups.
-func (a *app) aidjCacheGen() uint64 {
-	c := a.aidj.cache
-	if c == nil {
-		return 0
-	}
-	c.mu.Lock()
-	gen := c.gen
-	c.mu.Unlock()
-	return gen
-}
-
-func stripTrackDJIntros(tracks []music.Track) {
-	for i := range tracks {
-		tracks[i].DJIntro = nil
-	}
-}
-
 // aidjEnabled reports whether Douhua AI companion is currently active for the
 // signed-in listener. Must only be called on the UI main goroutine.
 func (a *app) aidjEnabled() bool {
@@ -411,6 +433,10 @@ func (a *app) resetAIDJ() {
 		c.enabled.Store(false)
 		c.mu.Lock()
 		c.gen++
+		if c.fetchCancel != nil {
+			c.fetchCancel()
+			c.fetchCtx, c.fetchCancel = nil, nil
+		}
 		c.entries = nil
 		c.order = nil
 		c.status = aidjStatusUnknown
@@ -435,6 +461,7 @@ func (a *app) pauseAIDJForTogether() {
 	a.aidj.verifyGen++
 	a.aidj.verifying = false
 	a.syncAIDJEnabled()
+	a.aidj.cache.cancelInFlight()
 	if a.pl != nil {
 		a.pl.CancelDJOverlay()
 		a.pl.DropPreload()
@@ -574,6 +601,7 @@ func (a *app) disableAIDJ() {
 	a.aidj.verifying = false
 	a.settings.AIDJ = false
 	a.syncAIDJEnabled()
+	a.aidj.cache.cancelInFlight()
 	a.settings.save()
 	if a.pl != nil {
 		a.pl.CancelDJOverlay()
@@ -615,6 +643,10 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 	newSlots := map[music.Ref]*djIntroSlot{}
 
 	c.mu.Lock()
+	if !c.enabled.Load() {
+		c.mu.Unlock()
+		return slots
+	}
 	if nowTime.Before(c.cooldownUntil) {
 		// Silent degradation during backoff: serve fresh hits from cache if any,
 		// and return immediately without blocking playback on a failing endpoint.
@@ -628,6 +660,7 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 		return slots
 	}
 	batchGen := c.gen
+	batchCtx := c.fetchContextLocked()
 	if c.entries == nil {
 		c.entries = map[music.Ref]*djIntroSlot{}
 	}
@@ -656,7 +689,7 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 		c.order[0] = djIntroOrderItem{}
 		c.order = c.order[1:]
 		evicted++
-		if newSlots[evict.ref] != evict.slot && c.entries[evict.ref] == evict.slot {
+		if c.entries[evict.ref] == evict.slot {
 			delete(c.entries, evict.ref)
 		}
 	}
@@ -675,7 +708,7 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 				chunk := missing[start:end]
 
 				c.mu.Lock()
-				stale := c.gen != batchGen
+				stale := c.gen != batchGen || !c.enabled.Load()
 				c.mu.Unlock()
 				if stale || cooled {
 					doneAt := time.Now()
@@ -685,7 +718,7 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 						slot.at = doneAt
 						close(slot.done)
 						c.mu.Lock()
-						if c.gen == batchGen && c.entries[ref] == slot {
+						if c.entries[ref] == slot {
 							delete(c.entries, ref)
 						}
 						c.mu.Unlock()
@@ -693,13 +726,13 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 					continue
 				}
 
-				reqCtx, cancel := context.WithTimeout(context.Background(), aidjFetchTimeout)
+				reqCtx, cancel := context.WithTimeout(batchCtx, aidjFetchTimeout)
 				intros, err := fetchCompanionIntros(reqCtx, chunk)
 				cancel()
 				doneAt := time.Now()
 
 				c.mu.Lock()
-				stale = c.gen != batchGen
+				stale = c.gen != batchGen || !c.enabled.Load()
 				c.mu.Unlock()
 
 				if !stale {
@@ -722,14 +755,14 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 					}
 					slot.at = doneAt
 					close(slot.done)
-					if err != nil {
-						// Don't pin transient network errors in the miss cache.
+					if err != nil || stale {
+						// Don't pin transient network errors or cancelled fetches in the cache.
 						c.mu.Lock()
-						if c.gen == batchGen && c.entries[ref] == slot {
+						if c.entries[ref] == slot {
 							delete(c.entries, ref)
 						}
 						c.mu.Unlock()
-					} else if !stale && c.enabled.Load() && slot.intro != nil && pl != nil {
+					} else if c.enabled.Load() && slot.intro != nil && pl != nil {
 						pl.WarmDJIntro(slot.intro)
 					}
 				}
@@ -764,43 +797,6 @@ func (a *app) aidjIntroFor(ctx context.Context, tr music.Track) *music.DJIntro {
 	case <-ctx.Done():
 		return nil
 	}
-}
-
-// enrichAIDJTracks attaches verified Douhua intro commentary to a batch of
-// radio tracks (personal FM, official scene roaming, or heart mode) in one
-// fast batched API request when Douhua companion is enabled.
-func (a *app) enrichAIDJTracks(ctx context.Context, tracks []music.Track) []music.Track {
-	if len(tracks) == 0 || !a.aidjEnabledAtomic() {
-		return tracks
-	}
-	need := make([]music.Track, 0, len(tracks))
-	for _, t := range tracks {
-		if !t.Ref().IsZero() && !t.IsEpisode() && t.LocalPath == "" && !t.HasDJIntro() {
-			need = append(need, t)
-		}
-	}
-	if len(need) == 0 {
-		return tracks
-	}
-	slots := a.aidjFetchBatch(need)
-	for i := range tracks {
-		if tracks[i].HasDJIntro() {
-			continue
-		}
-		slot := slots[tracks[i].Ref()]
-		if slot == nil {
-			continue
-		}
-		select {
-		case <-slot.done:
-			if slot.intro != nil {
-				tracks[i].DJIntro = slot.intro
-			}
-		case <-ctx.Done():
-			return tracks
-		}
-	}
-	return tracks
 }
 
 // djIcon draws the NetEase mobile-style private DJ glyph: five curved soundwave

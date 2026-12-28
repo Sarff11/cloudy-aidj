@@ -135,23 +135,27 @@ func TestAIDJNilPlayerSafetyAndCacheCompaction(t *testing.T) {
 	a.disableAIDJ()
 	a.resetAIDJ()
 
-	// Cache eviction zeroes old slots and compacts backing slice.
+	// Cache eviction zeroes old slots, compacts backing slice, and strictly bounds entries.
+	a.settings.AIDJ = true
+	a.syncAIDJEnabled()
 	a.aidj.cache.mu.Lock()
 	a.aidj.cache.order = make([]djIntroOrderItem, 0, aidjCacheMax*4)
 	a.aidj.cache.mu.Unlock()
-	tracks := make([]music.Track, aidjCacheMax+16)
-	for i := range tracks {
-		tracks[i] = namedSong(int64(1000+i), fmt.Sprintf("Song %d", i))
-	}
-	slots := a.aidjFetchBatch(tracks)
-	for _, slot := range slots {
-		<-slot.done
-	}
-	a.aidj.cache.mu.Lock()
-	gotLen, gotCap := len(a.aidj.cache.order), cap(a.aidj.cache.order)
-	a.aidj.cache.mu.Unlock()
-	if gotLen != aidjCacheMax || gotCap > aidjCacheMax*2 {
-		t.Fatalf("cache order len=%d cap=%d, want len=%d cap<=%d", gotLen, gotCap, aidjCacheMax, aidjCacheMax*2)
+	for round := 0; round < 3; round++ {
+		tracks := make([]music.Track, aidjCacheMax+16)
+		for i := range tracks {
+			tracks[i] = namedSong(int64(1000+round*100+i), fmt.Sprintf("Song %d-%d", round, i))
+		}
+		slots := a.aidjFetchBatch(tracks)
+		for _, slot := range slots {
+			<-slot.done
+		}
+		a.aidj.cache.mu.Lock()
+		gotLen, gotCap, gotEntries := len(a.aidj.cache.order), cap(a.aidj.cache.order), len(a.aidj.cache.entries)
+		a.aidj.cache.mu.Unlock()
+		if gotLen != aidjCacheMax || gotCap > aidjCacheMax*2 || gotEntries > aidjCacheMax {
+			t.Fatalf("round %d: cache order len=%d cap=%d entries=%d, want len=%d cap<=%d entries<=%d", round+1, gotLen, gotCap, gotEntries, aidjCacheMax, aidjCacheMax*2, aidjCacheMax)
+		}
 	}
 }
 
@@ -236,7 +240,9 @@ func TestAIDJRadioOfficialSceneAndHeartPick(t *testing.T) {
 		gotModes <- mode
 		return []music.Track{namedSong(5001, "Rainy Night")}, nil
 	}
+	var fetchCalls atomic.Int32
 	fetchCompanionIntros = func(ctx context.Context, tracks []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		fetchCalls.Add(1)
 		out := map[music.Ref]*music.DJIntro{}
 		for _, tr := range tracks {
 			out[tr.Ref()] = &music.DJIntro{
@@ -268,11 +274,18 @@ func TestAIDJRadioOfficialSceneAndHeartPick(t *testing.T) {
 
 	select {
 	case ts := <-gotTracks:
-		if len(ts) != 1 || !ts[0].HasDJIntro() || ts[0].DJIntro.Voice != music.DouhuaTimbreKey {
-			t.Fatalf("expected enriched Douhua intro on scene track, got %+v", ts)
+		if len(ts) != 1 {
+			t.Fatalf("expected 1 scene track, got %+v", ts)
+		}
+		intro := a.aidjIntroFor(context.Background(), ts[0])
+		if intro == nil || intro.Voice != music.DouhuaTimbreKey {
+			t.Fatalf("expected prefetched Douhua intro for scene track, got %+v", intro)
+		}
+		if got := fetchCalls.Load(); got != 1 {
+			t.Fatalf("fetchCalls = %d, want 1 (reused async prefetch)", got)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for enriched tracks")
+		t.Fatal("timed out waiting for scene tracks")
 	}
 
 	// heartPick honors active accountSource().
@@ -576,7 +589,7 @@ func TestAIDJResetStripsLiveQueueAndInFlightRadio(t *testing.T) {
 		t.Fatalf("expected resetAIDJ to strip queued track DJIntro, got %+v", q)
 	}
 
-	// In-flight radioFeed strips DJIntro if AI DJ is disabled before post runs.
+	// In-flight radioFeed delivers tracks immediately and disableAIDJ cancels stale fetch.
 	a.settings.AIDJ = true
 	a.syncAIDJEnabled()
 	a.aidj.cache.recordOK(time.Now())
@@ -584,10 +597,21 @@ func TestAIDJResetStripsLiveQueueAndInFlightRadio(t *testing.T) {
 		return []music.Track{namedSong(7002, "Radio Song")}, nil
 	}
 	fetched := make(chan struct{}, 1)
-	fetchCompanionIntros = func(context.Context, []music.Track) (map[music.Ref]*music.DJIntro, error) {
+	release := make(chan struct{})
+	canceled := make(chan struct{}, 1)
+	fetchCompanionIntros = func(ctx context.Context, _ []music.Track) (map[music.Ref]*music.DJIntro, error) {
 		select {
 		case fetched <- struct{}{}:
 		default:
+		}
+		select {
+		case <-ctx.Done():
+			select {
+			case canceled <- struct{}{}:
+			default:
+			}
+			return nil, ctx.Err()
+		case <-release:
 		}
 		return map[music.Ref]*music.DJIntro{
 			{Source: music.NetEase, ID: "7002"}: intro,
@@ -600,15 +624,23 @@ func TestAIDJResetStripsLiveQueueAndInFlightRadio(t *testing.T) {
 	select {
 	case <-fetched:
 	case <-time.After(3 * time.Second):
+		close(release)
 		t.Fatal("timed out waiting for fetchCompanionIntros")
 	}
 	var postFn func()
 	select {
 	case postFn = <-posts:
 	case <-time.After(3 * time.Second):
+		close(release)
 		t.Fatal("timed out waiting for radioFeed post")
 	}
 	a.disableAIDJ()
+	close(release)
+	select {
+	case <-canceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("expected disableAIDJ to cancel in-flight fetch context")
+	}
 	postFn()
 	var got []music.Track
 	select {
@@ -617,7 +649,96 @@ func TestAIDJResetStripsLiveQueueAndInFlightRadio(t *testing.T) {
 		t.Fatal("timed out waiting for radioFeed callback")
 	}
 	if len(got) != 1 || got[0].DJIntro != nil {
-		t.Fatalf("expected stale radioFeed DJIntro stripped after disableAIDJ, got %+v", got)
+		t.Fatalf("expected radioFeed track delivered without stale DJIntro, got %+v", got)
+	}
+	if gotIntro := a.aidjIntroFor(context.Background(), got[0]); gotIntro != nil {
+		t.Fatalf("expected aidjIntroFor nil after disableAIDJ, got %+v", gotIntro)
+	}
+}
+
+func TestAIDJNonBlockingFMAndDisableStopsChunks(t *testing.T) {
+	origFM, origFetch := personalFM, fetchCompanionIntros
+	defer func() {
+		personalFM, fetchCompanionIntros = origFM, origFetch
+	}()
+
+	// 1. Slow intro fetch must not delay FM track delivery.
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.AIDJ = true
+	a.profile = &music.Account{ID: "7", Name: "Listener"}
+	a.pl = nil
+	a.useAIDJ()
+	a.postHook = func(fn func()) { fn() }
+
+	personalFM = func(string) ([]music.Track, error) {
+		return []music.Track{namedSong(8101, "Fast Song")}, nil
+	}
+	fetchCompanionIntros = func(ctx context.Context, _ []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(3400 * time.Millisecond):
+			return nil, nil
+		}
+	}
+	start := time.Now()
+	gotCh := make(chan int, 1)
+	a.radioFeed(fmRadio(music.FMDefault))(func(ts []music.Track) { gotCh <- len(ts) })
+	select {
+	case n := <-gotCh:
+		if n != 1 || time.Since(start) > 500*time.Millisecond {
+			t.Fatalf("FM delivery n=%d elapsed=%s, want n=1 and <500ms", n, time.Since(start))
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for non-blocking FM delivery")
+	}
+	a.disableAIDJ()
+
+	// 2. High-freq batch stops remaining chunks immediately on disableAIDJ.
+	b := newTestApp()
+	b.settings = defaultSettings()
+	b.settings.AIDJ = true
+	b.settings.AIDJFrequency = aidjFreqHigh
+	b.profile = &music.Account{ID: "7", Name: "Listener"}
+	b.useAIDJ()
+	b.postHook = func(func()) {}
+
+	started, release := make(chan struct{}), make(chan struct{})
+	calls := make(chan string, 3)
+	fetchCompanionIntros = func(ctx context.Context, ts []music.Track) (map[music.Ref]*music.DJIntro, error) {
+		calls <- ts[0].ID
+		if ts[0].ID == "8201" {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return nil, nil
+	}
+	slots := b.aidjFetchBatch([]music.Track{namedSong(8201, "A"), namedSong(8202, "B"), namedSong(8203, "C")})
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("first chunk did not start")
+	}
+	b.disableAIDJ()
+	close(release)
+	for _, s := range slots {
+		select {
+		case <-s.done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("slot remained open after disableAIDJ")
+		}
+	}
+	if len(calls) != 1 {
+		t.Fatalf("calls=%d after disableAIDJ, want 1", len(calls))
+	}
+	if status, _, _, _ := b.aidj.cache.snapshot(); status == aidjStatusDegraded {
+		t.Fatalf("cancelled fetch on disableAIDJ should not mark status degraded")
 	}
 }
 

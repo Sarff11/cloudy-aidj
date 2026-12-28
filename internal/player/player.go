@@ -847,6 +847,7 @@ func (p *Player) Seek(t time.Duration) {
 		p.pending = t
 		return
 	}
+	p.CancelDJOverlay()
 	// Moved, it plays on as it is: an end set to fade out, or a beginning
 	// fading in, was of where it was.
 	p.disarm()

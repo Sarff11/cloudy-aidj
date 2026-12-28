@@ -483,27 +483,29 @@ func (p *Player) openWithDJIntro(ctx context.Context, t music.Track, level strin
 // full level when commentary ends (or when the listener seeks away).
 type djOverlay struct {
 	audio.Decoder
-	rate          int
-	voiceGain     float32
-	duckGain      float64
-	openFrames    int64
-	leadFrames    int64
-	voiceFrames   int64
-	restoreFrames int64
-	fadeInVoice   int64
-	fadeOutVoice  int64
-	cancelRamp    int64
-	onVoiceDone   func()
+	rate            int
+	voiceGain       float32
+	duckGain        float64
+	openFrames      int64
+	leadFrames      int64
+	voiceFrames     int64
+	restoreFrames   int64
+	fadeInVoice     int64
+	fadeOutVoice    int64
+	cancelRamp      int64
+	cancelVoiceRamp int64
+	onVoiceDone     func()
 
 	speaking atomic.Bool
 
-	mu              sync.Mutex
-	voice           []float32
-	pos             int64
-	cancelFrame     int64
-	cancelStartGain float64
-	done            bool
-	notified        bool
+	mu               sync.Mutex
+	voice            []float32
+	pos              int64
+	cancelFrame      int64
+	cancelVoiceStart int64
+	cancelStartGain  float64
+	done             bool
+	notified         bool
 }
 
 func newDJOverlay(base audio.Decoder, intro *djVoicePCM, songGain float64, normalized bool, onVoiceDone func()) *djOverlay {
@@ -533,21 +535,24 @@ func newDJOverlayWithDuck(base audio.Decoder, intro *djVoicePCM, songGain float6
 	r := float64(targetRate)
 	leadFrames := max(int64(math.Round(djIntroLeadSec*r)), 1)
 	openFrames := min(int64(math.Round(djIntroOpenSec*r)), leadFrames-1)
+	cancelRamp := max(int64(math.Round(djIntroCancelSec*r)), 1)
 	ov := &djOverlay{
-		Decoder:       base,
-		rate:          targetRate,
-		voice:         voice,
-		voiceGain:     float32(vg),
-		duckGain:      clampDJDuckGain(duckGain),
-		openFrames:    max(openFrames, 0),
-		leadFrames:    leadFrames,
-		voiceFrames:   voiceFrames,
-		restoreFrames: max(int64(math.Round(djIntroRestoreSec*r)), 1),
-		fadeInVoice:   int64(math.Round(djVoiceFadeInSec * r)),
-		fadeOutVoice:  int64(math.Round(djVoiceFadeOutSec * r)),
-		cancelRamp:    max(int64(math.Round(djIntroCancelSec*r)), 1),
-		cancelFrame:   -1,
-		onVoiceDone:   onVoiceDone,
+		Decoder:          base,
+		rate:             targetRate,
+		voice:            voice,
+		voiceGain:        float32(vg),
+		duckGain:         clampDJDuckGain(duckGain),
+		openFrames:       max(openFrames, 0),
+		leadFrames:       leadFrames,
+		voiceFrames:      voiceFrames,
+		restoreFrames:    max(int64(math.Round(djIntroRestoreSec*r)), 1),
+		fadeInVoice:      int64(math.Round(djVoiceFadeInSec * r)),
+		fadeOutVoice:     int64(math.Round(djVoiceFadeOutSec * r)),
+		cancelRamp:       cancelRamp,
+		cancelVoiceRamp:  min(max(int64(math.Round(djVoiceFadeOutSec*r)), 1), cancelRamp),
+		cancelFrame:      -1,
+		cancelVoiceStart: -1,
+		onVoiceDone:      onVoiceDone,
 	}
 	ov.speaking.Store(voiceFrames > 0)
 	return ov
@@ -585,6 +590,19 @@ func (o *djOverlay) active() bool {
 	return o != nil && o.speaking.Load()
 }
 
+func (o *djOverlay) voiceEnvAtLocked(vIdx int64) float32 {
+	vEnv := float32(1.0)
+	if o.fadeInVoice > 0 && vIdx < o.fadeInVoice {
+		vEnv = float32(vIdx) / float32(o.fadeInVoice)
+	}
+	if rem := o.voiceFrames - vIdx; o.fadeOutVoice > 0 && rem < o.fadeOutVoice {
+		if e := float32(rem) / float32(o.fadeOutVoice); e < vEnv {
+			vEnv = e
+		}
+	}
+	return vEnv
+}
+
 func (o *djOverlay) Read(dst []float32) (int, error) {
 	n, err := o.Decoder.Read(dst)
 	frames := n / 2
@@ -609,12 +627,31 @@ func (o *djOverlay) Read(dst []float32) (int, error) {
 			if dt >= o.cancelRamp {
 				o.done = true
 				o.voice = nil
+				o.cancelVoiceStart = -1
 				break
 			}
 			u := float64(dt) / float64(o.cancelRamp)
 			g := float32(o.cancelStartGain + (1.0-o.cancelStartGain)*(0.5-0.5*math.Cos(math.Pi*u)))
-			dst[2*i] *= g
-			dst[2*i+1] *= g
+			mL := dst[2*i] * g
+			mR := dst[2*i+1] * g
+			if o.voice != nil && o.cancelVoiceStart >= 0 && dt < o.cancelVoiceRamp {
+				vIdx := o.cancelVoiceStart + dt
+				if vIdx >= 0 && vIdx < o.voiceFrames {
+					vEnv := o.voiceEnvAtLocked(vIdx)
+					fade := float32(0.5 + 0.5*math.Cos(math.Pi*float64(dt)/float64(o.cancelVoiceRamp)))
+					vg := o.voiceGain * vEnv * fade
+					mL = softLimit(mL + o.voice[2*vIdx]*vg)
+					mR = softLimit(mR + o.voice[2*vIdx+1]*vg)
+				} else {
+					o.voice = nil
+					o.cancelVoiceStart = -1
+				}
+			} else if o.voice != nil {
+				o.voice = nil
+				o.cancelVoiceStart = -1
+			}
+			dst[2*i] = mL
+			dst[2*i+1] = mR
 			continue
 		}
 		switch {
@@ -624,15 +661,7 @@ func (o *djOverlay) Read(dst []float32) (int, error) {
 			dst[2*i+1] *= g
 		case f < voiceEnd && o.voice != nil:
 			vIdx := f - o.leadFrames
-			vEnv := float32(1.0)
-			if o.fadeInVoice > 0 && vIdx < o.fadeInVoice {
-				vEnv = float32(vIdx) / float32(o.fadeInVoice)
-			}
-			if rem := o.voiceFrames - vIdx; o.fadeOutVoice > 0 && rem < o.fadeOutVoice {
-				if e := float32(rem) / float32(o.fadeOutVoice); e < vEnv {
-					vEnv = e
-				}
-			}
+			vEnv := o.voiceEnvAtLocked(vIdx)
 			vg := o.voiceGain * vEnv
 			duck := float32(o.duckGain)
 			mL := dst[2*i] * duck
@@ -693,16 +722,19 @@ func (o *djOverlay) SetPosition(frame int64) error {
 		if o.cancelFrame >= 0 {
 			o.cancelStartGain = o.musicGainAtLocked(o.pos)
 			o.cancelFrame = frame
+			o.voice = nil
+			o.cancelVoiceStart = -1
 		} else {
 			diff := frame - o.pos
 			if diff < 0 {
 				diff = -diff
 			}
 			voiceEnd := o.leadFrames + o.voiceFrames
-			if diff > int64(o.rate/2) || frame >= voiceEnd {
+			if diff > int64(o.rate/20) || frame >= voiceEnd {
 				o.cancelStartGain = o.musicGainAtLocked(o.pos)
 				o.cancelFrame = frame
 				o.voice = nil
+				o.cancelVoiceStart = -1
 				if !o.notified {
 					o.notified = true
 					o.speaking.Store(false)
@@ -730,7 +762,12 @@ func (o *djOverlay) cancel() bool {
 	if !o.done && o.cancelFrame < 0 {
 		o.cancelStartGain = o.musicGainAtLocked(o.pos)
 		o.cancelFrame = o.pos
-		o.voice = nil
+		if o.voice != nil && o.pos >= o.leadFrames && o.pos < o.leadFrames+o.voiceFrames {
+			o.cancelVoiceStart = o.pos - o.leadFrames
+		} else {
+			o.cancelVoiceStart = -1
+			o.voice = nil
+		}
 		if !o.notified {
 			o.notified = true
 			wasSpeaking = o.speaking.Swap(false)
@@ -748,6 +785,7 @@ func (o *djOverlay) Close() error {
 	o.mu.Lock()
 	o.done = true
 	o.voice = nil
+	o.cancelVoiceStart = -1
 	o.speaking.Store(false)
 	o.mu.Unlock()
 	if c, ok := o.Decoder.(interface{ Close() error }); ok {

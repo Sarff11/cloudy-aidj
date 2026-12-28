@@ -438,6 +438,63 @@ func TestDJCompanionRecheckClearCacheAndBackwardSeekAfterCancel(t *testing.T) {
 	}
 }
 
+func TestDJOverlayCancelVoiceFadeAndShortSeekCancel(t *testing.T) {
+	const rate = 1000
+	voice := make([]float32, rate*4)
+	for i := range voice {
+		voice[i] = 0.4
+	}
+	// Cancel keeps voice fading smoothly instead of dropping to 0 on sample 0.
+	ov := newDJOverlay(&stubConstDecoder{rate: rate, total: rate * 5, sample: 0}, &djVoicePCM{samples: voice, rate: rate}, 1, false, nil)
+	buf := make([]float32, 2*700)
+	if _, err := ov.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	last := buf[len(buf)-1]
+	ov.cancel()
+	if _, err := ov.Read(buf[:2*251]); err != nil {
+		t.Fatal(err)
+	}
+	if buf[0] <= 0.1 || buf[0] > last+0.01 {
+		t.Fatalf("cancel first sample = %.4f, want smooth continuation from %.4f", buf[0], last)
+	}
+	if buf[2*45] != 0 || buf[2*250] != 0 {
+		t.Fatalf("expected voice faded out after cancelVoiceRamp: mid=%.4f final=%.4f", buf[2*45], buf[2*250])
+	}
+	if !ov.done || ov.voice != nil {
+		t.Fatalf("expected overlay done and voice released after cancelRamp")
+	}
+
+	// Short forward seek (250ms) cancels overlay; tiny snap (20ms) preserves it.
+	ovSnap := newDJOverlay(&stubConstDecoder{rate: rate, total: rate * 5, sample: 0}, &djVoicePCM{samples: voice, rate: rate}, 1, false, nil)
+	if _, err := ovSnap.Read(make([]float32, 2*700)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ovSnap.SetPosition(720); err != nil {
+		t.Fatal(err)
+	}
+	if !ovSnap.active() {
+		t.Fatal("tiny 20ms decoder correction should keep overlay active")
+	}
+	if err := ovSnap.SetPosition(950); err != nil {
+		t.Fatal(err)
+	}
+	if ovSnap.active() {
+		t.Fatal("250ms seek should cancel overlay")
+	}
+
+	// User Player.Seek cancels an active overlay even for short jumps.
+	p, _ := gaplessPlayer(t)
+	changes := 0
+	p.Changed = func() { changes++ }
+	ovUser := newDJOverlay(&stubConstDecoder{rate: rate, total: rate * 5, sample: 0}, &djVoicePCM{samples: voice, rate: rate}, 1, false, nil)
+	p.djOverlay = ovUser
+	p.Seek(100 * time.Millisecond)
+	if p.DJOverlayActive() || changes == 0 {
+		t.Fatalf("expected Player.Seek to cancel active overlay: active=%v changes=%d", p.DJOverlayActive(), changes)
+	}
+}
+
 type streamStub struct {
 	dec *stubConstDecoder
 }
