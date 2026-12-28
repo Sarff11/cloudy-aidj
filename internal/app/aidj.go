@@ -701,6 +701,7 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 	if len(missing) > 0 {
 		pl := a.pl
 		batchSize := a.aidjBatchSize()
+		fetchFn := fetchCompanionIntros
 		go func() {
 			cooled := false
 			for start := 0; start < len(missing); start += batchSize {
@@ -727,7 +728,7 @@ func (a *app) aidjFetchBatch(tracks []music.Track) map[music.Ref]*djIntroSlot {
 				}
 
 				reqCtx, cancel := context.WithTimeout(batchCtx, aidjFetchTimeout)
-				intros, err := fetchCompanionIntros(reqCtx, chunk)
+				intros, err := fetchFn(reqCtx, chunk)
 				cancel()
 				doneAt := time.Now()
 
