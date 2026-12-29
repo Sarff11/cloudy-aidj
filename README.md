@@ -182,4 +182,4 @@ go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar
 
 ## 贡献者
 
-- [OpenAI Codex](https://openai.com/codex/) 整理了[客户端插件开发指南](docs/plugins.zh-CN.md)和[私人 DJ 音源插件](https://github.com/Sarff11/cloudy-netease-aidj)的文档入口。
+- [OpenAI Codex](https://github.com/codex) 整理了[客户端插件开发指南](docs/plugins.zh-CN.md)和[私人 DJ 音源插件](https://github.com/Sarff11/cloudy-netease-aidj)的文档入口。
