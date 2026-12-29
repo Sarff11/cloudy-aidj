@@ -179,3 +179,7 @@ go test -count=1 ./internal/app -run 'TestAIDJ|TestRoam|TestPlugin|TestPlayerBar
 
 - **云端自动同步**：[.github/workflows/sync-upstream.yml](.github/workflows/sync-upstream.yml) 每日检测上游新版本、保留本仓库更新源与文档、执行 `go vet` 与 `-race` 并发测试，并自动发布 Windows 安装包。
 - **旧版备份**：迁移前的 1.5.2 单体版本已完整保留在 Git 标签 `v1.5.2`。
+
+## 贡献者
+
+- [OpenAI Codex](https://openai.com/codex/) 整理了[客户端插件开发指南](docs/plugins.zh-CN.md)和[私人 DJ 音源插件](https://github.com/Sarff11/cloudy-netease-aidj)的文档入口。
