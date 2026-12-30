@@ -741,6 +741,9 @@ func (a *app) playlistTop() {
 			// it (#108). On a pane of its own: the songs scroll under it.
 			bar := ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Margin(0, 0, 0, 8), s.Padding(4), s.Height(36), ui.LiveOpacity(k))
 			a.pane(bar, 20, false)
+			size, beside := bar.Size(), a.perfOf().beside
+			ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) { beside.Set(w) })
+			ui.OnCleanup(func() { beside.Set(0) })
 			if a.motion == motionFull {
 				bar.Style(ui.LivePose(func() s.Transform { return s.Transform{Y: 6 * (1 - k())} }))
 			}

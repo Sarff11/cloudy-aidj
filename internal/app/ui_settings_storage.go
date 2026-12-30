@@ -35,9 +35,19 @@ const (
 	shelfH                   = 118
 )
 
+// shelfRoom is how many megabytes a full shelf stands for: the limit, or, for
+// a cache with none, the largest there is to choose, most. Without it the
+// shelf of a cache of 31 GB stood empty.
+func shelfRoom(limitMB, most int) int {
+	if limitMB == cacheUnlimited {
+		return most
+	}
+	return limitMB
+}
+
 // shelf is a cache on its shelf: what stands on it, what it comes to of its
-// limit, that limit to choose, and 清除, which asks again.
-func (k *settingsKit) shelf(key, label, tip string, usedNow func() int64, limitMB func() int, records bool, limits []string, chosen func() int, pick func(i int), clear func()) {
+// room (shelfRoom), the limit to choose, and 清除, which asks again.
+func (k *settingsKit) shelf(key, label, tip string, usedNow func() int64, roomMB func() int, records bool, limits []string, chosen func() int, pick func(i int), clear func()) {
 	k.block(label+"上限 已用 清除 占用空间", func() {
 		a, ink := k.a, k.ink
 		first := k.rows == 1
@@ -46,11 +56,11 @@ func (k *settingsKit) shelf(key, label, tip string, usedNow func() int64, limitM
 			n = shelfRecords
 		}
 		full := func() float32 {
-			used, limit := usedNow(), limitMB()
-			if used <= 0 || limit <= 0 {
+			used, room := usedNow(), roomMB()
+			if used <= 0 || room <= 0 {
 				return 0
 			}
-			full := int(math.Ceil(float64(used) / float64(int64(limit)<<20) * float64(n)))
+			full := int(math.Ceil(float64(used) / float64(int64(room)<<20) * float64(n)))
 			return float32(max(1, min(full, n)))
 		}
 		words := now(func() string {
@@ -58,7 +68,7 @@ func (k *settingsKit) shelf(key, label, tip string, usedNow func() int64, limitM
 			switch {
 			case used < 0:
 				return "正在计算…"
-			case limitMB() == 0:
+			case roomMB() == 0:
 				return cacheAmount(used) + "，已关闭"
 			}
 			return cacheAmount(used)
@@ -161,7 +171,7 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 			}
 			return 2
 		}
-		k.shelf("cache", "歌曲缓存", "听过的歌保存在本机，再听不用等也不耗流量；满了先删最久没听的，下载的歌不算在里面", func() int64 { return a.cacheUsed }, func() int { return s.CacheMB }, true, labels, chosen, func(i int) {
+		k.shelf("cache", "歌曲缓存", "听过的歌保存在本机，再听不用等也不耗流量；满了先删最久没听的，下载的歌不算在里面", func() int64 { return a.cacheUsed }, func() int { return shelfRoom(s.CacheMB, cacheMost) }, true, labels, chosen, func(i int) {
 			s.CacheMB = cacheLimits[i].mb
 			a.changed()
 			a.applyCacheLimit()
@@ -179,7 +189,7 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 				}
 				return 2
 			}
-			k.shelf("other-cache", "图片缓存", "专辑封面、头像等图片保存在本机，翻页和下次启动时不用重新下载", func() int64 { return a.otherUsed }, func() int { return s.OtherCacheMB }, false, labels, chosen, func(i int) {
+			k.shelf("other-cache", "图片缓存", "专辑封面、头像等图片保存在本机，翻页和下次启动时不用重新下载", func() int64 { return a.otherUsed }, func() int { return shelfRoom(s.OtherCacheMB, otherCacheMost) }, false, labels, chosen, func(i int) {
 				s.OtherCacheMB = otherCacheLimits[i].mb
 				a.changed()
 				a.applyOtherCacheLimit()

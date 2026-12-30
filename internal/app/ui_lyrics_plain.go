@@ -9,8 +9,8 @@ import (
 
 // plainLyrics shows lyrics without times, as a file's tags may carry them
 // (lyrics.IsPlain): all of them alike, to scroll through, none lit and
-// none followed, at size, centered when center.
-func (a *app) plainLyrics(lines []lyrics.Line, size func() float32, center bool) {
+// none followed, at size, centered when center. It returns what scrolls.
+func (a *app) plainLyrics(lines []lyrics.Line, size func() float32, center bool) ui.Element {
 	align := s.Start
 	if center {
 		align = s.Center
@@ -28,4 +28,5 @@ func (a *app) plainLyrics(lines []lyrics.Line, size func() float32, center bool)
 			}
 		})
 	})
+	return scroll
 }

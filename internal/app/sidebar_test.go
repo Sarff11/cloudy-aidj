@@ -50,6 +50,37 @@ func TestSidebarPlaylistExpand(t *testing.T) {
 	}
 }
 
+// A playlist glides from the release even when the last move was a row away.
+func TestSidebarPlaylistLastStep(t *testing.T) {
+	a := mineApp(t, 8)
+	a.motion = motionFull
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	tt := ui.NewTester(a.view, 1200, 1200)
+	settle(tt)
+	const label = "拖动排序 歌单 3"
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("missing grip")
+	}
+	step := a.sideStep()
+	p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.Press(p, 0)
+	tt.MoveTo(ui.Point{X: p.X, Y: p.Y + 1.2*step})
+	tt.Frame()
+	tt.Release(ui.Point{X: p.X, Y: p.Y + 1.65*step})
+	start, _ := tt.Find(label)
+	tt.Advance(64 * time.Millisecond)
+	tt.Frame()
+	mid, _ := tt.Find(label)
+	settle(tt)
+	end, _ := tt.Find(label)
+	// Release itself advances the tester. The grip must already be past the
+	// last move, between the release and the destination, and keep going.
+	if start.Y < r.Y+1.65*step-1 || abs32(end.Y-r.Y-2*step) > 1 || mid.Y <= start.Y || mid.Y >= end.Y {
+		t.Fatalf("step %v: grip moved from %v to %v, %v, then %v", step, r.Y, start.Y, mid.Y, end.Y)
+	}
+}
+
 // A drag can bring a formerly hidden playlist to the top without disturbing liked songs or the main page order.
 func TestSidebarPlaylistDragKeepsOrder(t *testing.T) {
 	a := mineApp(t, 12)

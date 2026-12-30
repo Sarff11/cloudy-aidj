@@ -32,6 +32,11 @@ picture to a page, of what it sets, and calm rows after it.
   tints the window and the sidebar a little), or the cover's
   (`AccentCover`). Nothing else may set a fixed accent color. The settings'
   switches take the cover color a little greyer.
+- The logo at the top of the sidebar (`side_logo.go`) takes two hues of the
+  cover, at lightnesses of our own that read on the sidebar, not the accent: gray
+  for a cover of no color, the icon's own colors with nothing playing. It stands
+  in one row with the search field, over the pages' icons; the app's name is not
+  written there.
 - `onDark` means a surface that is dark whatever the theme: Now Playing, the
   desktop lyrics, the mini window. Every pane, menu and control drawn there
   takes `onDark` and white ink.
@@ -125,7 +130,8 @@ picture to a page, of what it sets, and calm rows after it.
     in the settings too (`k.pick`, `k.pickIcons`), and in a dialog (歌词
     下载's LRC / SRT); more are a value and its ⌄.
   - a value and its ⌄ in a settings row: `k.choose` / `a.valueSelect`; its
-    ⌄ points up where the list opens upward (`selectOpensUp`).
+    ⌄ points down at rest and turns up while the list is open, whichever way
+    that opens (decided 2026-12-29).
   - **Rule** (2026-11-29, the owner): every row of a menu has an icon, or none
     has (`TestMenusHaveIconsOrNone`); what deletes is last, in a group of its
     own, and turns red under the pointer (`danger`).

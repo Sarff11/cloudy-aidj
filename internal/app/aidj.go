@@ -893,7 +893,7 @@ func (a *app) aidjSettingsGroup(k *settingsKit) {
 			}, aidjFreqLabels...)
 		})
 		k.row("人声压低力度", "私人DJ 开口时压低背景音乐的程度，越高人声越突出（默认 72%，对下一首解读生效）", func() {
-			a.settingSlider("人声压低力度", &a.settings.AIDJDuck, true, k.ink)
+			a.settingSlider("人声压低力度", &a.settings.AIDJDuck, 0.72, true, k.ink)
 		})
 	})
 }

@@ -162,6 +162,14 @@ func (a *app) loadDownloads(scan bool) {
 	if a.dl.loaded && !scan {
 		return
 	}
+	a.readDownloads(scan, false)
+}
+
+// rescanDownloads reads the folder as the listener asks for it: every file
+// of theirs, for some tag editors leave a file's time as it was (#855).
+func (a *app) rescanDownloads() { a.readDownloads(true, true) }
+
+func (a *app) readDownloads(scan, fresh bool) {
 	dir, err := a.ensureDownloadFolder()
 	if err != nil {
 		a.dl.loaded, a.dl.err = true, "无法打开下载文件夹"
@@ -182,7 +190,7 @@ func (a *app) loadDownloads(scan bool) {
 		items = nil
 	}
 	if scan || broken || missing {
-		a.scanDownloadsLater(dir, items)
+		a.scanDownloadsLater(dir, items, fresh)
 		return
 	}
 	items = existingDownloads(items)
@@ -196,7 +204,7 @@ func (a *app) loadDownloads(scan bool) {
 // scanDownloadsLater reads the folder away from the window, which shows
 // what the index knew meanwhile, and how far the reading has come: a
 // folder of thousands of songs, NetEase's own, takes a minute.
-func (a *app) scanDownloadsLater(dir string, indexed []download.Item) {
+func (a *app) scanDownloadsLater(dir string, indexed []download.Item, fresh bool) {
 	a.dl.scanGen++
 	gen := a.dl.scanGen
 	known := existingDownloads(slices.Clone(indexed))
@@ -207,7 +215,7 @@ func (a *app) scanDownloadsLater(dir string, indexed []download.Item) {
 	a.dl.scanned = count
 	artDir := a.dl.artDir
 	run := func() ([]download.Item, error) {
-		return scanDownloadFolder(dir, indexed, artDir, func(n, all int) {
+		return scanDownloadFolder(dir, indexed, artDir, fresh, func(n, all int) {
 			count.all.Store(int64(all))
 			count.done.Store(int64(n))
 		})
@@ -262,8 +270,9 @@ func (a *app) scanningDownloads() (bool, int, int) {
 // scanDownloadFolder reads the songs in dir, taking the details of those the
 // index knows and reading the rest from their tags or names, one file at a
 // time, its cover kept in artDir. It runs away from the window: it touches
-// nothing of the app's. progress hears how many of how many it has read.
-func scanDownloadFolder(dir string, indexed []download.Item, artDir string, progress func(done, all int)) ([]download.Item, error) {
+// nothing of the app's. fresh reads the listener's own files again too,
+// whatever the index says. progress hears how many of how many it has read.
+func scanDownloadFolder(dir string, indexed []download.Item, artDir string, fresh bool, progress func(done, all int)) ([]download.Item, error) {
 	byPath := make(map[string]download.Item, len(indexed))
 	for _, it := range indexed {
 		byPath[downloadPathKey(it.Path)] = it
@@ -283,7 +292,8 @@ func scanDownloadFolder(dir string, indexed []download.Item, artDir string, prog
 		info, statErr := os.Stat(path)
 		// Another app wrote its tags since it was read: read again (#347).
 		changed := ok && statErr == nil && !it.ModTime.IsZero() && !it.ModTime.Equal(info.ModTime())
-		if ok && !changed && downloadComplete(it.Track) && (it.Numbered || it.Tagged) && (it.Tagged || it.Matched || it.Keyed) && it.Grouped {
+		known := ok && !changed && downloadComplete(it.Track) && (it.Numbered || it.Tagged) && (it.Tagged || it.Matched || it.Keyed) && it.Grouped
+		if known && (!fresh || it.Level != "") {
 			// The index says all there is: the file need not be read.
 			seen[key] = true
 			it.Path = path
@@ -294,7 +304,9 @@ func scanDownloadFolder(dir string, indexed []download.Item, artDir string, prog
 			}
 			seen[key] = true
 			switch {
-			case !ok || changed && it.Level == "":
+			case known && foundAs(it, *s):
+				it.Path = path
+			case !ok || (changed || known) && it.Level == "":
 				// A file of the listener's, or one whose tags they changed:
 				// what its tags say now. Found on NetEase before, it is
 				// found again, by them (fixDownloads).
@@ -341,6 +353,17 @@ func scanDownloadFolder(dir string, indexed []download.Item, artDir string, prog
 		}
 	}
 	return out, nil
+}
+
+// foundAs reports whether only the index knows which source's song it is,
+// the file s: Cloudy downloaded it, or it was found by its tags, and they
+// still say the same. Read anew, it would lose the song.
+func foundAs(it download.Item, s local.Song) bool {
+	tr := it.Track
+	if tr.Source == music.Local || s.Ref.Source == music.NetEase {
+		return false
+	}
+	return !it.Matched || tr.Name == s.Title && tr.ArtistNames() == s.Artist && (s.Album == "" || tr.Album.Name == s.Album)
 }
 
 // downloadComplete reports whether an index entry has all downloadDetails

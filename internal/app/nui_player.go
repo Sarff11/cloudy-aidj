@@ -373,20 +373,15 @@ func (a *app) nMuteButton(l *live, color func() s.Color) ui.Element {
 	}), just(float32(16)), color, says("静音"), a.did(a.toggleMute))
 }
 
-// nVolumeBar is volumeBar: a slim volume slider, its percent over it while
+// nVolumeBar is volumeBar: a small volume slider, its percent over it while
 // it moves and as moved says.
 func (a *app) nVolumeBar(l *live, width func() float32, color, track, digits, back func() s.Color, moved *nFlash) ui.Element {
+	room := width
+	width = func() float32 { return tickRoom(room()) }
 	v := ui.NewSignal(a.volume)
 	ui.Watch(from(l, func() float64 { return a.volume }), func(now, _ float64) { v.Set(now) })
 	over, held := ui.NewSignal(false), ui.NewSignal(false)
-	hot := func() bool { return over.Get() || held.Get() }
-	thick := ui.AnimateTo(func() float32 {
-		if hot() {
-			return 6
-		}
-		return 4
-	}, ui.Snappy)
-	knob := ui.AnimateTo(func() float32 { return b2f(hot()) }, ui.Snappy)
+	lift, _ := tickHands(over.Get, held.Get)
 	shown := ui.AnimateTo(func() float32 { return b2f(held.Get() || moved.on.Get()) }, ui.Animation{Duration: 220 * time.Millisecond, NonMotion: true})
 	return ui.Box().Style(s.Width(width), s.Height(16)).Children(func() {
 		sl := ui.SliderBase(v, 0, 1).FocusRing(false).Label("音量").OnHover(over.Set).
@@ -401,15 +396,14 @@ func (a *app) nVolumeBar(l *live, width func() float32, color, track, digits, ba
 				moved.touch()
 				l.changed()
 			}).
-			Style(s.Width(width), s.Height(16+2*volumeTouch), s.Position(s.Absolute), s.Top(-volumeTouch), s.Left(0), s.Cursor(s.CursorPointer))
+			Style(s.Width(width), s.Height(16+2*volumeTouch), s.Position(s.Absolute), s.Top(-volumeTouch), s.Left(0), s.PaddingX(tickInset), s.Cursor(s.CursorPointer))
 		sl.Draw(drawn(func(p painter, r ui.Rect) {
-			a.drawVolume(p, r, float32(v.Peek()), thick.Peek(), knob.Peek(), ui.Untrack(color), ui.Untrack(track))
+			a.drawVolume(p, r, float32(v.Peek()), lift.Peek(), ui.Untrack(color), ui.Untrack(track))
 		}))
 		ui.Effect(func() {
 			l.rev.Get()
 			v.Get()
-			thick.Get()
-			knob.Get()
+			lift.Get()
 			sl.Repaint()
 		})
 		label := ui.Text(func() string { return fmt.Sprintf("%d%%", int(v.Get()*100+0.5)) }).PassThrough(true).Style(

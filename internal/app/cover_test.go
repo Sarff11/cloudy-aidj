@@ -127,6 +127,29 @@ func TestCoverSlidesWithTheSong(t *testing.T) {
 	}
 }
 
+// Out of sight, a window moves nothing, and a cover going never gets there:
+// songs that play on must not leave theirs one after another.
+func TestCoversGoingStayFew(t *testing.T) {
+	a, tt, r := coverApp(t)
+	tt.SetPreferences(ui.Preferences{})
+	for range 30 {
+		a.pl.Next()
+		a.redraw()
+		tt.Frame()
+	}
+	if n := len(a.npCoverState.slots.Peek()); n > coversGoing+1 {
+		t.Errorf("%d covers after 30 songs, want at most %d", n, coversGoing+1)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if n := len(a.npCoverState.slots.Peek()); n != 1 {
+		t.Errorf("%d covers once they went, want 1", n)
+	}
+	if r2, _ := tt.Find("专辑封面"); r2.X < r.X-2 || r2.X > r.X+2 {
+		t.Errorf("the cover rests at %v, not %v", r2, r)
+	}
+}
+
 // coverRegionDiff returns the mean per-pixel channel difference inside rect r
 // (in DIPs) between two frames.
 func coverRegionDiff(p, q *image.RGBA, r ui.Rect, scale float32) float64 {

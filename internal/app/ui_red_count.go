@@ -135,11 +135,7 @@ func (a *app) countedHeart(tr func() *music.Track, size float32, color func() st
 		}).Tooltip(liked)
 		ui.Show(notched, func() {
 			notchCount(func() string {
-				st := known()
-				if st.value.Description != "" {
-					return st.value.Description
-				}
-				return count(st.value.Count)
+				return heartBadge(known().value)
 			}, size, func() style.Color {
 				if a.isLiked(tr()) {
 					return red()
@@ -158,6 +154,15 @@ func countSlot(size float32, counted bool) float32 {
 		return size + 16
 	}
 	return 8 + size*countNotchX + 2.5*countFont(size) + 2
+}
+
+// heartBadge is a like count in the heart's notch, as its source words it.
+// NetEase words 1000 to 9999 as 999+, though the number fits: it is shown.
+func heartBadge(v music.RedCount) string {
+	if v.Description != "" && (v.Count < 1000 || v.Count >= 10000) {
+		return v.Description
+	}
+	return count(v.Count)
 }
 
 // countNotchX is where a count starts in its icon's notch, of its size.

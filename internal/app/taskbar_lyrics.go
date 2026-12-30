@@ -17,6 +17,8 @@ import (
 // taskbar's free room (taskbar_host_windows.go puts the window there). Over
 // the pointer, the song's buttons come in over the words; a click on the
 // cover opens the app, a right click its menu, the wheel sets the volume.
+// Held and dragged, by the cover or the words, they go along the taskbar to
+// any of its gaps, and stay there.
 
 // tbState is the taskbar lyrics' window and what places it.
 type tbState struct {
@@ -24,18 +26,145 @@ type tbState struct {
 	scan   *tbScanner
 	layout tbLayout // what the scanner last found
 	want   float32  // how wide the content would be, in DIPs
-	// winW is how wide the window is, in DIPs: as wide as the content at
-	// once as it grows, as it shrinks only once it has (tbView).
-	winW   float32
-	placed tbRect // where the window was put, in the taskbar's pixels
-	over   bool   // the pointer is over it
-	// pausedAt is when the song was paused: the lyrics leave the taskbar
-	// tbPauseHide later, as nothing is sung, unless the pointer is there.
-	pausedAt time.Time
+	placed tbRect   // where the window was put, in the taskbar's pixels
+	// shows is where the lyrics are along the taskbar, or are gliding to, and
+	// reach the part of the window that takes the mouse (tbReach).
+	shows, reach tbSpan
+	settle       *time.Timer // has reach shrink to shows once they are there
 	// widthOf is the song and lyrics want was measured for.
 	widthOf tbWidthKey
 	live    *live
+	drag    tbDrag
 }
+
+// tbDrag is a drag of the lyrics along the taskbar.
+type tbDrag struct {
+	pressed bool  // a press may become one
+	on      bool  // the lyrics are in the pointer's hand, at spot
+	from    int32 // where the press was, in pixels along the screen
+	grab    int32 // how far right of the lyrics' left end
+	spot    tbSpot
+	view    tbDragView
+	ended   time.Time // when a press that dragged ended, which clicks nothing
+}
+
+// tbDragView is what a drag tells the view.
+type tbDragView struct {
+	left func() float32 // where the lyrics' left end shows, in DIPs along the taskbar
+	held func(bool)     // they are being dragged, or no more
+	// moved has them go where the drag has them now, at once, or from where
+	// they showed as they stick to an end of a gap or come off it.
+	moved func(ease bool)
+}
+
+// tbSpan is a stretch along the taskbar, in its pixels.
+type tbSpan struct{ L, R int32 }
+
+// and returns the span over both.
+func (v tbSpan) and(o tbSpan) tbSpan {
+	if v.R <= v.L {
+		return o
+	}
+	return tbSpan{min(v.L, o.L), max(v.R, o.R)}
+}
+
+// tbDragFrom is how far a press goes before it drags, in DIPs.
+const tbDragFrom = 5
+
+// tbRoom returns the room the lyrics have where they were put, and whether
+// they keep to its left end.
+func (a *app) tbRoom() (tbRect, bool) {
+	t, s := &a.tb, &a.settings
+	switch {
+	case t.drag.on:
+		return t.layout.roomAt(t.drag.spot)
+	case s.TaskbarLyricsSide == "custom":
+		return t.layout.roomAt(s.TaskbarLyricsSpot)
+	}
+	return t.layout.roomFor(s.TaskbarLyricsSide)
+}
+
+// setTaskbarSide puts the lyrics on a side, or with "custom" where they were
+// dragged last: where they are, if never.
+func (a *app) setTaskbarSide(side string) {
+	s, l := &a.settings, a.tb.layout
+	if side == "custom" && s.TaskbarLyricsSpot == (tbSpot{}) {
+		if room, left := a.tbRoom(); !left && room.w() > 0 {
+			s.TaskbarLyricsSpot = l.spotAt(room.R, "right")
+		} else {
+			s.TaskbarLyricsSpot = l.spotAt(room.L, "left")
+		}
+	}
+	s.TaskbarLyricsSide = side
+	a.tb.live.changed()
+	a.placeTaskbarLyrics()
+	a.changed()
+}
+
+// tbDragged follows the pointer on the cover or the words: a press that moves
+// takes the lyrics along the taskbar.
+func (a *app) tbDragged(e ui.PointerEvent, view tbDragView) {
+	t := &a.tb
+	d, l := &t.drag, t.layout
+	switch e.Kind {
+	case ui.PointerPress:
+		if e.Button == 0 {
+			*d = tbDrag{pressed: l.ok && len(l.gaps) > 0, from: tbPointer(), view: view}
+		}
+	case ui.PointerMove:
+		at := tbPointer()
+		if d.pressed && max(at-d.from, d.from-at) >= tbPx(tbDragFrom, l.dpi) {
+			x := l.bar.L + tbPx(view.left(), l.dpi)
+			d.pressed, d.on, d.grab, d.spot = false, true, d.from-x, l.spotAt(x, "")
+			view.held(true)
+			a.tbReach()
+		}
+		if !d.on {
+			return
+		}
+		was := d.spot
+		a.tbFollow()
+		stuck := was.Stick != d.spot.Stick && math.Abs(d.spot.At-was.At)*float64(l.bar.w()) < float64(3*tbPx(tbSnap, l.dpi))
+		view.moved(stuck)
+	case ui.PointerRelease, ui.PointerCancel:
+		if e.Kind == ui.PointerRelease && e.Button != 0 {
+			return
+		}
+		if d.on && e.Kind == ui.PointerRelease {
+			a.settings.TaskbarLyricsSpot = d.spot
+			a.settings.TaskbarLyricsSide = "custom"
+			a.changed()
+		}
+		if a.tbLetGo() {
+			a.placeTaskbarLyrics()
+		}
+	}
+}
+
+// tbFollow takes the lyrics being dragged to the pointer, in the layout now.
+func (a *app) tbFollow() {
+	t := &a.tb
+	if t.drag.on && len(t.layout.gaps) > 0 {
+		t.drag.spot = t.layout.dragged(tbPointer(), t.drag.grab, tbPx(t.want, t.layout.dpi))
+	}
+}
+
+// tbLetGo ends a drag, or a press that may become one, and reports whether
+// the lyrics were being dragged: they are where the settings say again.
+func (a *app) tbLetGo() bool {
+	d := &a.tb.drag
+	was := d.on
+	d.pressed, d.on = false, false
+	if was {
+		d.ended = time.Now()
+		d.view.held(false)
+		a.tb.live.changed()
+	}
+	return was
+}
+
+// dropped reports whether the press just ended dragged the lyrics.
+func (d *tbDrag) dropped() bool { return d.on || time.Since(d.ended) < 50*time.Millisecond }
 
 // How the cover and the width change with the song.
 const tbCoverFade = 450 * time.Millisecond
@@ -47,7 +176,12 @@ type tbWidthKey struct {
 	lines int
 }
 
-const tbPauseHide = 10 * time.Second
+// tbSettle is when the lyrics are surely where they glide to (tbGlide), and
+// tbStickEase how they go the last bit to an end they stick to.
+const (
+	tbSettle    = time.Second
+	tbStickEase = 140 * time.Millisecond
+)
 
 // How wide the taskbar lyrics may be, in DIPs: the shortest that still
 // holds the cover, the buttons and a few words; the longest before a line
@@ -65,6 +199,7 @@ func (a *app) applyTaskbarLyrics() {
 		t.scan.stop()
 		t.scan, t.layout = nil, tbLayout{}
 		t.placed = tbRect{}
+		a.tbLetGo()
 		a.dropFloat(&t.win)
 		return
 	}
@@ -72,6 +207,7 @@ func (a *app) applyTaskbarLyrics() {
 		t.scan = startTaskbarScan(func(l tbLayout) {
 			a.post(func() {
 				a.tb.layout = l
+				a.tbFollow()
 				a.tb.live.changed()
 				a.placeTaskbarLyrics()
 			})
@@ -88,24 +224,17 @@ func (a *app) toggleTaskbarLyrics() {
 }
 
 // placeTaskbarLyrics puts the window in the taskbar's room, as wide as its
-// content, or hides it where there is no room or nothing plays.
+// content, or hides it where there is no room. Paused, or with no song, it
+// stays, as the owner wants it (2026-12-29).
 func (a *app) placeTaskbarLyrics() {
 	t := &a.tb
 	l := t.layout
 	if !a.settings.TaskbarLyrics || a.quitting {
 		return
 	}
-	room, left := l.roomFor(a.settings.TaskbarLyricsSide)
-	idle := false
-	if a.pl.Playing() {
-		t.pausedAt = time.Time{}
-	} else if t.pausedAt.IsZero() {
-		t.pausedAt = time.Now()
-		time.AfterFunc(tbPauseHide+100*time.Millisecond, func() { a.post(a.placeTaskbarLyrics) })
-	} else {
-		idle = time.Since(t.pausedAt) >= tbPauseHide && !t.over
-	}
-	if !l.ok || a.pl.Current() == nil || idle || room.w() < tbPx(tbMinW, l.dpi) {
+	room, _ := a.tbRoom()
+	if !l.ok || room.w() < tbPx(tbMinW, l.dpi) {
+		a.tbLetGo() // gone from under the pointer: back where they were
 		if t.win != nil && t.win.IsVisible() {
 			t.win.Hide()
 		}
@@ -125,30 +254,51 @@ func (a *app) placeTaskbarLyrics() {
 		}
 		t.placed = tbRect{}
 	}
-	want := t.winW
-	if want == 0 {
-		want = tbMinW
-	}
-	if !left {
-		// By the tray, as wide as the room, never resized: its right end
-		// stays put, and a window resized shows what it drew before by its
-		// left end for a frame, the buttons a little off. The lyrics glide
-		// in it (tbView).
-		want = tbMaxW
-	}
-	w := min(tbPx(want, l.dpi), room.w())
-	x := room.L
-	if !left {
-		x = room.R - w // by the tray
-	}
-	r := tbRect{L: x - l.bar.L, R: x - l.bar.L + w, B: l.bar.h()}
-	if r != t.placed {
-		t.placed = r
+	// Over all of the taskbar, and never moved in it: what a window shows
+	// comes a frame after its place, so lyrics moved with their window were
+	// off for a frame each time their place in it changed too. They move in
+	// it instead (tbView), and it takes the mouse on them alone (tbReach).
+	if r := (tbRect{R: l.bar.w(), B: l.bar.h()}); r != t.placed {
+		t.placed, t.reach = r, tbSpan{} // no part of it, till the view says where
+		tbClip(hwnd, t.reach, r.h())
 		tbMove(hwnd, r.L, r.T, r.w(), r.h())
-		tbSetOwn(tbRect{L: x, T: l.bar.T, R: x + w, B: l.bar.B})
 	}
+	a.tbReach()
 	if !t.win.IsVisible() {
 		t.win.ShowInactive()
+	}
+}
+
+// tbReach has the window take the mouse, and show, where the lyrics are
+// alone: the rest of the taskbar under it stays the taskbar's. While they are
+// dragged that is anywhere, and while they glide all the way they go.
+func (a *app) tbReach() {
+	t := &a.tb
+	if t.win == nil || t.placed == (tbRect{}) || t.shows.R <= t.shows.L {
+		return
+	}
+	reach := t.reach.and(t.shows)
+	if t.drag.on {
+		reach = tbSpan{R: t.placed.w()}
+	}
+	set := func(v tbSpan) {
+		if v != t.reach {
+			t.reach = v
+			tbClip(t.win.NativeHandle(), v, t.placed.h())
+		}
+	}
+	set(reach)
+	if t.settle != nil {
+		t.settle.Stop()
+	}
+	if reach != t.shows && !t.drag.on {
+		t.settle = time.AfterFunc(tbSettle, func() {
+			a.post(func() {
+				if t.win != nil && !t.drag.on && t.placed != (tbRect{}) {
+					set(t.shows)
+				}
+			})
+		})
 	}
 }
 
@@ -173,6 +323,7 @@ func (a *app) openTaskbarLyrics() {
 	// it: a new window goes in the new taskbar, as the scanner finds it.
 	win.OnClosed(func() {
 		if a.tb.win == win {
+			a.tbLetGo()
 			a.tb.win, a.tb.placed = nil, tbRect{}
 		}
 	})
@@ -287,63 +438,76 @@ func (a *app) tbView() {
 	next := a.nLyricTick(l) // read again as the line changes, not on a clock
 	sh := ui.NewMemo(from(l, func() tbShown { next(); return a.tbLines() }))
 	ink := from(l, a.tbInk)
-	left := ui.NewMemo(from(l, func() bool { _, left := t.layout.roomFor(a.settings.TaskbarLyricsSide); return left }))
+	// Where they are along the taskbar, in DIPs, and which end stays put.
+	type place struct {
+		l, r float32
+		left bool
+	}
+	moved, slip := ui.NewSignal(0), ui.NewAnimated(0, ui.Animation{})
+	in := ui.NewMemo(from(l, func() place {
+		moved.Get()
+		if la := t.layout; la.ok && la.dpi > 0 {
+			room, left := a.tbRoom()
+			dip := func(x int32) float32 { return float32(x-la.bar.L) * 96 / float32(la.dpi) }
+			return place{dip(room.L), dip(room.R), left}
+		}
+		return place{0, tbMaxW, true}
+	}))
+	left := ui.NewMemo(func() bool { return in.Get().left })
 
 	// As wide as the song's longest line, between the shortest and the
-	// longest, gliding there as the song changes; the window, by the
-	// widgets, as wide at once as the lyrics grow, and narrower only once
-	// they have shrunk (by the tray it holds the room: placeTaskbarLyrics).
-	want := ui.NewMemo(from(l, func() float32 {
-		t.want = a.tbWidth()
-		if la := t.layout; la.ok && la.dpi > 0 {
-			// No wider than the room: the buttons at its end stay in it.
-			room, _ := la.roomFor(a.settings.TaskbarLyricsSide)
-			return min(t.want, float32(room.w())*96/float32(la.dpi))
+	// longest, gliding there as the song changes.
+	room := func() float32 { p := in.Get(); return p.r - p.l }
+	longest := ui.NewMemo(from(l, func() float32 { t.want = a.tbWidth(); return t.want }))
+	want := func() float32 { return min(longest.Get(), room()) }
+	glide := ui.AnimateTo(longest.Get, tbGlide)
+	// No wider than the room, at once as that gets narrower: the buttons at
+	// its end stay in it, and what is dragged against an end.
+	wide := func() float32 { return min(glide.Get(), room()) }
+	start := func(w float32) float32 {
+		if p := in.Get(); !p.left {
+			return p.r - w // by the tray
 		}
-		return t.want
-	}))
-	wide := ui.AnimateTo(want.Get, tbGlide)
-	resize := func(w float32) {
-		if w != t.winW {
-			t.winW = w
-			a.post(a.placeTaskbarLyrics)
-		}
+		return in.Get().l
 	}
-	ui.Watch(want.Get, func(w, _ float32) {
-		if w > t.winW {
-			resize(w)
-		}
-	})
-	ui.Watch(func() bool { return math.Abs(float64(wide.Get()-want.Get())) <= 0.5 }, func(there, _ bool) {
-		if there {
-			resize(want.Peek())
-		}
+	at := func() float32 { return start(wide()) + slip.Get() }
+	ui.Watch(func() tbSpan {
+		w, dpi := want(), max(t.layout.dpi, 96)
+		x := start(w)
+		return tbSpan{tbPx(x, dpi), tbPx(x+w, dpi)}
+	}, func(v, _ tbSpan) {
+		a.post(func() { t.shows = v; a.tbReach() })
 	})
 
-	over := ui.NewSignal(false)
-	shown := ui.AnimateTo(func() float32 { return b2f(over.Get()) }, nHover.Animation)
+	over, held := ui.NewSignal(false), ui.NewSignal(false)
+	shown := ui.AnimateTo(func() float32 { return b2f(over.Get() && !held.Get()) }, nHover.Animation)
+	drag := func(e ui.PointerEvent) {
+		a.tbDragged(e, tbDragView{
+			left: func() float32 { return ui.Untrack(at) },
+			held: func(on bool) { held.Set(on) },
+			moved: func(ease bool) {
+				was := ui.Untrack(at)
+				moved.Set(moved.Peek() + 1)
+				if ease {
+					off := was - ui.Untrack(func() float32 { return start(wide()) })
+					slip.Play([]ui.Keyframe{{Value: off}, {At: tbStickEase, Value: 0, Ease: ui.EaseOut}})
+				}
+			},
+		})
+	}
 
-	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Font(from(l, a.nDeskFamily)),
-		s.Justify(func() s.Alignment {
-			if left.Get() {
-				return s.Start
-			}
-			return s.End // by the tray
-		})).Children(func() {
-		// Its input is on the lyrics alone: by the tray, the window holds
-		// more than them.
-		ui.Row().Style(s.Width(wide.Get), s.Shrink(0), s.Height(s.Fill), s.Align(s.Center), s.PaddingX(tbPad), s.Gap(tbGap)).
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Font(from(l, a.nDeskFamily))).Children(func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Left(at), s.Top(0), s.Bottom(0), s.Width(wide), s.Align(s.Center), s.PaddingX(tbPad), s.Gap(tbGap)).
+			OnPointer(drag).
 			OnScroll(a.nScrollVolume).
 			ContextMenu(noMenu).OnMenuPress(func(ui.Point) { tbRightClick(a) }).
-			OnHover(func(in bool) {
-				over.Set(in)
-				t.over = in
-				if !in {
-					a.post(a.placeTaskbarLyrics) // paused long since: it goes now
-				}
-			}).
+			OnHover(func(in bool) { over.Set(in) }).
 			Children(func() {
-				ui.ButtonBase().Label("打开 Cloudy").OnClick(a.showMain).FocusRing(false).
+				ui.ButtonBase().Label("打开 Cloudy").OnPointer(drag).OnClick(func() {
+					if !t.drag.dropped() {
+						tbOpen(a)
+					}
+				}).FocusRing(false).
 					Style(s.Width(tbCover), s.Height(tbCover), s.Shrink(0), s.Cursor(s.CursorPointer)).
 					Children(func() { a.tbCoverArt(l, ink) })
 				ui.Box().PassThrough(true).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0),
@@ -361,7 +525,7 @@ func (a *app) tbView() {
 
 // tbWords are the two lines of what sh now shows, main over sub, coming in
 // as those before go: as the desk lyrics' do (deskSwapPose), on their clock.
-func (a *app) tbWords(l *live, sh *ui.Memo[tbShown], ink func() s.Color, wide *ui.Animated, coming bool) {
+func (a *app) tbWords(l *live, sh *ui.Memo[tbShown], ink func() s.Color, wide func() float32, coming bool) {
 	// What they are, kept once the next come, as they go.
 	now := ui.NewSignal(sh.Peek())
 	ui.Watch(sh.Get, func(v, _ tbShown) {
@@ -383,7 +547,7 @@ func (a *app) tbWords(l *live, sh *ui.Memo[tbShown], ink func() s.Color, wide *u
 			col.Style(s.Enter(s.Opacity(0), s.Y(rise)))
 		}
 	}
-	room := func() float32 { return wide.Get() - 2*tbPad - tbCover - tbGap }
+	room := func() float32 { return wide() - 2*tbPad - tbCover - tbGap }
 	col.Children(func() {
 		main := a.tbSlide(l, now, room, tbMainSize, 600, func(v tbShown) (string, bool) { return v.main, true })
 		sub := a.tbSlide(l, now, room, tbSubSize, 500, func(v tbShown) (string, bool) { return v.sub, v.subSung })
@@ -551,10 +715,10 @@ func (a *app) tbWidth() float32 {
 	return min(max(tbPad*2+tbCover+tbGap+words+2, tbMinW), tbMaxW)
 }
 
-// tbRightClick is what a right click on them does; tests watch it.
-var tbRightClick func(*app)
+// What a right click on them does, and a click on the cover; tests watch them.
+var tbRightClick, tbOpen func(*app)
 
-func init() { tbRightClick = (*app).tbMenu }
+func init() { tbRightClick, tbOpen = (*app).tbMenu, (*app).showMain }
 
 // tbMenu opens the app's menu, where the click is: the tray's own, or with
 // no tray icon the system's.

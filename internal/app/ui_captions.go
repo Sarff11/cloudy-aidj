@@ -64,6 +64,7 @@ func (a *app) captionsPane(v *npView) {
 						ui.Text("正在识别…").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(white.Alpha(0.35)), s.Padding(16, 12))
 					})
 				},
+				calm: v.calm,
 			})
 		case !k.mine:
 			a.captionsNote("正在识别…", "", nil)

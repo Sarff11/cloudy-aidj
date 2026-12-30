@@ -135,7 +135,7 @@ func (a *app) drawScrub(p painter, r ui.Rect, st *scrubState, k scrubLook) {
 	} else if knob > 0.01 {
 		d := 12 * knob
 		p.Shadow(ui.Rect{X: head - d/2, Y: r.Y + (r.H-d)/2, W: d, H: d}, d/2, 0, 1, 3, 0, style.RGBA(0, 0, 0, 0.3))
-		p.Fill(ui.Rect{X: head - d/2, Y: r.Y + (r.H-d)/2, W: d, H: d}, solid(fill), d/2)
+		fillCircle(p, head, cy, d/2, solid(fill))
 	}
 	if pressed || st.active {
 		// Dragged, the time it would go to, to a tenth of a second,
@@ -248,6 +248,17 @@ func drawScrubTime(p painter, r ui.Rect, x, top float32, at float64) {
 // through it.
 func solid(c style.Color) style.Color { return style.RGB(c.R, c.G, c.B) }
 
+// fillCircle paints a disc of radius r at (cx, cy). A rounded box's corners
+// snap to whole pixels while the radius given them stays in DIPs, so a dot
+// only a few points wide grew flat sides, and changed them as it moved: the
+// stage's playhead wobbled between a circle and a square (#641). A path is
+// flattened at the screen's scale, so it keeps its shape between pixels.
+func fillCircle(p painter, cx, cy, r float32, c style.Color) {
+	var disc ui.Path
+	disc.Circle(cx, cy, r)
+	p.FillPath(&disc, c)
+}
+
 // drawStreak draws what has played, as music plays: a streak of light,
 // brightest at its head, with the smoke of the head and its glow, swelling
 // with the bass.
@@ -256,9 +267,11 @@ func drawStreak(p painter, played ui.Rect, head, cy, thick, bass float32, fill, 
 		From: fill.Mix(smoke, smoking).Alpha(0.3), To: fill.Mix(smoke, 0.8*smoking)}, thick/2)
 	drawSmoke(p, head, cy, p.Now(), bass, smoke, smoking)
 	glow := 9 + 8*bass
-	p.Shadow(ui.Rect{X: head, Y: cy}, 0, 0, 0, glow, 2.5+2.5*bass, smoke.Alpha(0.95*smoking))
+	// A box of its own, round: a box with no size gives a square glow,
+	// whose corners made the playhead look square as it swelled.
+	p.Shadow(ui.Rect{X: head - 0.5, Y: cy - 0.5, W: 1, H: 1}, 0.5, 0, 0, glow, 2.5+2.5*bass, smoke.Alpha(0.95*smoking))
 	core := thick * (1 + 0.25*bass)
-	p.Fill(ui.Rect{X: head - core/2, Y: cy - core/2, W: core, H: core}, white.Mix(smoke, 0.15).Alpha(smoking), core/2)
+	fillCircle(p, head, cy, core/2, white.Mix(smoke, 0.15).Alpha(smoking))
 }
 
 // Smoke from the playhead: wisps shed one after another, each drifting
@@ -342,7 +355,7 @@ func (a *app) volumeButton(color func() style.Color, size float32) {
 	// It grows out of the speaker, up, as a capsule, and goes back into it:
 	// quicker than a pane a click opens, as the pointer passing opens it.
 	a.pop(popSpec{key: "volume", open: func() bool { return a.volumeOpen }, anchor: b, anchorR: 14, above: true, align: style.Center,
-		gap: 10, width: 52, radius: 26, height: just(float32(172)), opening: growQuick, shut: func() {
+		gap: 10, width: 52, radius: 26, height: just(float32(174)), opening: growQuick, shut: func() {
 			// A press on the speaker mutes, and keeps it open.
 			if !over.Peek() {
 				a.volumeOpen, a.volumeHovered = false, false
@@ -362,24 +375,22 @@ const volumeLinger = 350 * time.Millisecond
 
 // popover holds the colors of a popover as AppKit draws them.
 type popover struct {
-	fill, edge, track, knob style.Color
+	fill, edge, ink style.Color
 }
 
 func popoverColors(dark bool) popover {
 	if dark {
-		return popover{fill: style.Hex("#2b2b2e"), edge: style.RGBA(255, 255, 255, 0.14), track: style.RGBA(255, 255, 255, 0.16), knob: style.Hex("#ececec")}
+		return popover{fill: style.Hex("#2b2b2e"), edge: style.RGBA(255, 255, 255, 0.14), ink: white}
 	}
-	return popover{fill: style.Hex("#f6f6f6"), edge: style.RGBA(0, 0, 0, 0.12), track: style.RGBA(0, 0, 0, 0.12), knob: style.Hex("#ffffff")}
+	return popover{fill: style.Hex("#f6f6f6"), edge: style.RGBA(0, 0, 0, 0.12), ink: style.Hex("#1d1d1f")}
 }
 
-// nativeVolumeSlider is a vertical slider as AppKit draws one: a thin
-// track, filled with the accent from the foot to a round knob.
+// nativeVolumeSlider is the volume standing up, its ticks lit from the foot.
 func (a *app) nativeVolumeSlider() {
-	const knob, track = 20, 4
 	v := ui.NewSignal(a.volume)
 	follow(func() float64 { return a.volume }, func(now, _ float64) { v.Set(now) })
 	sl := ui.SliderBase(v, 0, 1, ui.SliderOptions{Orientation: ui.Vertical, Step: 0.01}).FocusRing(false).Label("音量").
-		Style(style.Width(knob+8), style.Height(124), style.PaddingY(knob/2)).OnScroll(a.scrollVolume).
+		Style(style.Width(28), style.Height(126), style.PaddingY(tickInset), style.Cursor(style.CursorPointer)).OnScroll(a.scrollVolume).
 		OnChange(func() {
 			a.volume = v.Peek()
 			a.pl.SetVolume(a.volume)
@@ -390,25 +401,13 @@ func (a *app) nativeVolumeSlider() {
 	if !a.volumeHovered {
 		sl.AutoFocus()
 	}
-	pressed := pressing(sl)
+	over, pressed := hovering(sl), pressing(sl)
+	lift, warm := tickHands(func() bool { return over.Get() || sl.FocusVisible() }, pressed.Get)
 	sl.Draw(drawn(func(p painter, r ui.Rect) {
-		pop := popoverColors(a.pal.dark)
-		top, foot := r.Y+knob/2, r.Y+r.H-knob/2
-		x := r.X + (r.W-track)/2
-		y := foot - (foot-top)*float32(v.Peek())
-		p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, pop.track, track/2)
-		p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, a.pal.accent, track/2)
-		k := ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}
-		p.Shadow(k, knob/2, 0, 0.5, 1.5, 0, style.RGBA(0, 0, 0, 0.3))
-		p.Shadow(k, knob/2, 0, 1, 4, 0, style.RGBA(0, 0, 0, 0.12))
-		fill := pop.knob
-		if pressed.Peek() {
-			fill = fill.Mix(style.RGB(0, 0, 0), 0.06)
-		}
-		p.Fill(k, fill, knob/2)
-		p.Stroke(k, style.RGBA(0, 0, 0, 0.08), knob/2, 0.5)
+		ink := popoverColors(a.pal.dark).ink
+		ticks{at: float32(v.Peek()), lift: lift.Get(), size: 0.9, lit: ink.Mix(a.pal.accent, warm.Get()), rest: ink.Alpha(0.24), upright: true}.draw(p, r)
 	}))
-	redrawn(sl, func() { v.Get(); pressed.Get() })
+	redrawn(sl, func() { v.Get(); lift.Get(); warm.Get() })
 }
 
 // scrollVolume turns the volume up as the wheel or the fingers scroll up.
@@ -628,9 +627,9 @@ func (a *app) playerBarIn(liquid, floats bool) {
 	follow(cover, func(r, _ float32) { a.barSpot.radius = r })
 
 	bar := ui.Row().Style(along, style.Gap(func() float32 { return room().gap }), style.Align(style.Center))
-	a.barBox = bar
+	a.barBox = covers(bar)
 	if floats {
-		covers(bar).Style(style.Left(glassBarSide), style.Right(glassBarSide), style.Bottom(glassBarFoot), style.Height(glassH),
+		bar.Style(style.Left(glassBarSide), style.Right(glassBarSide), style.Bottom(glassBarFoot), style.Height(glassH),
 			style.Padding(0, 20, 0, glassBarInset), style.Radius(glassH/2), style.Shadow(style.BoxShadow{Y: 6, Blur: 24, Spread: -6, Color: style.RGBA(0, 0, 0, 0.3)}))
 		if liquid {
 			bar.MaterialFunc(now(func() ui.Material { return a.barMaterial(a.pal.dark) }))

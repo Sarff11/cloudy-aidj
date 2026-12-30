@@ -397,7 +397,7 @@ func (a *app) deskAlignPicks(l *live) {
 }
 
 // deskOpacitySlider sets how opaque the lyrics are, from deskOpacityMin to
-// whole, by 5 %: a track lit in lamp up to its knob, the value beside its
+// whole, by 5 %: ticks lit up to it, the value beside its
 // name (#173). Saved once let go, not at every step of a drag.
 func (a *app) deskOpacitySlider(l *live) {
 	st, m := &a.settings, &a.desk.more
@@ -425,19 +425,17 @@ func (a *app) deskOpacitySlider(l *live) {
 				Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(nWhite(0.6)))
 		})
 		bar := ui.SliderBase(at, deskOpacityMin, 1, ui.SliderOptions{Step: 0.05}).Label("歌词不透明度").
-			Style(s.Height(20), s.Cursor(s.CursorPointer))
+			Style(s.Width(tickRoom(280)), s.Height(24), s.PaddingX(tickInset), s.Cursor(s.CursorPointer))
 		bar.OnPointer(func(e ui.PointerEvent) { a.deskDragged(e) })
-		bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		over, down := hovering(bar), pressing(bar)
+		lift, warm := tickHands(over.Get, down.Get)
+		bar.Draw(drawn(func(p painter, r ui.Rect) {
 			k := float32((at.Peek() - deskOpacityMin) / (1 - deskOpacityMin))
-			track := ui.Rect{X: r.X, Y: r.Y + r.H/2 - 3, W: r.W, H: 6}
-			p.Fill(track, nWhite(0.12), 3)
-			p.Fill(ui.Rect{X: track.X, Y: track.Y, W: track.W * k, H: track.H}, a.deskLamp(), 3)
-			x := max(r.X+9, min(r.X+k*r.W, r.X+r.W-9))
-			knob := ui.Rect{X: x - 9, Y: r.Y + r.H/2 - 9, W: 18, H: 18}
-			p.Shadow(knob, 9, 0, 1, 4, 0, s.RGBA(0, 0, 0, 0.35))
-			p.Fill(knob, nWhite(1), 9)
-		})
+			ticks{at: k, lift: lift.Peek(), size: 0.75, lit: nWhite(1).Mix(a.deskLamp(), warm.Peek()), rest: nWhite(0.24)}.draw(p, r)
+		}))
 		ui.Effect(func() {
+			lift.Get()
+			warm.Get()
 			at.Get()
 			l.rev.Get()
 			bar.Repaint()

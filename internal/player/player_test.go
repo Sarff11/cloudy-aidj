@@ -386,6 +386,39 @@ func TestPruneKeepsSongsKeptTogether(t *testing.T) {
 	}
 }
 
+// An unlimited song cache keeps existing files and accepts tracks larger than the finite per-song threshold.
+func TestUnlimitedCacheKeepsAnySongSize(t *testing.T) {
+	dir := t.TempDir()
+	c := NewCache(dir, -1)
+	old := filepath.Join(dir, "0-exhigh.mp3")
+	if err := os.WriteFile(old, []byte("existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.SetLimit(-1)
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("unlimited cache dropped an existing song: %v", err)
+	}
+
+	st := &Stream{Level: "exhigh", Type: "mp3", Size: 8 << 20}
+	part := c.part(st)
+	if part == nil {
+		t.Fatal("unlimited cache rejected a large song")
+	}
+	if _, err := part.Write([]byte("large")); err != nil {
+		t.Fatal(err)
+	}
+	part.Close()
+	path, ok := c.keep("1", st, part.Name(), st.Size)
+	if !ok {
+		t.Fatal("unlimited cache did not keep a large song")
+	}
+	c.settled(path)
+	c.SetLimit(-1)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("unlimited cache pruned a kept song: %v", err)
+	}
+}
+
 // Changing the limit waits until songs over it are gone.
 func TestSetLimitDropsBeforeReturn(t *testing.T) {
 	dir := t.TempDir()

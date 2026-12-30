@@ -51,6 +51,8 @@ type barGlass struct {
 	// and they have to read over that.
 	veil  [2]float32
 	frost float32
+	// style is which of glassLooks it is drawn as, this one by default.
+	style glassStyle
 }
 
 // paneGlass is the liquid glass of a pane of the scene, menus' or
@@ -59,7 +61,7 @@ type barGlass struct {
 // a little more.
 func (a *app) paneGlass(dark bool, basis float32, scene glassScene) barGlass {
 	g := barGlass{dark: dark, clear: a.settings.glassClear(a.pal.dark), bend: float32(a.settings.GlassBend),
-		surface: true, translucent: true, basis: basis, veil: [2]float32{0.2, 0.5}, frost: 2}
+		surface: true, translucent: true, style: a.settings.glassStyle(), basis: basis, veil: [2]float32{0.2, 0.5}, frost: 2}
 	if scene == sceneDialog {
 		g.veil, g.frost = [2]float32{0.24, 0.62}, 3
 	}
@@ -85,7 +87,7 @@ func (a *app) barMaterial(dark bool) ui.Material {
 // and in light mode the middle of the bar went dark.
 func (a *app) floatGlass(dark bool) barGlass {
 	return barGlass{dark: dark, clear: a.settings.glassClear(a.pal.dark), bend: float32(a.settings.GlassBend),
-		translucent: a.settings.GlobalGlass || a.settings.mainGlass()}
+		translucent: a.settings.GlobalGlass || a.settings.mainGlass(), style: a.settings.glassStyle()}
 }
 
 // How the glass of the bar looks, whatever the listener chose.
@@ -321,6 +323,10 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 		} else {
 			glass.Paint(p, box, radii[0], glass.Glass{Tint: tint})
 		}
+		return
+	}
+	if glassLooks[g.style.look].original {
+		g.paintOriginal(p, box, radii[0])
 		return
 	}
 	blur, uniforms := g.uniforms(box.W, box.H, radii[0])

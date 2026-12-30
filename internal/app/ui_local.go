@@ -81,7 +81,7 @@ func (a *app) localEmpty(title string, body func() string) {
 		pillButton(iconPlus, "添加文件夹", pal.accent, pal.onAccent).OnClick(a.pickLibraryFolder)
 		when(func() bool { return len(a.settings.LocalFolders) > 0 }, func() {
 			a.localFoldersButton(just(true))
-			softPill(iconReload, "重新扫描", pal.text).OnClick(a.scanLibraryLater)
+			softPill(iconReload, "重新扫描", pal.text).OnClick(func() { a.scanLibraryLater(true) })
 		})
 	})
 }
@@ -132,7 +132,7 @@ func (a *app) localHeader() {
 			return [][]menuAction{{
 				{label: "添加文件夹…", icon: iconPlus, do: a.pickLibraryFolder},
 				{label: "重新扫描", icon: iconReload, do: func() {
-					a.scanLibraryLater()
+					a.scanLibraryLater(true)
 					a.toast = "正在重新读取本地音乐"
 				}},
 			}}

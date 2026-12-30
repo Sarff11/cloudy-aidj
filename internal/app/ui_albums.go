@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/nya-owo/cloudy/internal/diag"
 	"github.com/nya-owo/cloudy/internal/music"
 )
 
@@ -23,27 +25,60 @@ var (
 	}
 )
 
+// albumsWait is how long a source has for a page of the albums saved. NetEase's
+// gives them all as one, of a request for every hundred: 1483 did not always
+// come in the half minute other calls have (#823).
+const albumsWait = 2 * time.Minute
+
+// albumsAgain is how long after a page of them failed it is asked for again,
+// the last time it is given up.
+var albumsAgain = []time.Duration{2 * time.Second, 8 * time.Second}
+
 // accountSavedAlbums are all the albums the listener saved, a page after
 // another as the source gives them.
 func accountSavedAlbums() ([]music.Album, error) {
+	src, err := sources.Of(accountRef(""))
+	if err != nil {
+		return nil, err
+	}
 	var all []music.Album
-	err := sourceCall(accountRef(""), func(ctx context.Context, src music.Source) error {
-		for {
-			page, err := src.SavedAlbums(ctx, len(all))
-			if err != nil {
-				return err
-			}
-			all = append(all, page.Albums...)
-			if !page.More || len(page.Albums) == 0 {
-				return nil
-			}
+	for {
+		page, err := savedAlbumsPage(src, len(all))
+		if err != nil {
+			return nil, err
 		}
-	})
-	return all, err
+		all = append(all, page.Albums...)
+		if !page.More || len(page.Albums) == 0 {
+			return all, nil
+		}
+	}
 }
 
-// loadMyAlbums loads the albums the listener saved.
+// savedAlbumsPage is the page of the albums saved from offset on, asked for
+// again where it fails but for a reason that stays. A plugin that starts
+// anew says ErrNoSource, which does not.
+func savedAlbumsPage(src music.Source, offset int) (*music.AlbumList, error) {
+	for try := 0; ; try++ {
+		ctx, cancel := context.WithTimeout(context.Background(), albumsWait)
+		page, err := src.SavedAlbums(ctx, offset)
+		cancel()
+		if err == nil {
+			return page, nil
+		}
+		diag.Note("saved albums from %d, try %d: %v", offset, try+1, err)
+		if try == len(albumsAgain) || errors.Is(err, music.ErrSignIn) || errors.Is(err, music.ErrUnsupported) {
+			return nil, err
+		}
+		time.Sleep(albumsAgain[try])
+	}
+}
+
+// loadMyAlbums loads the albums the listener saved, unless they are on their
+// way.
 func (a *app) loadMyAlbums() {
+	if a.myAlbumsBusy {
+		return
+	}
 	gen := a.accountGen
 	a.myAlbumsBusy, a.myAlbumsErr = true, ""
 	go func() {
@@ -52,14 +87,20 @@ func (a *app) loadMyAlbums() {
 			if gen != a.accountGen {
 				return
 			}
-			a.myAlbumsBusy = false
-			if err != nil {
-				a.myAlbumsErr = "专辑加载失败"
-				return
-			}
-			a.myAlbums, a.myAlbumsErr = albums, ""
+			a.myAlbumsLoaded(albums, err)
 		})
 	}()
+}
+
+// myAlbumsLoaded shows the albums saved as the source gave them. Those shown
+// stay where it failed; a source that saves none has none.
+func (a *app) myAlbumsLoaded(albums []music.Album, err error) {
+	a.myAlbumsBusy = false
+	if err != nil && !errors.Is(err, music.ErrUnsupported) {
+		a.myAlbumsErr = "专辑加载失败"
+		return
+	}
+	a.myAlbums, a.myAlbumsErr = albums, ""
 }
 
 // albumSorts are the orders the saved albums may be listed in.
@@ -171,7 +212,7 @@ func (a *app) setAlbumSaved(al music.Album, saved bool) {
 // myAlbumsSection lists the albums the listener saved, a row each as their
 // playlists, with a menu of how to order them.
 func (a *app) myAlbumsSection() {
-	when(func() bool { return a.profile != nil && (len(a.myAlbums) > 0 || a.myAlbumsBusy) }, func() {
+	when(func() bool { return a.profile != nil && (len(a.myAlbums) > 0 || a.myAlbumsBusy || a.myAlbumsErr != "") }, func() {
 		const title = "我的专辑"
 		folded := func() bool { return a.albumsCollapsed }
 		ui.Row().Key(title).Style(s.Align(s.Center), s.Margin(18, 0, 6, 0)).Children(func() {
@@ -234,6 +275,9 @@ func (a *app) albumRows(albums func() []music.Album) {
 		ui.Text(now(func() string {
 			if a.myAlbumsErr != "" {
 				return a.myAlbumsErr
+			}
+			if a.myAlbumsBusy {
+				return "正在加载…"
 			}
 			return "还没有收藏专辑"
 		})).Style(s.FontSize(12), s.TextColor(pal.faint), s.Padding(6, 10, 6, 10))

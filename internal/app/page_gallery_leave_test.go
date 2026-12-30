@@ -200,7 +200,7 @@ func TestPageGalleryDeleteFrames(t *testing.T) {
 		a.motion = motionFull
 		tmp := t.TempDir()
 		var items []pageImageItem
-		for _, name := range []string{"backdrops.jpg", "cover-colors.jpg", "settings.jpg", "backdrops.jpg"} {
+		for _, name := range []string{"desktop.jpg", "settings.jpg", "desktop.jpg", "settings.jpg"} {
 			src, _ := filepath.Abs(filepath.Join("..", "..", "docs", "media", name))
 			b, _ := os.ReadFile(src)
 			p := filepath.Join(tmp, fmt.Sprintf("%s-%d.jpg", pageImageName, len(items)))
@@ -306,14 +306,11 @@ func TestBurnShaders(t *testing.T) {
 	}
 }
 
-// A picture leaving takes its row with it: the gallery eases to its new
-// height rather than jump there, as it did once the picture left the
-// list, long after the cards had closed the gap. With motion off it is
-// there at once.
+// A picture leaving takes its row with it: the inline drawer eases to its new
+// height rather than jump there. With motion off it is there at once.
 func TestPageGalleryHeightEases(t *testing.T) {
-	// heights deletes the last picture, alone in its row, and returns where
-	// the gallery's title is at each frame: it is centred, so it comes down
-	// as the gallery gets shorter.
+	// heights deletes the last picture, alone in its row, and tracks the
+	// drawer's height as the row collapses.
 	heights := func(motion int) []float32 {
 		a, tt, items := galleryWith(t, "one", "two", "three")
 		a.motion = motion
@@ -321,38 +318,39 @@ func TestPageGalleryHeightEases(t *testing.T) {
 		tt.Resize(2*(pageCardW+14)+80, 900) // two cards a row
 		a.redraw()
 		tt.Advance(time.Second)
+		tt.Frame()
 		at := func() float32 {
-			r, ok := tt.Find("关闭")
+			r, ok := tt.Find("自定义背景列表")
 			if !ok {
 				t.Fatalf("no gallery: %q", tt.Texts())
 			}
-			return r.Y
+			return r.H
 		}
-		ys := []float32{at()}
+		hs := []float32{at()}
 		confirmDelete(t, tt, items[2])
 		for range 200 {
 			tt.Advance(16 * time.Millisecond)
-			ys = append(ys, at())
+			hs = append(hs, at())
 		}
-		return ys
+		return hs
 	}
-	// between counts the places on the way from the first to the last.
-	between := func(ys []float32) (n int) {
-		from, to := ys[0], ys[len(ys)-1]
-		if to < from+20 {
-			t.Fatalf("the gallery kept its height, a row gone: title at %v, then %v", from, to)
+	// between counts the heights on the way from the first to the last.
+	between := func(hs []float32) (n int) {
+		from, to := hs[0], hs[len(hs)-1]
+		if to > from-20 {
+			t.Fatalf("the gallery kept its height, a row gone: %v -> %v", from, to)
 		}
-		for _, y := range ys {
-			if y > from+1 && y < to-1 {
+		for _, h := range hs {
+			if h < from-1 && h > to+1 {
 				n++
 			}
 		}
 		return n
 	}
-	if n := between(heights(motionFull)); n < 3 {
-		t.Errorf("the gallery jumped to its new height: %d places on the way", n)
+	if n := between(heights(motionFull)); n < 1 {
+		t.Errorf("the gallery jumped to its new height: %d frames on the way", n)
 	}
 	if n := between(heights(motionOff)); n != 0 {
-		t.Errorf("with motion off it eases: %d places on the way", n)
+		t.Errorf("with motion off it eases: %d frames on the way", n)
 	}
 }

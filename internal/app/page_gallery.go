@@ -15,7 +15,7 @@ import (
 )
 
 // The pictures kept for the main window's background (#222): a gallery of
-// them, in a pane that grows out of 设置 → 外观 → 自定义背景, each shown as
+// them, expanded inline under 设置 → 外观 → 自定义背景, each shown as
 // the window would look over it, to choose one, add another or delete one.
 
 // pageImageItem is a picture kept for the background: the copy in the
@@ -30,7 +30,6 @@ type pageImageItem struct {
 // copies for its previews, by path.
 type pageGallery struct {
 	open     bool
-	shutAt   time.Time // when a press outside it closed it
 	deleting string
 	deleteAt time.Time
 	leave    *pageLeave      // the picture on its way out, or back in
@@ -57,10 +56,6 @@ type pageThumb struct {
 // pageThumbLong is how many pixels across a picture's preview keeps.
 const pageThumbLong = 480
 
-// pageShutFor is how soon after a press outside closed the gallery a
-// click on what opens it is the end of that press, not one to open it.
-const pageShutFor = 500 * time.Millisecond
-
 // pageDeleteFor is how long the second click that deletes a picture may
 // come after the first.
 const pageDeleteFor = 3 * time.Second
@@ -80,7 +75,9 @@ func (a *app) pageImages() []pageImageItem {
 func (a *app) pageThumbOf(path string) *pageThumb {
 	g := &a.pageGallery
 	if t := g.thumbs[path]; t != nil {
-		g.thumbSeen[path] = time.Now()
+		if g.thumbSeen != nil {
+			g.thumbSeen[path] = time.Now()
+		}
 		return t
 	}
 	if g.thumbBusy[path] || a.win == nil {
@@ -219,28 +216,24 @@ func keepPageImage(from string) (string, error) {
 	return to, nil
 }
 
-// pageImageRows are the background's settings: 自定义背景, which opens the
-// gallery, saying the picture chosen; chosen, how much of it shows, and
-// whether it is soft.
+// pageImageRows are the background's settings: 自定义背景, which expands
+// inline downward like 自定义材质, saying the picture chosen; chosen, how
+// much of it shows, and whether it is soft.
 func (a *app) pageImageRows(k *settingsKit) {
 	set, g := &a.settings, &a.pageGallery
 	on := func() bool { return set.PageImage != "" }
-	o := &rowOpens{key: "page-gallery", name: just("自定义背景"), open: func() bool { return g.open }}
-	c := ui.Current()
-	o.toggle = func() {
-		switch {
-		case g.open:
-			g.open = false
-			a.growShut("page-gallery")
-		case c.Now().Sub(g.shutAt) < pageShutFor:
-			// The press that closed it, outside it, on this row: the
-			// click it ends in does not open it again.
-		default:
-			a.growFrom("page-gallery", o.row, 14)
-			g.open = true
-		}
+	open := func() bool { return g.open }
+	o := &rowOpens{
+		key:  "page-gallery",
+		name: just("自定义背景"),
+		open: open,
+		toggle: func() {
+			g.open = !g.open
+			a.redraw()
+		},
 	}
-	k.rowOf(settingRow{label: "自定义背景", desc: "用自己的图片作为主界面的背景，铺在侧栏和页面后面；播放页仍用封面", opens: o}, func() {
+	r := settingRow{label: "自定义背景", desc: "用自己的图片作为主界面的背景，铺在侧栏和页面后面；播放页仍用封面", opens: o}
+	k.rowOf(r, func() {
 		ui.Row().Key("page-gallery-value").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			ui.Text(now(func() string {
 				switch {
@@ -258,19 +251,25 @@ func (a *app) pageImageRows(k *settingsKit) {
 				return style.Transparent
 			}, motionHover)
 			ui.Box().Key("page-gallery-chevron").Style(square(30), style.Radius(999), centered, style.Shrink(0), style.Background(bg.Get)).Children(func() {
-				ui.Icon(iconForward).Style(square(13), style.TextColor(k.ink.muted))
+				turn := easedOn(open, motionFast)
+				ui.Icon(iconDown).Style(square(15), style.TextColor(k.ink.muted), style.Rotate(func() float32 { return -90 * (1 - turn.Get()) }))
 			})
 		})
 	})
 	if k.probe {
 		return
 	}
-	a.pageGalleryPane(ui.Rect{})
+	a.watchPageGallery()
+	// Under its row, a search's too, but not where one finds only the rows
+	// after it.
+	if k.match(r.label, r.desc) {
+		a.pageGalleryDrawer(open, k.ink)
+	}
 	k.sub("图片显示程度", "越高图片越清楚，越低文字越好认", on, func() {
 		v := new(float64)
 		*v = float64(set.pageImageShowOf())
 		// Searched for, it shows with none chosen too, dimmed.
-		a.settingSlider("图片显示程度", v, !k.searching || on(), k.ink)
+		a.settingSlider("图片显示程度", v, pageImageShowDefault, !k.searching || on(), k.ink)
 		follow(func() float64 { return *v }, func(x, _ float64) {
 			x = max(pageImageShowMin, min(x, pageImageShowMax))
 			if float32(x) != set.pageImageShowOf() {
@@ -291,12 +290,11 @@ const (
 	pageCardH    = pageCardW * 10 / 16
 )
 
-// pageGalleryPane is the gallery, grown out of the row that opens it, from:
-// 不使用, then the pictures kept, each as the window would look over it,
-// the one chosen ringed, then 添加图片.
-func (a *app) pageGalleryPane(from ui.Rect) {
+// watchPageGallery keeps card delete/undo animations ticking and settles them
+// when the gallery closes.
+func (a *app) watchPageGallery() {
 	g := &a.pageGallery
-	c, l := ui.Current(), here()
+	c := ui.Current()
 	g.tick = ui.NewSignal(0)
 	// A picture on its way ends with its motion, or as the gallery shuts,
 	// which takes 撤销删除 with it.
@@ -338,106 +336,95 @@ func (a *app) pageGalleryPane(from ui.Rect) {
 			})
 		}
 	})
-	a.growing("page-gallery", func() bool { return g.open }, growOpen, func(gr *grown) {
-		if from.W > 0 {
-			gr.from, gr.radius, gr.use = from, 14, true
-		}
-		ink := a.inkOn(false)
-		tall := ui.NewSignal(gr.h)
-		ui.Overlay(func() {
-			width := func() float32 { return min(float32(pageGalleryW), c.Size().Get().Width-48) }
-			// Centred, its top easing as its height does.
-			top := eased(func() float32 {
-				h := tall.Get()
-				if h <= 0 {
-					h = 420
-				}
-				return max(24, (c.Size().Get().Height-h)/2)
-			}, growEase)
-			full := func() ui.Rect {
-				l.rev.Get()
-				w := width()
-				return ui.Rect{X: (c.Size().Get().Width - w) / 2, Y: top.Get(), W: w}
-			}
-			shape := a.growPane(gr, growSpec{full: full, guess: 420, radius: 26, easeH: true, solid: true}, func(panel ui.Element) {
-				panel.Style(style.Padding(14, 16, 18, 16), style.Gap(12), style.TextColor(ink.text)).Label("自定义背景")
-				size := panel.Size()
-				ui.Watch(func() float32 { return size.Get().Height }, func(h, _ float32) {
-					if h > 0 {
-						tall.Set(h)
+}
+
+// pageGalleryDrawer renders the custom background gallery inline inside the
+// settings card, expanding downward just like 自定义材质, and easing its
+// height when a deleted picture takes a row with it.
+func (a *app) pageGalleryDrawer(open func() bool, ink paneInk) {
+	when(open, func() {
+		ui.Column().Label("自定义背景列表").Style(
+			style.Shrink(0),
+			style.Overflow(style.Clip),
+			style.Enter(style.Opacity(0), style.Collapse(true)),
+			style.Exit(style.Opacity(0), style.Collapse(true)),
+			ui.Animate(&ui.Transition{Opacity: true, Size: true, Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}}),
+		).Children(func() {
+			g := &a.pageGallery
+			c, l := ui.Current(), here()
+			box := ui.Column().Style(style.Padding(0, 16, 14, 16), style.Gap(10), style.TextColor(ink.text))
+			box.Children(func() {
+				ui.Box().Style(style.Height(0.5), style.Background(ink.line))
+				offered := eased(func() float32 { l.rev.Get(); return b2f(g.undo != nil) }, motionFast)
+				when(func() bool { return offered.Get() > 0.01 }, func() {
+					ui.Row().Style(style.Justify(style.End), style.Align(style.Center), ui.LiveOpacity(offered)).Children(func() {
+						b := settingAction(ink, a.pal.accent, "撤销删除", nil, func() bool { return g.undo == nil }, false).Key("page-undo")
+						b.OnClick(func() { a.undoPageDelete(c.Now()) })
+					})
+				})
+				cols := now(func() int {
+					w := box.Size().Get().Width
+					if w <= 0 {
+						w = pageGalleryW
 					}
+					return max(1, int((w-32-8+14)/(pageCardW+14)))
 				})
-				ui.Row().Style(style.Height(32), style.Align(style.Center), style.PaddingX(4)).Children(func() {
-					ui.Text("自定义背景").Style(style.FontSize(17), style.FontWeight(700), style.LetterSpacing(-0.2), style.Grow(1))
-					// The picture last deleted can be put back for a while.
-					offered := eased(func() float32 { l.rev.Get(); return b2f(g.undo != nil) }, motionFast)
-					when(func() bool { return offered.Get() > 0.01 }, func() {
-						ui.Box().Style(style.Margin(0, 4, 0, 0), ui.LiveOpacity(offered)).Children(func() {
-							b := settingAction(ink, a.pal.accent, "撤销删除", nil, func() bool { return g.undo == nil }, false).Key("page-undo")
-							b.OnClick(func() { a.undoPageDelete(c.Now()) })
-						})
-					})
-					iconButton(iconX, 12, ink.muted, "关闭").Style(square(28)).OnClick(func() {
-						g.open = false
-						a.growShut("page-gallery")
-					})
-				})
-				cols := now(func() int { return max(1, int((width()-32-8+14)/(pageCardW+14))) })
 				follow(cols, func(n, _ int) { g.cols = n })
 				g.cols = ui.Untrack(cols)
-				ui.ScrollView().Key("page-gallery-cards").Style(style.MaxHeight(now(func() float32 {
-					return min(c.Size().Get().Height-160, 3*(pageCardH+46))
-				}))).Children(func() {
-					// Room about the cards for the ring of the one chosen, and
-					// their shadow, which the scroll would cut.
-					grid(cols).Style(style.GapX(14), style.GapY(14), style.Padding(4)).Children(func() {
-						paths := func() string {
-							var b strings.Builder
-							for _, it := range a.pageImages() {
-								b.WriteString(it.Path + "\n")
-							}
-							return b.String()
-						}
-						by(paths, func(string) {
-							items := slices.Clone(a.pageImages())
-							// The cards after one on its way slide up a place
-							// into its, or, after one coming back, down out of it.
-							shift := func(j int) func() (float32, float32, int) {
-								return func() (dx, dy float32, _ int) {
-									if l := g.leave; l != nil {
-										i := slices.IndexFunc(items, func(it pageImageItem) bool { return it.Path == l.item.Path })
-										if i >= 0 && j > i+1 {
-											dx, dy = a.pageSlotShift(j, g.cols, l.look(a.motion, c.Now()).slide)
-										}
-									}
-									return dx, dy, j
-								}
-							}
-							first := a.pageCard(pageImageItem{}, ink, shift(0))
-							card := first.Size()
-							ui.Watch(func() float32 { return card.Get().Height }, func(h, _ float32) {
-								if h > 0 {
-									g.cellH = h + 14
-								}
-							})
-							for i, it := range items {
-								a.pageCard(it, ink, shift(i+1))
-							}
-							a.pageAddCard(ink, shift(len(items)+1))
-						})
-					})
-				})
+				a.pageGalleryGrid(ink, cols)
 			})
-			shut := func() {
-				if gr.open() {
-					g.open, g.shutAt = false, c.Now()
-					a.growShut("page-gallery")
-					a.redraw()
-				}
-			}
-			shape.OnPressOutside(shut).OverlayShortcut(0, ui.KeyEscape, shut)
 		})
 	})
+}
+
+// pageGalleryGrid renders 不使用, every saved picture card, and 添加图片.
+func (a *app) pageGalleryGrid(ink paneInk, cols func() int) {
+	g := &a.pageGallery
+	c := ui.Current()
+	grid(cols).Style(style.GapX(14), style.GapY(14), style.Padding(4)).Children(func() {
+		paths := func() string {
+			var b strings.Builder
+			for _, it := range a.pageImages() {
+				b.WriteString(it.Path + "\n")
+			}
+			return b.String()
+		}
+		by(paths, func(string) {
+			items := slices.Clone(a.pageImages())
+			// The cards after one on its way slide up a place
+			// into its, or, after one coming back, down out of it.
+			shift := func(j int) func() (float32, float32, int) {
+				return func() (dx, dy float32, _ int) {
+					if l := g.leave; l != nil {
+						i := slices.IndexFunc(items, func(it pageImageItem) bool { return it.Path == l.item.Path })
+						if i >= 0 && j > i+1 {
+							dx, dy = a.pageSlotShift(j, g.cols, l.look(a.motion, c.Now()).slide)
+						}
+					}
+					return dx, dy, j
+				}
+			}
+			first := a.pageCard(pageImageItem{}, ink, shift(0))
+			card := first.Size()
+			ui.Watch(func() float32 { return card.Get().Height }, func(h, _ float32) {
+				if h > 0 {
+					g.cellH = h + 14
+				}
+			})
+			for i, it := range items {
+				a.pageCard(it, ink, shift(i+1))
+			}
+			a.pageAddCard(ink, shift(len(items)+1))
+		})
+	})
+}
+
+// pageGalleryPane mounts the gallery standalone for tests that exercise
+// card delete, undo and height easing outside the full settings page.
+func (a *app) pageGalleryPane(_ ui.Rect) {
+	g := &a.pageGallery
+	a.watchPageGallery()
+	a.pageGalleryDrawer(func() bool { return g.open }, a.inkOn(false))
 }
 
 // pageCard is a card of the gallery: it, as the window would look over it

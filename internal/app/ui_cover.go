@@ -89,6 +89,9 @@ var coverSlide = ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Mill
 // trackpad that sends no momentum after it.
 const swipeRest = 140 * time.Millisecond
 
+// coversGoing is how many covers go off at once, at most, as songs are skipped.
+const coversGoing = 4
+
 // coverFar is how far a cover flies off, in its size.
 const coverFar = 1.5
 
@@ -108,6 +111,11 @@ func (a *app) npCover(v *npView, size func() float32) {
 		} else if last >= 0 {
 			slots[last].to = -from
 			slots[last].going.Set(true)
+		}
+		// A window that draws nothing, minimized or hidden, moves nothing: the
+		// covers going would all stay until it shows again.
+		if n := len(slots) - coversGoing; n > 0 {
+			slots = slots[n:]
 		}
 		cs.slots.Set(append(slices.Clone(slots), slot))
 		cs.off.Set(ui.Point{})

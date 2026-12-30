@@ -252,7 +252,7 @@ func (a *app) settingsNowPlayingPage(k *settingsKit) {
 		k.toggle(key, label, on, false, a.leavePowerSaver)
 	}
 	slider := func(label string, v *float64, on func() bool) {
-		k.sub(label, "", on, func() { a.settingSlider(label, v, true, k.ink) })
+		k.sub(label, "", on, func() { a.settingSlider(label, v, 0.5, true, k.ink) })
 	}
 	k.lead("", func() {
 		if !k.probe && !k.searching {
@@ -521,10 +521,23 @@ func (a *app) materialParts(k *settingsKit) {
 			}
 			return is
 		}
-		k.block("玻璃预览 玻璃透明度 折射强度", func() {
+		k.sub("液态玻璃款式", "播放栏、菜单和对话框的液态玻璃一起换；「透明」最通透，「面板」最不透明", refractive, func() {
+			labels := make([]string, len(glassLooks))
+			for i, l := range glassLooks {
+				labels[i] = l.label
+			}
+			k.choose("glass-look", "液态玻璃款式", func() string { return labels[glassLookAt(s.GlassLook)] }, labels, func(i int) {
+				s.GlassLook = glassLooks[i].id
+				a.changed()
+			})
+		})
+		look := func() glassLook { return glassLooks[glassLookAt(s.GlassLook)] }
+		own := func() bool { return refractive() && !look().original }
+		original := func() bool { return refractive() && look().original }
+		k.block("玻璃预览 玻璃透明度 折射强度 玻璃款式", func() {
 			when(refractive, a.glassPreview)
 		})
-		k.sub("玻璃透明度", "浅色和深色模式各自记住", refractive, func() {
+		k.sub("玻璃透明度", "浅色和深色模式各自记住", own, func() {
 			by(func() bool { return a.pal.dark }, func(dark bool) {
 				clear := &s.GlassClear
 				if dark {
@@ -534,11 +547,35 @@ func (a *app) materialParts(k *settingsKit) {
 					}
 					clear = s.GlassClearDark
 				}
-				a.settingSlider("玻璃透明度", clear, true, k.ink)
+				a.settingSlider("玻璃透明度", clear, 0.6, true, k.ink)
 			})
 		})
-		k.sub("折射强度", "", refractive, func() {
-			a.settingSlider("折射强度", &s.GlassBend, true, k.ink)
+		k.sub("折射强度", "", own, func() {
+			a.settingSlider("折射强度", &s.GlassBend, 0.3, true, k.ink)
+		})
+		// Each look keeps its own.
+		for _, v := range []struct {
+			label, desc string
+			of          func(*glassTune) *float64
+		}{
+			{"玻璃模糊", "底下的画面化开多少，越小看得越清楚", func(t *glassTune) *float64 { return &t.Blur }},
+			{"玻璃折射", "边缘把底下的画面弯折多少", func(t *glassTune) *float64 { return &t.Bend }},
+			{"玻璃底色", "玻璃自己的颜色有多浓，越大文字越清楚", func(t *glassTune) *float64 { return &t.Tint }},
+			{"玻璃鲜艳度", "透上来的颜色有多鲜艳", func(t *glassTune) *float64 { return &t.Color }},
+			{"玻璃高光", "上下边缘的反光有多亮", func(t *glassTune) *float64 { return &t.Shine }},
+			{"播放栏两侧底色", "歌名和右边按钮底下多压的一层底色，越大越清楚", func(t *glassTune) *float64 { return &t.Ends }},
+		} {
+			k.sub(v.label, v.desc+"。每款各自记住，滑块在中间（50%）是默认值", original, func() {
+				by(func() string { return look().id }, func(id string) {
+					a.settingSlider(v.label, v.of(s.glassTuneOf(id)), 0.5, true, k.ink)
+				})
+			})
+		}
+		k.sub("恢复默认玻璃", "现在这款玻璃的参数都回到默认值", original, func() {
+			k.button("glass-reset", "恢复", nil, func() bool { return s.glassStyle().tune == defaultGlassTune() }, false).OnClick(func() {
+				*s.glassTuneOf(look().id) = defaultGlassTune()
+				a.changed()
+			})
 		})
 	}
 	if k.probe || k.searching {
@@ -621,19 +658,37 @@ func (k *settingsKit) rowOpening(o *rowOpens) ui.Element {
 	row := ui.Row()
 	if o != nil {
 		row.Role(ui.RoleDisclosure).Label(now(o.name)).Expanded(now(o.open)).FocusRing(false).OnClick(o.toggle)
-		o.row, o.hovered = row, hovering(row).Get
-		down := pressing(row)
-		o.lit = inkTo(func() style.Color {
-			if down.Get() {
-				return k.ink.press
-			}
-			if o.hovered() {
-				return k.ink.hover
-			}
-			return style.Transparent
-		}, motionHover)
+		o.row, o.hovered = row, k.lightRow(row)
 	}
 	return row
+}
+
+// lightRow gives whole-row buttons the same hover and press. Inset the
+// corners as far as the edges, keeping their centres on the card's.
+func (k *settingsKit) lightRow(row ui.Element) func() bool {
+	over, down := hovering(row), pressing(row)
+	fade := motionHover
+	if k.a.motion == motionOff {
+		fade = ui.Animation{Duration: time.Nanosecond}
+	}
+	lit := inkTo(func() style.Color {
+		if down.Get() {
+			return k.ink.press
+		}
+		if over.Get() {
+			return k.ink.hover
+		}
+		return style.Transparent
+	}, fade)
+	const inset = 6
+	radius := k.cardRadius() - inset
+	redrawn(row, func() { lit.Get() })
+	row.Draw(func(p *ui.Painter, b ui.Rect) {
+		if color := lit.Peek(); color.A > 0 {
+			p.Fill(ui.Rect{X: b.X + inset, Y: b.Y + inset, W: b.W - 2*inset, H: b.H - 2*inset}, color, radius)
+		}
+	})
+	return over.Get
 }
 
 // managing names a row that opens the managing of what, by what a click
@@ -644,13 +699,6 @@ func managing(open func() bool, what string) func() string {
 			return "收起" + what
 		}
 		return "管理" + what
-	}
-}
-
-// rowLit paints the light of the row of o, inset from the card's edges.
-func rowLit(p *ui.Painter, b ui.Rect, o *rowOpens) {
-	if o != nil && o.lit.Get().A > 0 {
-		p.Fill(ui.Rect{X: b.X + 6, Y: b.Y + 3, W: b.W - 12, H: b.H - 6}, o.lit.Get(), 14)
 	}
 }
 
@@ -901,7 +949,7 @@ func (a *app) latentRows(k *settingsKit, t *latentTune, shown bool) {
 	const mid = "。滑块在中间（50%）是默认值"
 	// A layer not shown keeps its rows, dimmed.
 	slider := func(key, label, desc string, v *float64, lit bool) {
-		k.sub(label, desc+mid, shown, func() { a.settingSlider(label, v, lit, k.ink) })
+		k.sub(label, desc+mid, shown, func() { a.settingSlider(label, v, 0.5, lit, k.ink) })
 	}
 	k.sub("图层", "叠加是像素光带以柔光叠在流动的网格上；也可以只看其中一层", shown, func() {
 		k.pickIndex("latent-layers", "图层", func() int { return t.Layers }, func(i int) {

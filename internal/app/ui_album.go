@@ -170,7 +170,7 @@ func (a *app) albumTile(ref music.Ref, name, image, artists string, released int
 		}
 		art.Children(func() { a.coverFill(func() string { return image }, 400, 14) })
 		a.landBack(art, image)
-		ui.Text(name).Style(s.FontSize(13), s.FontWeight(500), s.MaxLines(2), s.LineHeight(1.35))
+		ui.Text(name).Style(cardName)
 		var meta []string
 		if a.route.page != pageArtist {
 			meta = append(meta, artists)

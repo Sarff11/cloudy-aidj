@@ -594,9 +594,9 @@ type choice struct {
 // valueSelect is a select as the settings' rows have it: the value and its
 // ⌄, with no capsule round it, its list a pane grown out of it.
 func (a *app) valueSelect(o choice) ui.Element {
-	const wide, rowH, rowGap, pad = 190, 34, 1, 6
+	const wide, rowH, rowGap, pad, minDrop = 190, 34, 1, 6, 300
 	c, ink := ui.Current(), a.inkOn(false)
-	open, up := ui.NewSignal(false), ui.NewSignal(false)
+	open := ui.NewSignal(false)
 	at := now(o.at)
 	named := func(option func() string, st ...s.Attr) {
 		t := ui.Text(option).Style(s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Style(st...)
@@ -626,22 +626,18 @@ func (a *app) valueSelect(o choice) ui.Element {
 	})
 	b.Children(func() {
 		named(at, s.FontSize(14), s.TextColor(ink.muted))
-		// Its ⌄ points where the list opens: up where there is no room
-		// for it below.
-		turn := ui.AnimateTo(func() float32 { return 180 * b2f(up.Get()) }, motionHover)
+		// Keep every select's chevron pointing consistently downward at rest,
+		// flipping up only while its menu is open.
+		turn := ui.AnimateTo(func() float32 { return 180 * b2f(open.Get()) }, motionHover)
 		ui.Icon(iconDown).Style(square(12), s.Shrink(0), s.TextColor(ink.faint), ui.LivePose(ui.AnimatedPose{Rotate: turn}))
 	})
-	ui.AfterFrame(func() {
-		r, h, win := b.LayoutBounds(), height(), c.Size().Peek().Height
-		up.Set(r.Y+r.H+6+h > win-8 && r.Y-6-h > win-(r.Y+r.H+6+h))
-	})
 	a.pop(popSpec{key: key, open: open.Get, shut: func() { open.Set(false) }, anchor: b, anchorR: 16, gap: 6, width: wide, radius: 20,
-		height: func() float32 { return min(height(), c.Size().Get().Height-16) }}, func(body ui.Element, g *grown) {
+		minDrop: minDrop, height: func() float32 { return min(height(), c.Size().Get().Height-16) }}, func(body ui.Element, g *grown) {
 		options := o.options()
 		hl, held := ui.NewSignal(slices.Index(options, o.at())), ui.NewSignal(false)
 		body.Style(s.Padding(pad), s.TextColor(ink.text)).Role(ui.RoleListBox).Label(o.label).FocusGroup(ui.Vertical)
 		body.Children(func() {
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(rowGap)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(rowGap)).Children(func() {
 				// The highlight slides from row to row under the pointer,
 				// rising into a lens of liquid glass on its way, or as its row
 				// is held, and landing as it gets there.

@@ -337,7 +337,11 @@ func markPath(o cloudmark.Outline, x, y, r float32) *ui.Path {
 	pt := func(q cloudmark.Pt) (float32, float32) {
 		return x + float32((q.X-cloudmark.CX)*k), y + float32((q.Y-cloudmark.CY)*k)
 	}
-	path := &ui.Path{}
+	return addOutline(&ui.Path{}, o, pt)
+}
+
+// addOutline adds an outline to path, its points where pt puts them.
+func addOutline(path *ui.Path, o cloudmark.Outline, pt func(cloudmark.Pt) (float32, float32)) *ui.Path {
 	path.MoveTo(pt(o.Start))
 	for _, sg := range o.Segs {
 		ex, ey := pt(sg.P[2])

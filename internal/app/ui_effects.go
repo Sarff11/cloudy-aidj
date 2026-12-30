@@ -572,7 +572,7 @@ func (a *app) effectsSpace(ink paneInk) {
 	when(func() bool { return e.Spatial == player.Spatial8D }, func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(12), style.Height(34)).Children(func() {
 			ui.Text("转速").Style(style.FontSize(13), style.Width(30), style.Shrink(0), style.TextColor(ink.muted), style.SingleLine(true))
-			a.effectSlider("转速", &e.Orbit, 0, 200, func() string { return fmt.Sprintf("约 %.0f 秒一圈", 16-12*e.Orbit) }, a.effectsChanged)
+			a.effectSlider("转速", &e.Orbit, 0, 206, func() string { return fmt.Sprintf("约 %.0f 秒一圈", 16-12*e.Orbit) }, a.effectsChanged)
 		})
 	})
 	labels := make([]string, len(player.Rooms))
@@ -612,9 +612,9 @@ func (a *app) useAuto(id string) {
 }
 
 // effectSlider is the slider of an effect, from lo, -1 or 0, to 1, and how
-// much beside it, or note if one is given: one that goes down and up fills
+// much beside it, or note if one is given: one that goes down and up is lit
 // from its middle, and a double click puts it back to 0. It is width wide,
-// or as wide as there is room for at 0; changed is called as it moves.
+// or as a finer control's at 0; changed is called as it moves.
 func (a *app) effectSlider(label string, v *float64, lo float64, width float32, note func() string, changed func()) {
 	ink := a.inkOn(false)
 	row := ui.Row().Style(style.Gap(10), style.Align(style.Center))
@@ -622,64 +622,20 @@ func (a *app) effectSlider(label string, v *float64, lo float64, width float32, 
 		row.Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
 	}
 	row.Children(func() {
-		value := sliderValue(v)
-		sl := ui.SliderBase(value, lo, 1, ui.SliderOptions{Step: 0.01}).Style(style.Height(22), style.Cursor(style.CursorPointer)).
-			FocusRing(false).Label(label)
+		sl := a.tickSlider(tickSlider{label: label, v: v, lo: lo, size: 0.75, changed: changed,
+			unlit: func() bool { return !a.settings.Effects.On },
+			held:  func(down bool) { a.effects.held = down }})
 		if width == 0 {
-			sl.Style(style.Grow(1), style.Shrink(1), style.MinWidth(60))
+			sl.Style(style.Width(126), style.MinWidth(60))
 		} else {
 			sl.Style(style.Width(width))
 		}
-		sl.OnChange(func() {
-			*v = value.Get()
-			changed()
-		})
-		over := hovering(sl)
-		down := a.sliderHeld(sl, func() {
-			*v = 0
-			changed()
-		})
-		thick := eased(func() float32 {
-			if over.Get() || down.Get() {
-				return 4
-			}
-			return 3
-		}, ui.Snappy)
-		amount := now(func() float64 { return *v })
-		on := now(func() bool { return a.settings.Effects.On })
-		sl.Draw(func(p *ui.Painter, r ui.Rect) {
-			const knob = 14
-			accent := ink.faint
-			if on() {
-				accent = a.pal.accent
-			}
-			at, from := float32((amount()-lo)/(1-lo)), float32(-lo/(1-lo))
-			thick := thick.Get()
-			y := r.Y + (r.H-thick)/2
-			span := r.W - knob
-			x := func(f float32) float32 { return r.X + knob/2 + span*f }
-			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, ink.press, thick/2)
-			if lo < 0 {
-				// The middle, where it does nothing.
-				p.Fill(ui.Rect{X: x(from) - 0.5, Y: y - 3, W: 1, H: thick + 6}, ink.faint, 0)
-			}
-			a0, a1 := min(x(from), x(at)), max(x(from), x(at))
-			p.Fill(ui.Rect{X: a0, Y: y, W: max(a1-a0, 0.1), H: thick}, accent, thick/2)
-			k := ui.Rect{X: x(at) - knob/2, Y: r.Y + (r.H-knob)/2, W: knob, H: knob}
-			p.Shadow(k, knob/2, 0, 1, 3, 0, style.RGBA(0, 0, 0, 0.25))
-			p.Fill(k, white, knob/2)
-		})
-		redrawn(sl, func() {
-			amount()
-			on()
-			thick.Get()
-		})
 		if note != nil {
 			ui.Text(now(note)).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(ink.faint), style.SingleLine(true))
 			return
 		}
 		ui.Text(now(func() string { return effectAmount(*v, lo) })).
-			Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(ink.faint), style.Width(38), style.Shrink(0), style.TextAlign(style.End))
+			Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(ink.faint), style.MinWidth(38), style.Grow(1), style.Shrink(0), style.TextAlign(style.End))
 	})
 }
 

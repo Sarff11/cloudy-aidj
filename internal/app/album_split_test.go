@@ -112,7 +112,7 @@ func TestDownloadScanReadsChangedFiles(t *testing.T) {
 	}
 	mine := entry(ours, "下载的歌", old)
 	mine.Level, mine.Matched, mine.Tagged = "exhigh", false, true
-	items, err := scanDownloadFolder(dir, []download.Item{entry(changed, "旧名字", old), entry(same, "没改的歌", sameAt), mine}, t.TempDir(), nil)
+	items, err := scanDownloadFolder(dir, []download.Item{entry(changed, "旧名字", old), entry(same, "没改的歌", sameAt), mine}, t.TempDir(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

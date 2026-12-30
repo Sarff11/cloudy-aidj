@@ -123,7 +123,7 @@ func (a *app) warmNext() {
 }
 
 func (a *app) warmShaders() {
-	all := []func() *shader.Shader{sweepShader, glareShader, barGlassShader, revealShader, nEdgeShader, burnShader, burnLightShader, wallSoftenShader}
+	all := []func() *shader.Shader{sweepShader, glareShader, barGlassShader, originalGlassShader, revealShader, nEdgeShader, burnShader, burnLightShader, wallSoftenShader}
 	go func() {
 		time.Sleep(warmDelay)
 		a.post(func() {

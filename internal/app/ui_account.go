@@ -631,7 +631,7 @@ func (a *app) playlistRow(pl *music.Playlist, mine, sortable bool) {
 	}
 
 	ui.Box().Key(pl.ID).Style(s.Height(a.side().row)).Children(func() {
-		a.minePlaylistGrip(pl, a.playlistButton(pl, mine, true))
+		a.minePlaylistGrip(pl, a.playlistButton(pl, mine, true), nil)
 	})
 }
 

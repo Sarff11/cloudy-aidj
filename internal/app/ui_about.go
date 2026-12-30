@@ -230,7 +230,7 @@ func (a *app) supportStrip(k *settingsKit) {
 // idea, which opens under them, with the logs to send with one.
 func (a *app) talkGroup(k *settingsKit) {
 	ink, f := k.ink, &a.feedback
-	k.bare("交流与反馈", "QQ 交流群 "+qqGroup+" 复制群号 问题和建议 写反馈 GitHub B 站私信 诊断日志 cloudy.log crash.log 闪退", func() {
+	k.bare("交流与反馈", "QQ 交流群 "+qqGroup+" 复制群号 问题和建议 写反馈 GitHub B 站私信 诊断日志 cloudy.log crash.log perf.log 闪退 内存", func() {
 		fill := now(func() style.Color { fill, _ := a.cardColors(); return fill })
 		card := func(title string, body, actions func()) {
 			ui.Column().Style(style.Height(118), style.Padding(14, 16, 10, 16), style.Radius(14), style.Background(fill), style.MinWidth(0)).Children(func() {
@@ -271,7 +271,7 @@ func (a *app) talkGroup(k *settingsKit) {
 				}
 				k.button("feedback-open", label, nil, false, false).OnClick(func() { f.open = !f.open })
 				log := k.button("diag-log", "打开诊断日志", nil, false, false)
-				log.Tooltip("cloudy.log 记录播放、数据迁移和取歌时出的问题，不含登录凭据；crash.log 记录闪退时的错误。遇到问题或闪退时，把这两个文件发给作者")
+				log.Tooltip("cloudy.log 记录播放、数据迁移和取歌时出的问题，不含登录凭据；crash.log 记录闪退时的错误；perf.log 记录切页面、切歌时占多少内存，不含歌名和账号。遇到问题、闪退或占内存时，把这几个文件发给作者")
 				log.OnClick(func() {
 					if path := diag.Path(); path != "" {
 						mygo.Shell.ShowItemInFolder(path)

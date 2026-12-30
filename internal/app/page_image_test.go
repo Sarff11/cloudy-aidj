@@ -126,17 +126,20 @@ func TestPageImageSettings(t *testing.T) {
 	if !a.pageGallery.open || !tt.HasText("添加图片") || !tt.HasText("不使用") {
 		t.Fatal("the gallery did not open")
 	}
-	// Solid over the settings, and still so once something changed.
+	// Opens inline downward right under the 自定义背景 row, matching 自定义材质.
 	a.redraw()
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
+	row, ok := tt.Find("自定义背景")
+	if !ok {
+		t.Fatal("no 自定义背景 row")
+	}
 	add, ok := tt.Find("添加图片")
 	if !ok {
 		t.Fatal("no 添加图片 in the gallery")
 	}
-	want, got := a.pal.bg, tt.Image().RGBAAt(int(add.X+add.W+150), int(add.Y+add.H/2))
-	if got.R != want.R || got.G != want.G || got.B != want.B {
-		t.Errorf("the gallery is %v, not the window's %v", got, want)
+	if add.Y < row.Y+row.H {
+		t.Errorf("inline gallery opened at Y=%v above row bottom %v", add.Y, row.Y+row.H)
 	}
 	a.setPageImage("")
 	if a.settings.PageImage != "" || a.settings.PageImageLabel != "" || a.pageImg.bmp != nil {
@@ -229,7 +232,7 @@ func TestPageImageFrames(t *testing.T) {
 		t.Skip("NM_FRAMES not set")
 	}
 	os.MkdirAll(dir, 0o755)
-	pic, _ := filepath.Abs(filepath.Join("..", "..", "docs", "media", "backdrops.jpg"))
+	pic, _ := filepath.Abs(filepath.Join("..", "..", "docs", "media", "desktop.jpg"))
 	for _, dark := range []bool{false, true} {
 		theme := "light"
 		if dark {
@@ -307,6 +310,37 @@ func TestPageImageWaitsForTheWindow(t *testing.T) {
 	}
 }
 
+// Found by a search, 自定义背景 opens its pictures as it does on its page;
+// a search that finds only the rows after it leaves them out, open or not.
+func TestPageGalleryOpensInASearch(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settingsView.query = "自定义背景"
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.settingsBody()
+	}, 900, 900)
+	tt.Frame()
+	if err := tt.Click("自定义背景"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("添加图片") {
+		t.Error("searched for, the row opened nothing")
+	}
+	a.settingsView.query = "模糊图片"
+	a.redraw()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !tt.HasText("模糊图片") {
+		t.Fatal("模糊图片 not found")
+	}
+	if tt.HasText("添加图片") {
+		t.Error("the pictures show without their row")
+	}
+}
+
 // With NM_FRAMES set, saves the gallery open over the settings, light and
 // dark, with pictures of the repository's own, the second chosen.
 func TestPageGalleryFrames(t *testing.T) {
@@ -316,7 +350,7 @@ func TestPageGalleryFrames(t *testing.T) {
 	}
 	os.MkdirAll(dir, 0o755)
 	var items []pageImageItem
-	for _, name := range []string{"backdrops.jpg", "cover-colors.jpg", "settings.jpg"} {
+	for _, name := range []string{"desktop.jpg", "settings.jpg", "desktop.jpg"} {
 		p, _ := filepath.Abs(filepath.Join("..", "..", "docs", "media", name))
 		items = append(items, pageImageItem{Path: p, Label: name})
 	}
@@ -336,7 +370,7 @@ func TestPageGalleryFrames(t *testing.T) {
 			c := ui.Current()
 			a.pal = paletteFor(c.Theme())
 			a.settingsBody()
-		}, 900, 760)
+		}, 900, 1280)
 		tt.SetDark(dark)
 		for range 5 {
 			tt.Frame()

@@ -33,6 +33,12 @@ type artwork struct {
 	// palette is what the cover is made of, its ground first
 	// (coverPalette), for Now Playing's covers, which have a backdrop.
 	palette []style.Color
+	// hues are its two main hues, for the logo (coverHues), for a cover
+	// with a backdrop; none for one of no color.
+	hues []coverHue
+	// corner is how light the cover is at its top left, 0 to 1, for a cover
+	// with a backdrop: the logo's ground, where glass shows it (logoDye).
+	corner float32
 	// scene is what 换景 sees of it, for a cover with a backdrop.
 	scene   scene.Cover
 	failed  bool
@@ -264,6 +270,7 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 		a.backdrop = ui.NewBitmap(blurred)
 		a.size += len(blurred.Pix)
 		a.palette = coverPalette(img)
+		a.hues, a.corner = coverHues(img), cornerLight(img)
 		a.light = meanLight(img)
 		a.scene = scene.CoverOf(img)
 	}

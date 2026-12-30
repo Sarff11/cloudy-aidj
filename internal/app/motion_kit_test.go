@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -390,6 +391,142 @@ func TestSelectGrowsWhereItShowsAndGoesBack(t *testing.T) {
 	tt.Advance(time.Second)
 	if tt.HasText("无损") {
 		t.Error("the list stayed after it closed")
+	}
+}
+
+// Adjacent selects in the settings (long and short lists side by side) open
+// consistently downward whenever reasonable room exists below them, clamping
+// their scrollable height instead of flipping up unevenly.
+func TestSettingsSelectsOpenDownwardUniformly(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.motion = motionOff
+	longOpts := []string{"80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "160%", "170%", "180%", "190%", "200%"}
+	shortOpts := []string{"中文", "英文", "日文"}
+	fontOpts := []string{"默认", "字体一", "字体二", "字体三", "字体四", "字体五", "字体六", "更多字体…"}
+	z, lang, uiFont := "100%", "中文", "默认"
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.pal = paletteFor(ui.Untrack(ui.Current().Theme))
+		ui.Column().Style(style.Width(500), style.Height(760), style.Padding(260, 20, 20, 20), style.Gap(16)).Children(func() {
+			a.valueSelect(choice{label: "界面缩放", at: func() string { return z }, options: func() []string { return longOpts }, pick: func(v string) { z = v }})
+			a.valueSelect(choice{label: "字体语言", at: func() string { return lang }, options: func() []string { return shortOpts }, pick: func(v string) { lang = v }})
+			a.valueSelect(choice{label: "界面字体", at: func() string { return uiFont }, options: func() []string { return fontOpts }, pick: func(v string) { uiFont = v }})
+		})
+	}, 500, 760)
+	tt.Frame()
+	cases := []struct {
+		label, first string
+	}{
+		{"界面缩放", "80%"},
+		{"字体语言", "英文"},
+		{"界面字体", "字体一"},
+	}
+	for _, c := range cases {
+		btn, ok := tt.Find(c.label)
+		if !ok {
+			t.Fatalf("missing select %q", c.label)
+		}
+		if err := tt.Click(c.label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+		item, ok := tt.Find(c.first)
+		if !ok {
+			t.Fatalf("%q did not open option %q", c.label, c.first)
+		}
+		if item.Y < btn.Y+btn.H {
+			t.Errorf("%q opened upward (option at %+v, button at %+v), want consistent downward", c.label, item, btn)
+		}
+		// Close before opening the next one.
+		tt.Key(0, ui.KeyEscape)
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+
+	// Near the bottom edge, adjacent long and short selects must also agree
+	// (both opening upward instead of alternating up/down by option count).
+	b := newTestApp()
+	b.settings = defaultSettings()
+	b.motion = motionOff
+	ttBottom := ui.NewTester(func() {
+		b.liveHere()
+		ui.Column().Style(style.Grow(1), style.Justify(style.End), style.Padding(24), style.Gap(12)).Children(func() {
+			b.valueSelect(choice{label: "界面缩放", at: func() string { return z }, options: func() []string { return longOpts }, pick: func(v string) { z = v }})
+			b.valueSelect(choice{label: "字体语言", at: func() string { return lang }, options: func() []string { return shortOpts }, pick: func(v string) { lang = v }})
+			b.valueSelect(choice{label: "界面字体", at: func() string { return uiFont }, options: func() []string { return fontOpts }, pick: func(v string) { uiFont = v }})
+		})
+	}, 600, 640)
+	ttBottom.Frame()
+	for _, c := range cases {
+		btn, ok := ttBottom.Find(c.label)
+		if !ok {
+			t.Fatalf("bottom missing select %q", c.label)
+		}
+		if err := ttBottom.Click(c.label); err != nil {
+			t.Fatal(err)
+		}
+		ttBottom.Advance(time.Second)
+		ttBottom.Frame()
+		item, ok := ttBottom.Find(c.first)
+		if !ok {
+			t.Fatalf("bottom %q did not open option %q", c.label, c.first)
+		}
+		if item.Y+item.H > btn.Y {
+			t.Errorf("bottom %q opened downward (option at %+v, button at %+v), want consistent upward near bottom edge", c.label, item, btn)
+		}
+		ttBottom.Key(0, ui.KeyEscape)
+		ttBottom.Advance(time.Second)
+		ttBottom.Frame()
+	}
+}
+
+// With NM_FRAMES set, renders adjacent settings selects closed and open in both
+// themes to visually verify uniform downward chevrons and drop-down direction.
+func TestSettingsSelectsFrames(t *testing.T) {
+	dir := os.Getenv("NM_FRAMES")
+	if dir == "" {
+		t.Skip("NM_FRAMES not set")
+	}
+	os.MkdirAll(dir, 0o755)
+	for _, dark := range []bool{false, true} {
+		a := newTestApp()
+		a.settings = defaultSettings()
+		a.motion = motionOff
+		a.settingsView.tab = settingsAppearance
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			c := ui.Current()
+			a.pal = paletteFor(c.Theme())
+			a.settingsBody()
+		}, 900, 760)
+		tt.SetDark(dark)
+		tt.Frame()
+		tt.Frame()
+		// Scroll down to bring the 文字 card into the upper-middle of the viewport.
+		for range 12 {
+			tt.Scroll(ui.Point{X: 450, Y: 380}, 0, 200)
+			tt.Frame()
+		}
+		theme := "light"
+		if dark {
+			theme = "dark"
+		}
+		save := func(name string) {
+			f, err := os.Create(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			png.Encode(f, tt.Image())
+			f.Close()
+		}
+		save("selects-closed-" + theme + ".png")
+		if err := tt.Click("界面缩放"); err == nil {
+			tt.Advance(time.Second)
+			tt.Frame()
+			save("selects-open-" + theme + ".png")
+		}
 	}
 }
 

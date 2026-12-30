@@ -36,7 +36,14 @@ func newSongCache(folder string, mb int) *player.Cache {
 	if dir == "" {
 		return nil
 	}
-	return player.NewCache(dir, int64(mb)<<20)
+	return player.NewCache(dir, cacheLimitBytes(mb))
+}
+
+func cacheLimitBytes(mb int) int64 {
+	if mb == cacheUnlimited {
+		return -1
+	}
+	return int64(mb) << 20
 }
 
 // openLoudness opens what the player measured of how loud songs are, kept
@@ -137,7 +144,7 @@ func (a *app) openCacheFolder() {
 // applyCacheLimit gives the cache the limit the settings say.
 func (a *app) applyCacheLimit() {
 	if cache := a.pl.Cache; cache != nil {
-		limit := int64(a.settings.CacheMB) << 20
+		limit := cacheLimitBytes(a.settings.CacheMB)
 		go func() {
 			cache.SetLimit(limit)
 			a.measureCache()
@@ -166,7 +173,7 @@ func (a *app) measureCache() {
 // applyOtherCacheLimit gives the pictures' pool the limit the settings say.
 func (a *app) applyOtherCacheLimit() {
 	if disk := a.art.disk; disk != nil {
-		limit := int64(a.settings.OtherCacheMB) << 20
+		limit := cacheLimitBytes(a.settings.OtherCacheMB)
 		go func() {
 			disk.SetLimit(limit)
 			a.measureOtherCache()

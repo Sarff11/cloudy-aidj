@@ -26,6 +26,7 @@ type localLibrary struct {
 	// scanGen the last begun; scanned says how far it has read.
 	scanning, scanGen int
 	scanned           *scanCount
+	fresh             bool   // the scan reads every file, known or not
 	index             string // where the index is kept
 	artDir            string // where the covers of the files are kept
 	unwatch           []func()
@@ -70,7 +71,7 @@ func (a *app) loadLibrary(scan bool) {
 		a.lib.loaded = true
 		a.watchLibrary()
 	}
-	a.scanLibraryLater()
+	a.scanLibraryLater(false)
 }
 
 // setLibrary shows items, sorted as the downloads are: newest first.
@@ -82,12 +83,19 @@ func (a *app) setLibrary(items []download.Item) {
 	a.noteLocalFiles()
 }
 
-// scanLibraryLater reads the folders away from the window.
-func (a *app) scanLibraryLater() {
+// scanLibraryLater reads the folders away from the window: with fresh, as
+// the listener asks for it, every file, for some tag editors leave a file's
+// size and time as they were (#855).
+func (a *app) scanLibraryLater(fresh bool) {
+	// A scan that takes the place of a fresh one is fresh too.
+	a.lib.fresh = fresh || a.lib.scanning != 0 && a.lib.fresh
 	a.lib.scanGen++
 	gen := a.lib.scanGen
 	dirs := slices.Clone(a.settings.LocalFolders)
-	indexed := slices.Clone(a.lib.items)
+	var indexed []download.Item
+	if !a.lib.fresh {
+		indexed = slices.Clone(a.lib.items)
+	}
 	count := &scanCount{}
 	a.lib.scanned = count
 	art := a.libraryArt()
@@ -243,7 +251,7 @@ func (a *app) libraryFoldersChanged() {
 		return
 	}
 	a.watchLibrary()
-	a.scanLibraryLater()
+	a.scanLibraryLater(false)
 	a.redraw()
 }
 
@@ -290,7 +298,7 @@ func (a *app) libraryChanged() {
 	a.lib.changed = time.AfterFunc(localSettle, func() {
 		a.post(func() {
 			a.lib.changed = nil
-			a.scanLibraryLater()
+			a.scanLibraryLater(false)
 		})
 	})
 }

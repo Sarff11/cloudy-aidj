@@ -25,6 +25,7 @@ type queued struct {
 	tracks []music.Track
 	order  []int
 	at     int
+	pos    map[music.TrackKey]int // where each song is in the play order
 }
 
 // queueRows lists the songs to play, in the order they will, the one
@@ -37,6 +38,12 @@ func (a *app) queueRows(look queueLook, rowH, coverSize float32) {
 		if rev := l.rev.Get(); rev != q.rev {
 			q.rev, q.tracks = rev, pl.Queue()
 			q.order, q.at = pl.PlayOrder()
+			// The rows keep their song as the order changes under them: a
+			// click finds it by its key, not by the row's place then (#780).
+			q.pos = make(map[music.TrackKey]int, len(q.order))
+			for i, at := range q.order {
+				q.pos[q.tracks[at].Key()] = i
+			}
 		}
 		return &q
 	}
@@ -103,11 +110,10 @@ func (a *app) queueRows(look queueLook, rowH, coverSize float32) {
 		own := &music.Track{}
 		// n is where the song is in the order, -1 once it is not there.
 		n := func() int {
-			q, n := queue(), rows.index(at.Index())
-			if n >= len(q.order) || q.tracks[q.order[n]].Key() != r.key {
-				return -1
+			if n, ok := queue().pos[r.key]; ok {
+				return n
 			}
-			return n
+			return -1
 		}
 		tr := func() *music.Track {
 			if n := n(); n >= 0 {
@@ -160,9 +166,13 @@ func (a *app) queuedRow(tr func() *music.Track, n func() int, playing, inHand, m
 		if ui.Untrack(playing) {
 			return
 		}
+		pos := ui.Untrack(n)
+		if pos < 0 {
+			return
+		}
 		tr := tr()
 		order, _ := pl.PlayOrder()
-		at := order[ui.Untrack(n)]
+		at := order[pos]
 		if !tr.Unavailable || tr.Source != accountSource() {
 			pl.Jump(at)
 			return

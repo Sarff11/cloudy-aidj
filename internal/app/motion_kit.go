@@ -187,6 +187,8 @@ type growSpec struct {
 	// solid has the pane be of the window's color, not glass, for one over
 	// another pane, whose rows would read through a light glass.
 	solid bool
+	fill  func() s.Color // a solid pane's color, if not the window's
+	back  func()         // what a press on it does while it goes, if anything
 	// easeH eases the pane's height as its content's changes, for a pane
 	// with no height of its own.
 	easeH bool
@@ -263,7 +265,11 @@ func (a *app) growPane(g *grown, sp growSpec, fill func(body ui.Element)) ui.Ele
 		// the button closes it, or mutes, rather than land on glass.
 		PassThrough(func() bool { return g.k.Get() < 0.5 })
 	if sp.solid {
-		covers(shape).Style(paneShade, s.Background(now(func() s.Color { return a.pal.bg })))
+		fill := sp.fill
+		if fill == nil {
+			fill = now(func() s.Color { return a.pal.bg })
+		}
+		covers(shape).Style(paneShade, s.Background(fill))
 	} else {
 		a.paneGrowing(shape, sp.onDark, func() float32 { r := full(); return min(r.W, r.H) })
 	}
@@ -295,7 +301,11 @@ func (a *app) growPane(g *grown, sp growSpec, fill func(body ui.Element)) ui.Ele
 		ui.Show(func() bool { return !g.open() }, func() {
 			// Going, it takes the presses that would reach its rows, and
 			// only those: what opened it, under it, takes its own.
-			ui.Box().Style(fills).OnClick(func() {})
+			ui.Box().Style(fills).OnClick(func() {
+				if sp.back != nil {
+					sp.back()
+				}
+			})
 		})
 	})
 	return shape
@@ -322,6 +332,7 @@ type popSpec struct {
 	gap           float32
 	width, radius float32
 	height        func() float32 // nil, as tall as what it holds
+	minDrop       float32        // scrollable select: stay below while at least this much fits
 	guess         float32
 	onDark, easeH bool
 	opening       ui.Animation // growOpen, if left zero
@@ -352,14 +363,27 @@ func (a *app) pop(sp popSpec, fill func(body ui.Element, g *grown)) {
 					r.H = sp.height()
 				}
 				under, over := at.Y+at.H+sp.gap, at.Y-sp.gap-r.H
+				roomBelow, roomAbove := max(win.Height-edge-under, 0), max(at.Y-sp.gap-edge, 0)
 				if !chosen {
 					// The side is chosen once, as it opens.
 					if above {
 						above = over >= edge || under+r.H > win.Height-edge
+					} else if sp.minDrop > 0 {
+						// Scrollable selects decide direction purely from viewport room,
+						// never option count, so adjacent selects stay consistent.
+						above = roomBelow < sp.minDrop && roomAbove > roomBelow
 					} else {
 						above = under+r.H > win.Height-edge && over > win.Height-under-r.H
 					}
 					chosen = r.H > 0
+				}
+				if sp.minDrop > 0 {
+					if above {
+						r.H = min(r.H, roomAbove)
+					} else {
+						r.H = min(r.H, roomBelow)
+					}
+					over = at.Y - sp.gap - r.H
 				}
 				if r.Y = under; above {
 					r.Y = over
@@ -563,7 +587,8 @@ func lensLift(pos *ui.Animated, to func() float32, held func() bool) func() floa
 // grown by growW and growH of its width and height, centered on it, the
 // app's liquid glass, the player bar's, clear in its middle, what is under
 // it read through it, and bending it only at its rim, its shadow under it.
-// It takes no presses.
+// It takes no presses. It is of Cloudy's first glass whichever look
+// is chosen (settings.GlassLook): what it lies over is read through it.
 func (a *app) liquidLens(at func() ui.Rect, lift func() float32, growW, growH float32) {
 	ui.Show(func() bool { return lift() > 0.01 }, func() {
 		r := func() ui.Rect {

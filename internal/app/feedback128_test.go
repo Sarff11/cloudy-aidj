@@ -517,15 +517,26 @@ func TestCalendarBookmarks(t *testing.T) {
 		t.Fatalf("kept %v", got)
 	}
 
-	// The settings name what it holds; their drawer changes it too.
+	// The settings say what it holds as the pointer rests on its name;
+	// their drawer changes it too.
 	a.deck.editing = false
 	a.openSettings()
 	a.settingsView.query = "台历"
 	a.redraw()
 	tt.Frame()
 	tt.Advance(time.Second)
-	if !tt.HasText("5 页：风格 · 日推 · 雷达 · 周报 · FM") || tt.HasText("最近 7 天听得最多的歌") {
-		t.Fatal("want the summary alone")
+	const summary = "5 页：风格 · 日推 · 雷达 · 周报 · FM"
+	if tt.HasText(summary) || tt.HasText("最近 7 天听得最多的歌") {
+		t.Fatal("want the row's name alone")
+	}
+	name, ok := tt.Find("台历内容")
+	if !ok {
+		t.Fatal("no row of the calendar")
+	}
+	tt.MoveTo(name.Center())
+	tt.Advance(2 * time.Second)
+	if !tt.HasText(summary) {
+		t.Fatal("the pointer on its name does not say what it holds")
 	}
 	if err := tt.Click("管理台历内容"); err != nil {
 		t.Fatal(err)

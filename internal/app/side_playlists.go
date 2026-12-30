@@ -171,7 +171,7 @@ func (a *app) minePlaylistRow(pl *music.Playlist, list func() []music.Playlist) 
 	}
 	shift, lift := ui.NewAnimated(0, motionLand), ui.NewAnimated(0, motionFast)
 	last := ui.Untrack(at)
-	follow(placed, func(v, _ place) {
+	follow(placed, func(v, prev place) {
 		moved := v.at != last
 		if moved {
 			off := float32(0)
@@ -185,7 +185,8 @@ func (a *app) minePlaylistRow(pl *music.Playlist, list func() []music.Playlist) 
 			shift.Jump(v.off)
 		} else {
 			anim := ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.CubicBezier(0.22, 0.8, 0.25, 1)}
-			if d.drag != "" || moved {
+			// A spring would carry the velocity of the last drag past the slot.
+			if !prev.held && (d.drag != "" || moved) {
 				anim = motionLand
 			}
 			shift.Animate(v.off, anim)
@@ -226,7 +227,7 @@ func (a *app) minePlaylistRow(pl *music.Playlist, list func() []music.Playlist) 
 		}, func(sortable bool) {
 			b := a.playlistButton(pl, true, sortable)
 			if sortable {
-				a.minePlaylistGrip(pl, b)
+				a.minePlaylistGrip(pl, b, func() { shift.Jump(placed().off) })
 			}
 		})
 	})
@@ -268,7 +269,7 @@ func (a *app) minePlaylistFooter(total int, expanded bool) {
 	})
 }
 
-func (a *app) minePlaylistGrip(pl *music.Playlist, button ui.Element) {
+func (a *app) minePlaylistGrip(pl *music.Playlist, button ui.Element, land func()) {
 	d := &a.mineSidebar
 	grip := ui.Box().Style(s.Position(s.Absolute), s.Right(2), s.Top(0), s.Bottom(0), s.Width(24), s.Cursor(s.CursorGrab)).Label("拖动排序 " + pl.Name)
 	over, near := hovering(grip), hovering(button)
@@ -293,7 +294,10 @@ func (a *app) minePlaylistGrip(pl *music.Playlist, button ui.Element) {
 		case ui.PointerRelease:
 			pressed = false
 			if d.drag == pl.ID && d.drop != nil {
-				d.pointer = e.Window
+				d.moved, d.pointer = e.Window.Y-pressY, e.Window
+				if land != nil {
+					land()
+				}
 				d.drop()
 			}
 		case ui.PointerCancel:

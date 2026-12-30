@@ -1,9 +1,8 @@
 package app
 
 import (
+	"os"
 	"runtime"
-	"strings"
-	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -32,7 +31,9 @@ var (
 	procGetWindowLongPtrTb = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrTb = user32.NewProc("SetWindowLongPtrW")
 	procSetWindowPosTb     = user32.NewProc("SetWindowPos")
-	procFindWindowTb       = user32.NewProc("FindWindowW")
+	procSetWindowRgnTb     = user32.NewProc("SetWindowRgn")
+	procCreateRectRgnTb    = syscall.NewLazyDLL("gdi32.dll").NewProc("CreateRectRgn")
+	procGetShellWindowTb   = user32.NewProc("GetShellWindow")
 	procFindWindowExTb     = user32.NewProc("FindWindowExW")
 	procGetDpiForWindowTb  = user32.NewProc("GetDpiForWindow")
 	procGetParentTb        = user32.NewProc("GetParent")
@@ -44,44 +45,9 @@ var (
 	procUnhookWinEventTb   = user32.NewProc("UnhookWinEvent")
 	procCurrentThreadTb    = syscall.NewLazyDLL("kernel32.dll").NewProc("GetCurrentThreadId")
 	procDispatchMsgTb      = user32.NewProc("DispatchMessageW")
+	procWindowProcessTb    = user32.NewProc("GetWindowThreadProcessId")
 	procSysFreeStringTb    = syscall.NewLazyDLL("oleaut32.dll").NewProc("SysFreeString")
 )
-
-// tbRect is a rectangle of the screen, in pixels.
-type tbRect struct{ L, T, R, B int32 }
-
-func (r tbRect) w() int32 { return r.R - r.L }
-func (r tbRect) h() int32 { return r.B - r.T }
-
-// tbLayout is what a look at the taskbar found: the taskbar, its scale,
-// and its free room by the Start button and by the tray.
-type tbLayout struct {
-	ok      bool
-	taskbar uintptr // Shell_TrayWnd
-	bar     tbRect
-	dpi     int
-	// left is the room left of the Start button, where a centered taskbar
-	// has it, between it and the widgets; right is the room after the
-	// apps' buttons, up to the tray, or to the widgets there.
-	left, right tbRect
-}
-
-// roomFor returns where the lyrics go: the side chosen, else the left on a
-// centered taskbar (#650: its left corner), else by the tray.
-func (l tbLayout) roomFor(side string) (tbRect, bool) {
-	switch side {
-	case "left":
-		return l.left, true
-	case "right":
-		return l.right, false
-	}
-	if l.left.w() >= l.right.w() || l.left.w() >= tbPx(240, l.dpi) {
-		return l.left, true
-	}
-	return l.right, false
-}
-
-func tbPx(dip float32, dpi int) int32 { return int32(dip*float32(dpi)/96 + 0.5) }
 
 // tbAttach makes the flyout hwnd a child of the taskbar: no longer a popup
 // over the others, but a part of the taskbar. Child coordinates are the
@@ -118,6 +84,16 @@ func tbMove(hwnd uintptr, x, y, w, h int32) {
 	const swpNoActivate = 0x0010
 	procSetWindowPosTb.Call(hwnd, 0 /* HWND_TOP */, uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoActivate)
 }
+
+// tbClip has the child hwnd, h high, show and take the mouse in v alone.
+func tbClip(hwnd uintptr, v tbSpan, h int32) {
+	if rgn, _, _ := procCreateRectRgnTb.Call(uintptr(v.L), 0, uintptr(v.R), uintptr(h)); rgn != 0 {
+		procSetWindowRgnTb.Call(hwnd, rgn, 0) // the window's from here on
+	}
+}
+
+// tbPointer is where the pointer is along the screen, in pixels; tests move it.
+var tbPointer = func() int32 { return cursorPos().x }
 
 // tbScanner looks at the taskbar on a thread of its own and hands what it
 // finds to got, as it changes.
@@ -190,7 +166,7 @@ func (s *tbScanner) run(got func(tbLayout)) {
 	look := func() {
 		l := u.scan()
 		lastLook = time.Now()
-		if l != last {
+		if !l.same(last) {
 			last = l
 			got(l)
 		}
@@ -247,9 +223,25 @@ func tbButtonWindow(hwnd uintptr) bool {
 	return ex&0x80 == 0 // WS_EX_TOOLWINDOW
 }
 
-// tbBar returns the taskbar and its rectangle.
+// tbProcess is the process of the window hwnd.
+func tbProcess(hwnd uintptr) (pid uint32) {
+	procWindowProcessTb.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	return pid
+}
+
+// tbBar returns the taskbar and its rectangle: the shell's own. Other apps
+// have hidden windows of its class, to hear what is told to the tray, and
+// theirs may be found first.
 func tbBar() (tbRect, uintptr) {
-	h, _, _ := procFindWindowTb.Call(uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Shell_TrayWnd"))), 0)
+	desktop, _, _ := procGetShellWindowTb.Call()
+	shell := tbProcess(desktop)
+	var h uintptr
+	for range 16 {
+		h, _, _ = procFindWindowExTb.Call(0, h, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Shell_TrayWnd"))), 0)
+		if h == 0 || tbProcess(h) == shell {
+			break
+		}
+	}
 	var r tbRect
 	if h != 0 {
 		procGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
@@ -275,13 +267,15 @@ const (
 	uiaCreateTrueCond     = 21 // IUIAutomation
 	uiaCacheAddProperty   = 3  // IUIAutomationCacheRequest
 	uiaFindAllBuildCache  = 8  // IUIAutomationElement
-	uiaCachedAutomationID = 61 // IUIAutomationElement
+	uiaCachedProcessID    = 52 // IUIAutomationElement
+	uiaCachedAutomationID = 61
 	uiaCachedClassName    = 62
 	uiaCachedBounds       = 75
 	uiaArrayLength        = 3 // IUIAutomationElementArray
 	uiaArrayElement       = 4
 
 	uiaBoundsProp       = 30001
+	uiaProcessIDProp    = 30002
 	uiaAutomationIDProp = 30011
 	uiaClassNameProp    = 30012
 	treeScopeDescendant = 4
@@ -322,7 +316,7 @@ func newTbAutomation() *tbAutomation {
 	u.auto.call(uiaCreateTrueCond, uintptr(unsafe.Pointer(&u.cond)))
 	u.auto.call(uiaCreateCacheRequest, uintptr(unsafe.Pointer(&u.req)))
 	if u.req != nil {
-		for _, p := range []uintptr{uiaBoundsProp, uiaAutomationIDProp, uiaClassNameProp} {
+		for _, p := range []uintptr{uiaBoundsProp, uiaProcessIDProp, uiaAutomationIDProp, uiaClassNameProp} {
 			u.req.call(uiaCacheAddProperty, p)
 		}
 	}
@@ -333,12 +327,6 @@ func (u *tbAutomation) close() {
 	u.req.release()
 	u.cond.release()
 	u.auto.release()
-}
-
-// tbPart is a part of the taskbar UI Automation tells of.
-type tbPart struct {
-	id, class string
-	r         tbRect
 }
 
 // scan looks at the taskbar: one question for all its parts, cached.
@@ -367,7 +355,7 @@ func (u *tbAutomation) scan() tbLayout {
 	defer arr.release()
 	var n int32
 	arr.call(uiaArrayLength, uintptr(unsafe.Pointer(&n)))
-	parts := make([]tbPart, 0, n)
+	parts, self := make([]tbPart, 0, n), int32(os.Getpid())
 	for i := int32(0); i < n; i++ {
 		var e *tbCom
 		arr.call(uiaArrayElement, uintptr(i), uintptr(unsafe.Pointer(&e)))
@@ -375,107 +363,43 @@ func (u *tbAutomation) scan() tbLayout {
 			continue
 		}
 		var id, cls *uint16
+		var pid int32
 		var r tbRect
+		e.call(uiaCachedProcessID, uintptr(unsafe.Pointer(&pid)))
 		e.call(uiaCachedAutomationID, uintptr(unsafe.Pointer(&id)))
 		e.call(uiaCachedClassName, uintptr(unsafe.Pointer(&cls)))
 		e.call(uiaCachedBounds, uintptr(unsafe.Pointer(&r)))
-		parts = append(parts, tbPart{id: tbBSTR(id), class: tbBSTR(cls), r: r})
+		parts = append(parts, tbPart{id: tbBSTR(id), class: tbBSTR(cls), r: r, own: pid == self})
 		e.release()
 	}
-	l.left, l.right, l.ok = tbRooms(bar, tbOwn(), tbTray(taskbar), parts, tbPx(8, l.dpi))
+	l.find(tbTray(taskbar), parts, tbOthers(taskbar))
 	return l
 }
 
-// tbRooms finds the free room of a taskbar lying along the screen's edge,
-// from its parts: left of the Start button, and after the apps' buttons. Its
-// buttons take room (a part whose class says it is a button, the tray's
-// icons); what holds them, as the frame, takes none. pad is kept clear by
-// them. own is the lyrics' own window, which is in the taskbar's tree
-// too, and takes none; tray is the tray's window.
-func tbRooms(bar, own, tray tbRect, parts []tbPart, pad int32) (left, right tbRect, ok bool) {
-	var start, appsEnd int32 = -1, -1
-	var taken []tbRect
-	inOwn := func(r tbRect) bool { return r.L >= own.L && r.R <= own.R && r.T >= own.T && r.B <= own.B }
-	for _, p := range parts {
-		r := p.r
-		if r.w() <= 0 || r.h() <= 0 || r.R <= bar.L || r.L >= bar.R || inOwn(r) {
+// tbOthers returns where other apps have put windows of their own in the
+// taskbar, as a battery's or a network monitor's: UI Automation tells of them
+// by names of their own, or not at all.
+func tbOthers(taskbar uintptr) []tbRect {
+	shell, own := tbProcess(taskbar), uint32(os.Getpid())
+	var out []tbRect
+	var after uintptr
+	for range 64 {
+		after, _, _ = procFindWindowExTb.Call(taskbar, after, 0, 0)
+		if after == 0 {
+			break
+		}
+		if pid := tbProcess(after); pid == shell || pid == own || pid == 0 {
 			continue
 		}
-		button := strings.Contains(p.class, "Button") || p.id == "SystemTrayIcon"
-		if !button || strings.HasPrefix(p.class, "MyGo") {
+		if v, _, _ := procIsWindowVisible.Call(after); v == 0 {
 			continue
 		}
-		taken = append(taken, r)
-		switch {
-		case p.id == "StartButton":
-			start = r.L
-			appsEnd = max(appsEnd, r.R)
-		case p.id == "SearchButton", p.id == "TaskViewButton", strings.Contains(p.class, "TaskListButton"):
-			appsEnd = max(appsEnd, r.R)
+		var r tbRect
+		if ok, _, _ := procGetWindowRect.Call(after, uintptr(unsafe.Pointer(&r))); ok != 0 {
+			out = append(out, r)
 		}
 	}
-	if start < 0 || appsEnd < 0 {
-		// Not Windows 11's taskbar (Windows 10's names its parts
-		// otherwise): by the tray alone, after whatever small part is
-		// before it, the apps' buttons among them.
-		if tray.w() <= 0 {
-			return left, right, false
-		}
-		right = tbRect{L: bar.L, T: bar.T, R: tray.L, B: bar.B}
-		for _, p := range parts {
-			r := p.r
-			if r.w() > 0 && r.w() < bar.w()/4 && r.h() > 0 && r.R <= tray.L && !inOwn(r) && !strings.HasPrefix(p.class, "MyGo") {
-				right.L = max(right.L, r.R)
-			}
-		}
-		right.L, right.R = right.L+pad, right.R-pad
-		if right.w() < 0 {
-			right = tbRect{}
-		}
-		return tbRect{}, right, true
-	}
-	// From the taskbar's end to the Start button, after whatever is
-	// before it (the widgets); from the apps' last button to whatever is
-	// after them (the tray, or the widgets of a taskbar aligned left).
-	left = tbRect{L: bar.L, T: bar.T, R: start, B: bar.B}
-	right = tbRect{L: appsEnd, T: bar.T, R: bar.R, B: bar.B}
-	for _, t := range taken {
-		if t.R <= start {
-			left.L = max(left.L, t.R)
-		}
-		if t.L >= appsEnd {
-			right.R = min(right.R, t.L)
-		}
-	}
-	left.L, left.R = left.L+pad, left.R-pad
-	right.L, right.R = right.L+pad, right.R-pad
-	if left.w() < 0 {
-		left = tbRect{}
-	}
-	if right.w() < 0 {
-		right = tbRect{}
-	}
-	return left, right, true
-}
-
-// tbOwnRect is where the lyrics' window is on the screen, for the scanner
-// to leave out of what takes room: set on the main thread, read on the
-// scanner's.
-var (
-	tbOwnMu   sync.Mutex
-	tbOwnRect tbRect
-)
-
-func tbSetOwn(r tbRect) {
-	tbOwnMu.Lock()
-	tbOwnRect = r
-	tbOwnMu.Unlock()
-}
-
-func tbOwn() tbRect {
-	tbOwnMu.Lock()
-	defer tbOwnMu.Unlock()
-	return tbOwnRect
+	return out
 }
 
 // tbTray returns the tray's window rectangle, in the taskbar.

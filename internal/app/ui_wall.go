@@ -109,8 +109,6 @@ func (a *app) wallPane(v *npView) {
 	a.wall(wallY, v.w, func() float32 { return v.h() - wallY() }, frost, foot, frost)
 	a.wallSong(top, songH)
 	a.wallBar(v.accent)
-	// Searching, they show with the pointer out of the window too.
-	a.npTabsRow(v, func() bool { return v.controls() || a.wallState.find.open }, a.wallFindField)
 }
 
 // wallSong is the song playing, over the wall: its cover, which breathes
@@ -277,11 +275,16 @@ func (a *app) wall(y, w, h func() float32, top, foot, frost float32) {
 		w, h float32
 	}
 	view := here()
-	ui.Watch(func() due { return due{view.rev.Get(), off.Get(), w(), h()} }, func(at, _ due) {
+	ui.Watch(func() due { return due{view.rev.Get(), off.Get(), w(), h()} }, func(at, was due) {
 		if at.off != last {
 			ws.off, last = at.off, at.off // let go of, it rests there
 		}
 		bring()
+		if was.w != 0 && (at.w != was.w || at.h != was.h) {
+			// Its area resized, it goes to where it may rest there: a short
+			// queue to the middle, a long one leaving no gap past its edge.
+			ws.off = subPoint(lay().clamp(addPoint(ws.off, ws.pan)), ws.pan)
+		}
 		*bounds = lay().bounds
 		bounds.X -= ws.pan.X
 		bounds.Y -= ws.pan.Y

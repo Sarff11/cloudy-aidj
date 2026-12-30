@@ -264,3 +264,28 @@ func TestCommentFailureAcrossSources(t *testing.T) {
 		}
 	}
 }
+
+// The counts by the heart and the comments are the numbers themselves up
+// to 9999, also where NetEase words the likes as 999+.
+func TestCountBadges(t *testing.T) {
+	for _, c := range []struct {
+		n               int
+		words           string
+		heart, comments string
+	}{
+		{0, "", "0", "0"},
+		{999, "999", "999", "999"},
+		{1000, "999+", "1000", "1000"},
+		{9999, "999+", "9999", "9999"},
+		{10000, "1w+", "1w+", "1w+"},
+		{270001, "27w+", "27w+", "10w+"},
+		{6822849, "100w+", "100w+", "100w+"},
+	} {
+		if got := heartBadge(music.RedCount{Count: c.n, Description: c.words}); got != c.heart {
+			t.Errorf("heart %d (%q) = %q, want %q", c.n, c.words, got, c.heart)
+		}
+		if got := commentBadge(c.n); got != c.comments {
+			t.Errorf("comments %d = %q, want %q", c.n, got, c.comments)
+		}
+	}
+}

@@ -34,6 +34,9 @@ var otherCacheLimits = []struct {
 	{200, "200 MB"},
 	{500, "500 MB"},
 	{1024, "1 GB"},
+	{2048, "2 GB"},
+	{otherCacheMost, "5 GB"},
+	{cacheUnlimited, "无限"},
 }
 
 // otherCacheDir is where they are kept: beside the songs, in the folder
@@ -87,7 +90,7 @@ func (d *artDisk) read(url string) ([]byte, bool) {
 		return nil, false
 	}
 	d.mu.Lock()
-	dir, on := d.dir, d.limit > 0
+	dir, on := d.dir, d.limit != 0
 	d.mu.Unlock()
 	if dir == "" || !on {
 		return nil, false
@@ -111,7 +114,7 @@ func (d *artDisk) write(url string, b []byte) {
 	d.mu.Lock()
 	dir, limit := d.dir, d.limit
 	d.mu.Unlock()
-	if dir == "" || limit <= 0 || int64(len(b)) > limit/8 {
+	if dir == "" || limit == 0 || (limit > 0 && int64(len(b)) > limit/8) {
 		return
 	}
 	p := d.path(dir, url)
@@ -125,7 +128,7 @@ func (d *artDisk) write(url string, b []byte) {
 	over := false
 	if d.size >= 0 {
 		d.size += int64(len(b))
-		over = d.size > d.limit && !d.pruning
+		over = d.limit > 0 && d.size > d.limit && !d.pruning
 	}
 	if over {
 		d.pruning = true
@@ -175,7 +178,7 @@ func (d *artDisk) prune() {
 			return nil
 		})
 	}
-	if total > limit {
+	if limit >= 0 && total > limit {
 		slices.SortFunc(files, func(x, y file) int { return x.used.Compare(y.used) })
 		keep := limit * 9 / 10
 		for _, f := range files {
@@ -208,8 +211,8 @@ func (d *artDisk) Size() int64 {
 	return n
 }
 
-// SetLimit keeps the pool within limit bytes from now; 0 keeps nothing
-// more, and drops what is kept.
+// SetLimit keeps the pool within limit bytes from now; zero clears the pool,
+// and a negative limit has no cap.
 func (d *artDisk) SetLimit(limit int64) {
 	d.mu.Lock()
 	d.limit = limit

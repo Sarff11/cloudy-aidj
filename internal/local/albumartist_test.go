@@ -46,3 +46,31 @@ func TestReadAlbumArtist(t *testing.T) {
 		}
 	}
 }
+
+// A FLAC that names its album artist twice is of the one tag editors show,
+// ALBUMARTIST, whichever comes first (#855).
+func TestFLACAlbumArtistTwice(t *testing.T) {
+	for _, comments := range [][]string{
+		{"ALBUM ARTIST=多位艺术家", "ALBUMARTIST=周杰伦"},
+		{"ALBUMARTIST=周杰伦", "ALBUM ARTIST=多位艺术家"},
+		{"ALBUMARTIST=", "ALBUM ARTIST=周杰伦"},
+		{"ALBUM ARTIST=周杰伦", "ALBUMARTIST="},
+	} {
+		var body bytes.Buffer
+		writeLE(&body, 0)
+		writeLE(&body, uint32(len(comments)))
+		for _, c := range comments {
+			writeLE(&body, uint32(len(c)))
+			body.WriteString(c)
+		}
+		path := filepath.Join(t.TempDir(), "a.flac")
+		writeFile(t, path, append([]byte("fLaC"), flacBlock(4, true, body.Bytes())...))
+		s, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.AlbumArtist != "周杰伦" {
+			t.Errorf("%q: album artist %q", comments, s.AlbumArtist)
+		}
+	}
+}

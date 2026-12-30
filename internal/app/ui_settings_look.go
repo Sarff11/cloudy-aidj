@@ -25,7 +25,7 @@ var lookPage = []struct{ name, from, to string }{
 func (a *app) lookPicture(k *settingsKit) {
 	s := &a.settings
 	by(func() string {
-		return fmt.Sprint(a.pal.dark, a.pal.accent, a.thumbTint(), s.mainGlass(), s.SidebarGlass, s.BarDocked, s.playerGlass(), s.BarFrost, s.glassClear(a.pal.dark), s.GlassBend, a.pageImageOn(), a.pageImg.bmp != nil, s.pageImageShowOf(), s.GlobalGlass, s.sidebarGlass(), a.spins(), a.supportMoves(), a.motion)
+		return fmt.Sprint(a.pal.dark, a.pal.accent, a.thumbTint(), s.mainGlass(), s.SidebarGlass, s.BarDocked, s.playerGlass(), s.BarFrost, s.glassClear(a.pal.dark), s.GlassBend, s.glassStyle(), a.pageImageOn(), a.pageImg.bmp != nil, s.pageImageShowOf(), s.GlobalGlass, s.sidebarGlass(), a.spins(), a.supportMoves(), a.motion)
 	}, func(string) {
 		dark := a.pal.dark
 		tint, accent := a.thumbTint(), a.pal.accent
@@ -120,7 +120,7 @@ func (a *app) lookPicture(k *settingsKit) {
 				switch {
 				case glass && !s.BarFrost && round > 0:
 					// The glass the bar is of.
-					bar.Style(style.Shadow(style.BoxShadow{Y: 8, Blur: 20, Spread: -8, Color: style.RGBA(0, 0, 0, 0.3)})).Material(barGlass{dark: dark, clear: s.glassClear(dark), bend: float32(s.GlassBend), surface: true, veil: [2]float32{0.05, 0.1}})
+					bar.Style(style.Shadow(style.BoxShadow{Y: 8, Blur: 20, Spread: -8, Color: style.RGBA(0, 0, 0, 0.3)})).Material(barGlass{dark: dark, clear: s.glassClear(dark), bend: float32(s.GlassBend), surface: true, style: s.glassStyle(), veil: [2]float32{0.05, 0.1}})
 				case glass:
 					bar.Style(style.Background(style.Hex(pick2(dark, "#2b2a30", "#ffffff")).Alpha(0.72)))
 				default:

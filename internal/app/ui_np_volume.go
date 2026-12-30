@@ -50,21 +50,14 @@ func (a *app) npVolume(size float32, color, track, digits s.Color) {
 // taken hold of.
 const volumeTouch = 8
 
-// drawVolume draws the volume's slider in r, at v, thick thick, its knob so
-// far out.
-func (a *app) drawVolume(p painter, r ui.Rect, v, thick, knob float32, color, track s.Color) {
-	y := r.Y + (r.H-thick)/2
-	p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
-	filled := ui.Rect{X: r.X, Y: y, W: max(thick, r.W*v), H: thick}
+// drawVolume draws the volume's slider in r, at v, raised by lift, over
+// half the progress's glow. It keeps its color under a hand: the page
+// around is the cover's.
+func (a *app) drawVolume(p painter, r ui.Rect, v, lift float32, color, track s.Color) {
 	if a.settings.NpLight {
-		drawBarGlow(p, filled, y+thick/2, a.glowColor, a.glowGain())
+		const thick = 4
+		y := r.Y + (r.H-thick)/2
+		drawBarGlow(p, ui.Rect{X: r.X, Y: y, W: max(thick, r.W*v), H: thick}, y+thick/2, a.glowColor, a.glowGain()/2)
 	}
-	p.Fill(filled, color, thick/2)
-	if knob > 0.01 {
-		k := 12 * knob
-		head, cy := r.X+r.W*v, r.Y+r.H/2
-		p.Shadow(ui.Rect{X: head - k/2, Y: cy - k/2, W: k, H: k}, k/2, 0, 1, 3, 0, s.RGBA(0, 0, 0, 0.3))
-		// Solid, as the progress's: a knob the bar shows through looks hollow.
-		p.Fill(ui.Rect{X: head - k/2, Y: cy - k/2, W: k, H: k}, solid(color), k/2)
-	}
+	ticks{at: v, lift: lift, size: 0.75, lit: solid(color), rest: track}.draw(p, r)
 }

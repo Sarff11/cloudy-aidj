@@ -109,7 +109,7 @@ func (a *app) downloadsHeader() {
 				{label: "打开文件夹", icon: iconFolder, do: a.openDownloadFolder},
 				{label: "更换文件夹…", icon: iconFolderSwap, do: a.pickDownloadFolder},
 				{label: "重新扫描", icon: iconReload, do: func() {
-					a.loadDownloads(true)
+					a.rescanDownloads()
 					a.toast = "已重新读取下载歌曲"
 				}},
 			})
@@ -165,7 +165,7 @@ func (a *app) downloadsEmpty() {
 	a.emptyPage(iconDownload, "还没有下载歌曲", just("在任意歌曲的右键菜单里选择「下载到本机」，也可以点歌曲旁的「更多」。下载会按设置里的音质保存到本机。"), func() {
 		softPill(iconFolder, "打开文件夹", pal.text).OnClick(a.openDownloadFolder)
 		softPill(iconFolder, "更换文件夹", pal.text).OnClick(a.pickDownloadFolder)
-		softPill(iconReload, "重新扫描", pal.text).OnClick(func() { a.loadDownloads(true) })
+		softPill(iconReload, "重新扫描", pal.text).OnClick(a.rescanDownloads)
 		softPill(iconHome, "去为你推荐", pal.text).OnClick(func() { a.open(route{page: pageHome}) })
 	})
 }

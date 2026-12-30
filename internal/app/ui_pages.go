@@ -261,7 +261,7 @@ func (a *app) coverCard(k coverCard) ui.Element {
 			a.coverPlayButton(hovered, k.play)
 		})
 		a.landBack(art, k.cover())
-		ui.Text(k.name).Style(s.FontSize(13), s.FontWeight(500), s.MaxLines(2), s.LineHeight(1.35))
+		ui.Text(k.name).Style(cardName)
 		when(func() bool { return k.sub() != "" }, func() {
 			ui.Text(now(k.sub)).Style(s.FontSize(12), s.TextColor(pal.muted), s.SingleLine(true), s.Margin(-6, 0, 0, 0))
 		})

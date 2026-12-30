@@ -139,7 +139,7 @@ func (a *app) glassPreview() {
 				MaterialFunc(func() ui.Material {
 					l.rev.Get()
 					dark := a.pal.dark
-					return barGlass{dark: dark, clear: s.glassClear(dark), bend: float32(s.GlassBend), surface: true,
+					return barGlass{dark: dark, clear: s.glassClear(dark), bend: float32(s.GlassBend), surface: true, style: s.glassStyle(),
 						veil: [2]float32{0.01, 0.01}, basis: 152}
 				})
 			card.Children(func() {

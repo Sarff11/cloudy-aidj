@@ -49,6 +49,23 @@ func find(t *testing.T, tt *ui.Tester, s string) ui.Rect {
 	return r
 }
 
+// Switching into or out of the wall used to replace the whole tab strip,
+// losing both the moving selection and the tab the keyboard was on.
+func TestWallTabKeepsFocus(t *testing.T) {
+	a, tt := wallApp(t, 4, 0)
+	tt.MoveTo(ui.Point{X: 150, Y: 60})
+	for _, want := range []npTab{{paneQueue, "待播清单"}, {paneWall, "选歌"}, {paneLyrics, "歌词"}} {
+		if err := tt.Focus(want.label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if a.npPane != want.pane || !tt.Focused(want.label) {
+			t.Fatalf("chose %s: pane %d, focused %v", want.label, a.npPane, tt.Focused(want.label))
+		}
+	}
+}
+
 // A click on a cover plays its song; a drag that starts on one moves the
 // wall and plays nothing.
 func TestWallPlaysTheCoverClicked(t *testing.T) {
@@ -152,6 +169,42 @@ func TestWallShowsTheSongPlaying(t *testing.T) {
 	tt.Frame()
 	if !in("歌020") {
 		t.Error("the wall stayed away from the song played next")
+	}
+}
+
+// The window resized, the wall goes to where it rests at that size, without
+// waiting for the wheel: a short queue's to the middle, a long one's still
+// up to the window's edge.
+func TestWallRestsWithinTheWindowResized(t *testing.T) {
+	resize := func(tt *ui.Tester, w, h float32) {
+		tt.Resize(w, h)
+		tt.Frame()
+		tt.Advance(2 * time.Second)
+		tt.Frame()
+	}
+	_, tt := wallApp(t, 7, 0)
+	for _, w := range []float32{1900, 1100} {
+		resize(tt, w, 900)
+		// The fourth of seven.
+		if r := find(t, tt, "歌003"); r.X+r.W/2 < w/2-1 || r.X+r.W/2 > w/2+1 {
+			t.Errorf("%v wide, the middle cover is at %v, want %v", w, r.X+r.W/2, w/2)
+		}
+	}
+
+	// Scrolled to its right end, the wall ends as far from the window's
+	// right as before.
+	_, tt = wallApp(t, 300, 299)
+	last := fmt.Sprintf("歌%03d", 10*layWall(300, 1200, 800, 0, 0).cols-1)
+	gap := func(w float32) float32 {
+		r := find(t, tt, last)
+		return w - r.X - r.W
+	}
+	tt.Scroll(ui.Point{X: 600, Y: 600}, 5000, 0)
+	tt.Frame()
+	want := gap(1200)
+	resize(tt, 1900, 1000)
+	if got := gap(1900); got < want-1 || got > want+1 {
+		t.Errorf("wider, the last column is %v from the window's right, want %v", got, want)
 	}
 }
 

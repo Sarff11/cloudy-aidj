@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -288,20 +289,138 @@ func (a *app) foldHead(kind, title string, n, perRow func() int, order func()) f
 }
 
 // foldGrid lays list out as grid does, the first row of it, and the rest
-// under it while open, opening and closing as the sidebar's groups do.
-func foldGrid[T any](a *app, open func() bool, list func() []T, perRow func() int, gapY float32, grid func() ui.Element, key func(T) string, card func(T)) {
+// under it while open, opening and closing as the sidebar's groups do. name,
+// if set, is what a card says in cardName under its cover, which may take two
+// lines: nil for cards all as tall, or few.
+func foldGrid[T any](a *app, open func() bool, list func() []T, perRow func() int, gapY float32, grid func() ui.Element, key, name func(T) string, card func(T)) {
 	first := func() int { return min(len(list()), perRow()) }
-	grid().Children(func() {
+	top := grid().Children(func() {
 		ui.For(now(func() []T { return list()[:first()] }), key, card)
 	})
 	when(func() bool { return open() && len(list()) > first() }, func() {
-		rest := ui.Column().Style(s.Margin(gapY, 0, 0, 0))
+		rest := ui.Column().Style(s.Margin(gapY, 0, 0, 0), s.Gap(gapY))
 		if a.motion > motionOff {
 			rest.Style(ui.Animate(&ui.Transition{Size: true, Animation: motionPane}), s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)))
 		}
-		rest.Children(func() {
-			grid().Children(func() {
-				ui.For(now(func() []T { return list()[first():] }), key, card)
+		rest.Children(func() { gridLines(a, top, list, perRow, grid, key, name, card) })
+	})
+}
+
+// cardName is the name of a playlist or an album under its cover.
+var cardName = s.Of(s.FontSize(13), s.FontWeight(500), s.MaxLines(2), s.LineHeight(1.35))
+
+// cardGapX is how far apart the cards of a grid are, side by side.
+const cardGapX = 20
+
+// A gridKey is a grid by its first card and how many go across.
+type gridKey struct {
+	first string
+	cols  int
+}
+
+// A gridSeen is a grid as it last showed, for a page gone back to to be as
+// long as it was left, and to show the same cards at once.
+type gridSeen struct {
+	top  ui.Size      // of its first row
+	near map[int]bool // the lines within a screen of what showed
+}
+
+// gridLines are the lines of list after the first, which is top. Only those
+// that show and those within a screen of them are made, the others leaving
+// their room: hundreds of cards made at once, all asking for their covers,
+// held the window for as long as the covers came, for each that came had
+// every card look again (#816).
+func gridLines[T any](a *app, top ui.Element, list func() []T, perRow func() int, grid func() ui.Element, key, name func(T) string, card func(T)) {
+	c := ui.Current()
+	screen, topSize := c.Size().Peek().Height, top.Size()
+	cells := func(line int) []T {
+		all, cols := list(), perRow()
+		from := min(line*cols, len(all))
+		return all[from:min(from+cols, len(all))]
+	}
+	seen := func() *gridSeen {
+		k := gridKey{cols: perRow()}
+		if all := list(); len(all) > 0 {
+			k.first = key(all[0])
+		}
+		if a.grids[k] == nil {
+			if a.grids == nil {
+				a.grids = map[gridKey]*gridSeen{}
+			}
+			a.grids[k] = &gridSeen{near: map[int]bool{}}
+		}
+		return a.grids[k]
+	}
+	ui.Watch(topSize.Get, func(size, _ ui.Size) {
+		if size.Height > 0 {
+			seen().top = size
+		}
+	})
+	// names is how tall the names of a line are, the tallest of them, those
+	// laid out in cards as wide kept.
+	var cardW float32
+	var tall map[string]float32
+	names := func(line int, width float32) (h float32) {
+		if name == nil {
+			return 0
+		}
+		if w := (width - cardGapX*float32(perRow()-1)) / float32(perRow()); w != cardW || tall == nil {
+			cardW, tall = w, map[string]float32{}
+		}
+		for _, it := range cells(line) {
+			n := name(it)
+			if _, ok := tall[n]; !ok {
+				tall[n] = c.ShapeText(n, cardName, cardW).Height
+			}
+			h = max(h, tall[n])
+		}
+		return h
+	}
+	// room is how tall a line not made is: as the first row, but for the names.
+	// Before that was ever laid out it is a screen, so that the lines down the
+	// page don't count as near.
+	room := func(line int) float32 {
+		size := topSize.Get()
+		if size.Height == 0 {
+			size = seen().top
+		}
+		if size.Height == 0 {
+			return screen
+		}
+		return size.Height + names(line, size.Width) - names(0, size.Width)
+	}
+	// Which lines show is known once a frame has laid them out: until then,
+	// those that did, or the first few.
+	laid := ui.NewSignal(false)
+	ui.AfterFrame(func() { laid.Set(true) })
+	was := maps.Clone(ui.Untrack(seen).near)
+	ui.For(now(func() []int {
+		var out []int
+		for line := 1; line*perRow() < len(list()); line++ {
+			out = append(out, line)
+		}
+		return out
+	}), func(line int) int { return line }, func(line int) {
+		row := ui.Column().Style(s.Align(s.Stretch))
+		shows := row.InView(ui.InViewOptions{Margin: s.Pad(screen)})
+		near := ui.NewMemo(func() bool {
+			if laid.Get() {
+				return shows.Get()
+			}
+			return was[line] || len(was) == 0 && line < 5
+		})
+		ui.Watch(near.Get, func(is, _ bool) {
+			if is {
+				seen().near[line] = true
+			} else {
+				delete(seen().near, line)
+			}
+		})
+		row.Children(func() {
+			ui.Show(near.Get, func() {
+				grid().Children(func() { ui.For(now(func() []T { return cells(line) }), key, card) })
+			}, func() {
+				ui.Box().Style(s.Height(now(func() float32 { return room(line) })))
 			})
 		})
 	})
@@ -360,7 +479,7 @@ func (a *app) minePage(d *userData) {
 	q := func() string { return mineQuery(v.query) }
 	a.mineSearch()
 	cardCols := a.columns(168)
-	cardGrid := func() ui.Element { return grid(cardCols).Style(s.GapX(20), s.GapY(28)) }
+	cardGrid := func() ui.Element { return grid(cardCols).Style(s.GapX(cardGapX), s.GapY(28)) }
 	// Searched, a kind with nothing found is left out.
 	shows := func(kind string, n int) bool { return v.shown(kind) && (q() == "" || n > 0) }
 
@@ -411,7 +530,7 @@ func (a *app) minePage(d *userData) {
 					n := func() int { return len(of.Get()) }
 					open := a.foldHead(kind, title, n, cardCols, a.playlistOrder)
 					when(func() bool { return len(lists(kind)) == 0 }, func() { a.empty("还没有创建歌单") }, func() {
-						foldGrid(a, open, of.Get, cardCols, 28, cardGrid, func(pl music.Playlist) string { return pl.ID }, func(pl music.Playlist) {
+						foldGrid(a, open, of.Get, cardCols, 28, cardGrid, func(pl music.Playlist) string { return pl.ID }, func(pl music.Playlist) string { return pl.Name }, func(pl music.Playlist) {
 							a.minePlaylistCard(&pl, mine)
 						})
 					})
@@ -420,9 +539,29 @@ func (a *app) minePage(d *userData) {
 		}
 	})
 
+	// Without their albums, the page says why, for them not to look lost
+	// (#823): that there are none, only where it is asked for them alone.
+	when(func() bool {
+		return len(a.myAlbums) == 0 && shows(mineAlbums, 0) && (a.myAlbumsBusy || a.myAlbumsErr != "" || v.only == onlyAlbums)
+	}, func() {
+		a.section("收藏的专辑")
+		by(func() int { return int(b2f(a.myAlbumsBusy)) + 2*int(b2f(a.myAlbumsErr != "")) }, func(state int) {
+			switch state {
+			case 0:
+				a.empty("还没有收藏专辑")
+			case 1:
+				a.playlistCardsSkeleton(a.pageShimmer(), 1, 168, false)
+			default:
+				ui.Column().Style(s.Padding(40, 0), s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Text(now(func() string { return a.myAlbumsErr })).Style(s.FontSize(13), s.TextColor(pal.muted))
+					ui.Button("重试").OnClick(a.loadMyAlbums)
+				})
+			}
+		})
+	})
 	when(func() bool { return len(a.myAlbums) > 0 && shows(mineAlbums, len(albums.Get())) }, func() {
 		open := a.foldHead(mineAlbums, "收藏的专辑", func() int { return len(albums.Get()) }, cardCols, a.albumOrder)
-		foldGrid(a, open, albums.Get, cardCols, 28, cardGrid, func(al music.Album) string { return al.ID }, func(al music.Album) {
+		foldGrid(a, open, albums.Get, cardCols, 28, cardGrid, func(al music.Album) string { return al.ID }, func(al music.Album) string { return al.Name }, func(al music.Album) {
 			card := a.albumCard(&al)
 			a.contextMenu(card, false, func() [][]menuAction {
 				return [][]menuAction{{{label: "取消收藏", icon: iconX, do: func() { a.toggleAlbum(al) }}}}
@@ -435,7 +574,7 @@ func (a *app) minePage(d *userData) {
 		open := a.foldHead(mineArtists, "关注的歌手", func() int { return len(artists.Get()) }, cols, nil)
 		when(func() bool { return len(d.artists) == 0 }, func() { a.empty("还没有关注歌手") })
 		foldGrid(a, open, artists.Get, cols, 28, func() ui.Element { return grid(cols).Style(s.GapX(20), s.GapY(28)) },
-			func(ar music.Artist) string { return ar.ID }, func(ar music.Artist) { a.artistCard(&ar) })
+			func(ar music.Artist) string { return ar.ID }, nil, func(ar music.Artist) { a.artistCard(&ar) })
 	})
 
 	when(func() bool { return d.podcastsShown && shows(minePodcasts, len(pods.Get())) }, func() {
@@ -443,7 +582,7 @@ func (a *app) minePage(d *userData) {
 		open := a.foldHead(minePodcasts, "订阅的播客", func() int { return len(pods.Get()) }, cols, nil)
 		when(func() bool { return len(d.podcasts) == 0 }, func() { a.empty("还没有订阅播客") })
 		foldGrid(a, open, pods.Get, cols, 4, func() ui.Element { return grid(cols).Style(s.GapX(8), s.GapY(4), s.Margin(0, -12)) },
-			func(p music.Show) string { return p.ID }, func(p music.Show) { a.podcastRow(&p) })
+			func(p music.Show) string { return p.ID }, nil, func(p music.Show) { a.podcastRow(&p) })
 	})
 
 	nothing := func() bool {

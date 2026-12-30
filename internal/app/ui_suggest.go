@@ -124,11 +124,11 @@ func searchButton(color s.Color, on func() bool) ui.Element {
 	return b.Children(func() { ui.Icon(iconSearch).Style(square(14)) })
 }
 
-// searchField is the search field atop the sidebar, which suggests what
-// its query may be after as it is typed, and, empty, lists the searches
-// before.
+// searchField is the search field atop the sidebar, beside the logo, which
+// leaves it the rest of their row. It suggests what its query may be after as
+// it is typed, and, empty, lists the searches before.
 func (a *app) searchField() {
-	field := ui.Row().Style(s.Height(34), s.Padding(0, 12, 0, 0), s.Gap(7), s.Radius(17), s.Align(s.Center), s.Margin(0, 0, 14, 0),
+	field := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(searchHeight), s.Padding(0, 12, 0, 0), s.Gap(7), s.Radius(17), s.Align(s.Center), s.Margin(0, 0, 14, 0),
 		s.Background(pal.hover), s.BorderWidth(1), s.BorderColor(pal.hairline),
 		s.FocusWithin(s.Background(pal.bg), s.Shadow(s.BoxShadow{Spread: 3, Color: pal.accent.Alpha(0.25)}), s.BorderColor(pal.accent.Alpha(0.6))))
 	field.Children(func() {
@@ -145,7 +145,7 @@ func (a *app) searchField() {
 		}
 		cb.Input.OnSubmit(search)
 		in := cb.Input.Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.Padding(0, 0, 0, 33), s.FontSize(13)).
-			Placeholder("搜索歌曲、歌手、播客").Label("搜索")
+			Placeholder("搜索").Label("搜索")
 		a.searchBox = in
 		searchButton(pal.muted, now(func() bool { return typed() != "" })).
 			Style(s.Position(s.Absolute), s.Left(7), s.Top(2)).OnClick(search)
@@ -206,25 +206,68 @@ func (a *app) choose(key, q string) {
 	}
 }
 
+// suggestClose is how the search field's popup goes back into it.
+var suggestClose = ui.Animation{Duration: 260 * time.Millisecond, Ease: nOutCubic}
+
 // suggestList fills the search field's popup, panel: the searches before,
 // with nothing typed, or what the query typed may be after. It grows down
 // out of the field's foot, as Spotlight's: over the field, it hid what is
 // typed.
 func (a *app) suggestList(cb *ui.ComboboxParts, panel ui.Element, typed func() string) {
-	a.pane(panel, 20, false).Style(s.Width(360), s.Overflow(s.Clip), s.Padding(6))
+	const width, radius = 360, 20
+	// The panel is a layer's: s.Collapse doesn't open it (it showed nothing
+	// for a while, then all of it at once), and closing takes what is in it
+	// away at once, but for a child with an Exit of its own. So a pane grows
+	// in it, as the menus do, from a sliver as wide as it, held in a box that
+	// goes back up into the field.
+	hold := ui.Box().Style(s.Width(width))
+	// It is as tall as its rows, or as the pane still easing to fewer.
+	var rows, pane ui.Reader[ui.Size]
+	tall := func() float32 {
+		if pane == nil {
+			return 0
+		}
+		return max(rows.Get().Height, pane.Get().Height)
+	}
+	opening := growOpen
 	switch a.motion {
 	case motionFull:
-		panel.Style(s.Enter(s.Collapse(true), s.Opacity(0)), s.Exit(s.Collapse(true), s.Opacity(0)),
-			ui.Animate(&ui.Transition{Size: true, Opacity: true, Animation: growOpen}))
+		// At rest the clip is outside, clear of the shadow however few the
+		// rows. It stays opaque on its way: faded, its rows read through the
+		// pages' names.
+		const shade = 60
+		hold.Style(s.ClipInset(func() s.Inset {
+			return s.Inset{Top: -10, Right: -10, Bottom: -100 * shade / max(tall(), 40), Left: -10, Radius: radius, Percent: true}
+		}), s.Exit(s.ClipInset(s.Inset{Bottom: 100, Radius: radius, Percent: true})),
+			ui.Animate(&ui.Transition{ClipInset: true, Animation: suggestClose}))
 	case motionLite:
-		panel.Style(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: motionFade}))
+		opening = motionFade
+		hold.Style(s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: motionFade}))
 	}
+	g := &grown{growKeep: a.growKeep("suggest"), key: "suggest", k: ui.NewAnimated(0, opening), open: func() bool { return true }, lite: a.motion == motionLite}
+	g.from, g.radius, g.use = ui.Rect{W: width, H: 10}, 5, true
+	if a.motion == motionOff {
+		g.k.Jump(1)
+	} else {
+		afterPaint(func() { g.k.Animate(1, opening) })
+	}
+	hold.Children(func() {
+		pane = a.growPane(g, growSpec{full: func() ui.Rect { return ui.Rect{W: width} }, guess: 60, radius: radius, easeH: true}, func(body ui.Element) {
+			rows = body.Size()
+			a.suggestRows(cb, body.Style(s.Padding(6)), typed)
+		}).Size()
+	})
+	hold.Style(s.Height(tall))
 	panel.Label(now(func() string {
 		if typed() == "" {
 			return "搜索历史"
 		}
 		return "搜索建议"
 	}))
+}
+
+// suggestRows are the rows of the search field's popup, in body.
+func (a *app) suggestRows(cb *ui.ComboboxParts, body ui.Element, typed func() string) {
 	// An option sets the field to its value as it is chosen.
 	row := func(value, label string) ui.Element {
 		return cb.Item(value).Label(label).Style(s.Direction(s.Horizontal), s.MinHeight(36), s.Padding(6, 10), s.Gap(10), s.Radius(14), s.Align(s.Center),

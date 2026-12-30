@@ -144,7 +144,7 @@ func (a *app) recommendedGrid() {
 		})
 		foldGrid(a, func() bool { return a.recOpen }, just(recs), func() int { return cols() * 2 }, 28, func() ui.Element {
 			return grid(cols).Style(s.GapX(20), s.GapY(28))
-		}, func(pl music.Playlist) string { return pl.ID }, func(pl music.Playlist) { a.playlistCard(&pl) })
+		}, func(pl music.Playlist) string { return pl.ID }, nil, func(pl music.Playlist) { a.playlistCard(&pl) })
 	})
 }
 

@@ -673,6 +673,7 @@ func readVorbisComment(b []byte, s *Song) {
 	}
 	count := int(binary.LittleEndian.Uint32(b[:4]))
 	b = b[4:]
+	named := false // by ALBUMARTIST
 	for range count {
 		v, ok := read()
 		if !ok {
@@ -689,7 +690,13 @@ func readVorbisComment(b []byte, s *Song) {
 			s.Artist = first(s.Artist, value)
 		case "ALBUM":
 			s.Album = first(s.Album, value)
-		case "ALBUMARTIST", "ALBUM ARTIST":
+		case "ALBUMARTIST":
+			// It wins over ALBUM ARTIST, wherever that comes: tag editors
+			// show and change this one, and leave the other as it was (#855).
+			if !named && value != "" {
+				s.AlbumArtist, named = value, true
+			}
+		case "ALBUM ARTIST":
 			s.AlbumArtist = first(s.AlbumArtist, value)
 		case "CLOUDY_SOURCE", "CLOUDY_TRACK_ID", "NETEASE_ID":
 			s.text(key, value)

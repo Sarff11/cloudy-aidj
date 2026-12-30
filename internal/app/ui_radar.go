@@ -142,7 +142,7 @@ func (a *app) radarSection() {
 		})
 		foldGrid(a, func() bool { return a.radar.open }, just(radars), cols, 28, func() ui.Element {
 			return grid(cols).Style(s.GapX(20), s.GapY(28))
-		}, func(r radar) string { return r.id }, func(r radar) {
+		}, func(r radar) string { return r.id }, nil, func(r radar) {
 			a.coverCard(coverCard{
 				name:  r.name,
 				cover: func() string { return a.radarCover(r) },

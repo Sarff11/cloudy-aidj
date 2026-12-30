@@ -162,6 +162,7 @@ func (a *app) view() {
 		})
 		a.coverFlightView()
 		a.nowPlayingLayer()
+		when(func() bool { return a.settings.PerfPane }, a.perfLayer)
 		a.splash()
 		follow(func() bool { return a.pal.dark }, func(dark, _ bool) { a.syncAppIcon(dark) })
 	})
@@ -212,6 +213,7 @@ func (a *app) dialogs() {
 // windows and the taskbar show.
 func (a *app) settle() {
 	a.syncThumbs()
+	a.watchPerf()
 	if a.toast != "" && a.wc != nil {
 		if a.toastAs != "" {
 			// What it says replaces what the last of its kind said, in
@@ -562,6 +564,9 @@ func (a *app) load(r route) {
 	case pageUser:
 		if a.ownPage(r.ref) {
 			a.refreshLibrary(time.Now())
+			if a.myAlbumsErr != "" {
+				a.loadMyAlbums()
+			}
 		}
 		a.loadUser(r.ref)
 	case pagePodcast:
@@ -646,7 +651,7 @@ func (a *app) sidebar() {
 		}
 		return s.Pad(top, 14, 14, 14)
 	})).DragWindow().Children(func() {
-		a.searchField()
+		a.sideTop()
 
 		// The scroll reaches into the sidebar's margin at the right, as far
 		// as its bar is wide, the rows where they were: the bar, wider under

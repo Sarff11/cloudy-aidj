@@ -138,37 +138,70 @@ func (a *app) sideReorder(shown []string) {
 	a.changed()
 }
 
-// sideList lists the sidebar's entries and groups as the settings have
-// them; the search results, while there are some, after the entries before
-// the first group.
-func (a *app) sideList() {
-	by(func() string {
-		var ids []string
-		for _, id := range a.settings.sideOrder() {
-			if a.sideAvailable(id) && a.settings.sideOn(id) {
-				ids = append(ids, id)
-			}
+// sideSearchID is the row of the search results in the sidebar's list: not
+// an entry of its own, shown where the groups are while a search is open.
+const sideSearchID = "\x00search"
+
+// sideShownIDs are the ids the sidebar lists, in order: the entries and
+// groups chosen, with the search results before the first group while
+// there are some, or after them all when no group shows.
+func (a *app) sideShownIDs() []string {
+	var ids []string
+	at := -1
+	for _, id := range a.settings.sideOrder() {
+		if !a.sideAvailable(id) || !a.settings.sideOn(id) {
+			continue
 		}
-		return strings.Join(ids, " ")
-	}, func(shown string) { a.sideEntries(strings.Fields(shown)) })
+		if it, _ := sideItemOf(id); it.group && at < 0 {
+			at = len(ids)
+		}
+		ids = append(ids, id)
+	}
+	if a.searched.query != "" && installedSource(a.searched.searchSource()) {
+		if at < 0 {
+			at = len(ids)
+		}
+		ids = slices.Insert(ids, at, sideSearchID)
+	}
+	return ids
 }
 
-// sideEntries are the entries and groups of ids, in order.
-func (a *app) sideEntries(ids []string) {
-	searched := false
-	search := func() {
-		if !searched {
-			when(func() bool { return a.searched.query != "" && installedSource(a.searched.searchSource()) }, func() {
-				by(func() route { return a.searched }, func(r route) { a.navItem(iconSearch, "搜索结果", r) })
-			})
+// sideList lists the sidebar's entries and groups as the settings have
+// them, each row kept by its id as the list changes: hiding or showing one
+// leaves the others where they are, closing the gap or making room a little
+// at a time (#779). With motion off they simply come and go.
+func (a *app) sideList() {
+	ui.For(now(a.sideShownIDs), func(id string) string { return id }, a.sideEntry)
+}
+
+// sideRowStyles is how a row of the sidebar comes and goes: it opens its
+// room as it fades in, and closes it as it fades away, the rows after it
+// moving along with it, on the curve a list's rows close a gap on (#304).
+// With motion off it is there at once.
+var sideRowStyles = [3]s.Attr{
+	motionLite: s.Of(
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: rowLeaveLiteClose, Ease: nOutCubic}, Opacity: true, ExitDuration: rowLeaveLiteClose, ExitEase: nOutCubic}),
+		s.Enter(s.Opacity(0), s.Collapse(true)),
+		s.Exit(s.Opacity(0), s.Collapse(true)),
+	),
+	motionFull: s.Of(
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: rowLeaveClose, Ease: rowClose}, Opacity: true, Pose: true, ExitDuration: rowLeaveClose, ExitEase: rowClose}),
+		s.Enter(s.Opacity(0), s.Scale(0.97), s.Collapse(true)),
+		s.Exit(s.Opacity(0), s.Scale(0.97), s.Collapse(true)),
+	),
+}
+
+// sideEntry is the row of id in the sidebar, coming and going with its
+// motion: it fades in as it opens its room, and goes as the rows after it
+// close up where it was.
+func (a *app) sideEntry(id string) {
+	row := ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Dynamic(now(func() s.Attr { return sideRowStyles[a.motion] })))
+	row.Children(func() {
+		if id == sideSearchID {
+			by(func() route { return a.searched }, func(r route) { a.navItem(iconSearch, "搜索结果", r) })
+			return
 		}
-		searched = true
-	}
-	for _, id := range ids {
 		it, _ := sideItemOf(id)
-		if it.group {
-			search()
-		}
 		switch id {
 		case "home":
 			a.navItem(it.icon, it.label, route{page: pageHome})
@@ -195,8 +228,7 @@ func (a *app) sideEntries(ids []string) {
 		case "albums":
 			a.myAlbumsSection()
 		}
-	}
-	search()
+	})
 }
 
 // sideMenu is the menu a right press on the sidebar opens: over the entry

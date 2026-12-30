@@ -17,12 +17,13 @@ import (
 // Cache keeps the songs played on disk, so that they play again at once,
 // and without the network: each as <id>-<level>.mp3 or .flac, with what
 // its stream was beside it in <id>-<level>.json. Once they take more than
-// the limit, those played longest ago go first.
+// the limit, those played longest ago go first. A zero limit keeps nothing;
+// a negative limit has no size cap.
 type Cache struct {
 	mu      sync.Mutex
 	cond    *sync.Cond
 	dir     string // where the songs are, which the listener may move
-	limit   int64  // in bytes; 0 keeps nothing
+	limit   int64  // in bytes; 0 keeps nothing, negative keeps any amount
 	fresh   map[string]int
 	dirty   bool
 	waiting int
@@ -41,7 +42,8 @@ func setPruneHook(fn func()) {
 	pruneHook.Store(&fn)
 }
 
-// NewCache returns a cache in dir of limit bytes.
+// NewCache returns a cache in dir. A zero limit keeps nothing; a negative
+// limit has no size cap.
 func NewCache(dir string, limit int64) *Cache {
 	c := &Cache{dir: dir, limit: limit, fresh: map[string]int{}}
 	c.cond = sync.NewCond(&c.mu)
@@ -193,7 +195,7 @@ func (c *Cache) part(st *Stream) *os.File {
 	limit, dir := c.limit, c.dir
 	c.mu.Unlock()
 	// A song of more than a quarter of it would push out too many.
-	if limit <= 0 || st.Size > limit/4 {
+	if limit == 0 || (limit > 0 && st.Size > limit/4) {
 		return nil
 	}
 	if os.MkdirAll(dir, 0o700) != nil {
@@ -226,7 +228,7 @@ func (c *Cache) keep(name string, st *Stream, part string, n int64) (string, boo
 	c.mu.Lock()
 	limit, dir := c.limit, c.dir
 	c.mu.Unlock()
-	if n > limit/4 {
+	if limit == 0 || (limit > 0 && n > limit/4) {
 		return part, false
 	}
 	kept := *st
@@ -388,6 +390,9 @@ func (c *Cache) removeOver(dir string, limit int64) {
 		return
 	}
 	dropParts(dir, time.Hour)
+	if limit < 0 {
+		return
+	}
 	songs := songsIn(dir)
 	if hook := pruneHook.Load(); hook != nil {
 		(*hook)()

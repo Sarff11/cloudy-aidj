@@ -87,6 +87,11 @@ type settings struct {
 	NpLight bool `json:"npLight"`
 	// GlowLevel is how strong that glow is, from 0 to 1.
 	GlowLevel float64 `json:"glowLevel"`
+	// GlassLook is which liquid glass is drawn, wherever it is: an id of
+	// glassLooks.
+	GlassLook string `json:"glassLook"`
+	// GlassTunes is how the listener has set the looks out, by id.
+	GlassTunes map[string]*glassTune `json:"glassTunes,omitempty"`
 	// GlassClear is how clear the glass of the player bar is, from 0 to 1,
 	// and GlassBend how far it bends what shows through.
 	GlassClear float64 `json:"glassClear"`
@@ -202,6 +207,9 @@ type settings struct {
 	// LyricBlur blurs the lines of Now Playing's lyrics other than the one
 	// sung, the more the farther, as the perspective lyrics always did.
 	LyricBlur bool `json:"lyricBlur"`
+	// LyricStagger moves Now Playing's lines on one after another, not as
+	// one block.
+	LyricStagger bool `json:"lyricStagger"`
 	// NpCalm fades Now Playing's controls while it is left alone.
 	NpCalm bool `json:"npCalm"`
 	// LyricBlurLevel is how strongly those lines blur, 0 to 1; 0.5 is as
@@ -233,9 +241,11 @@ type settings struct {
 	DeskY      int     `json:"deskY,omitempty"`
 	// TaskbarLyrics shows the line sung in the Windows taskbar's free room
 	// (#377), on TaskbarLyricsSide: "" where there is most room (left of a
-	// centered taskbar's Start button), "left" or "right" (by the tray).
+	// centered taskbar's Start button), "left", "right" (by the tray), or
+	// "custom", at TaskbarLyricsSpot, where they were dragged.
 	TaskbarLyrics     bool   `json:"taskbarLyrics,omitempty"`
 	TaskbarLyricsSide string `json:"taskbarLyricsSide,omitempty"`
+	TaskbarLyricsSpot tbSpot `json:"taskbarLyricsSpot,omitzero"`
 	// DeskWords lights the line sung word by word, as it is sung; off, the
 	// whole line is lit at once.
 	DeskWords bool `json:"deskWords"`
@@ -300,6 +310,8 @@ type settings struct {
 	// start on, for the PCs whose drivers or overlays garble the picture
 	// (Windows, #306).
 	CompatDisplay bool `json:"compatDisplay,omitempty"`
+	// PerfPane shows 性能面板 in the title bar.
+	PerfPane bool `json:"perfPane,omitempty"`
 	// MiniX and MiniY are where the mini window was left.
 	MiniX int `json:"miniX,omitempty"`
 	MiniY int `json:"miniY,omitempty"`
@@ -399,7 +411,7 @@ type settings struct {
 	// once the listener has downloaded the model.
 	Captions bool `json:"captions"`
 	// CacheMB is how many megabytes the songs kept on disk may take; 0
-	// keeps none.
+	// keeps none, and cacheUnlimited keeps any amount.
 	CacheMB int `json:"cacheMB"`
 	// DownloadFolder is where the songs they download are kept; empty for
 	// the Cloudy Downloads folder among their music.
@@ -408,7 +420,8 @@ type settings struct {
 	// their own; empty for the app's cache directory.
 	CacheFolder string `json:"cacheFolder,omitempty"`
 	// OtherCacheMB is how many megabytes the pictures kept on disk may
-	// take, the covers and avatars (art_disk.go), apart from the songs'.
+	// take, the covers and avatars (art_disk.go), apart from the songs'; 0
+	// keeps none, and cacheUnlimited keeps any amount.
 	OtherCacheMB int `json:"otherCacheMB"`
 	// SideOrder is the order of the sidebar's entries and groups, by
 	// sideItem id; SideHidden those it does not show, and SideFolded the
@@ -514,7 +527,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AIDJDuck: 0.72, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
+	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassLook: "clear", GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AIDJDuck: 0.72, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, LyricStagger: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
 }
 
 func (s settings) playerGlass() bool {
@@ -818,6 +831,16 @@ var qualityLevels = []struct{ level, label string }{
 	{"jymaster", "超清母带"},
 }
 
+// cacheUnlimited is the limit, in megabytes, of a cache that has none.
+const cacheUnlimited = -1
+
+// cacheMost and otherCacheMost are the largest limits there are to choose, in
+// megabytes, short of none.
+const (
+	cacheMost      = 51200
+	otherCacheMost = 5120
+)
+
 // cacheLimits are the sizes the song cache may take, in megabytes.
 var cacheLimits = []struct {
 	mb    int
@@ -828,6 +851,9 @@ var cacheLimits = []struct {
 	{2048, "2 GB"},
 	{5120, "5 GB"},
 	{10240, "10 GB"},
+	{20480, "20 GB"},
+	{cacheMost, "50 GB"},
+	{cacheUnlimited, "无限"},
 }
 
 // savedMap is what the app keeps of songs or artists in its files. The

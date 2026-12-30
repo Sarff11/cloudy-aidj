@@ -125,6 +125,7 @@ func (a *app) watchQuiet() {
 		mygo.RunOnMain(func() { a.releaseAfter(0, 0) })
 		for range time.Tick(quietEvery) {
 			raiseLimit()
+			mygo.RunOnMain(a.perf.look)
 			if reclaimable() >= quietWorth {
 				mygo.RunOnMain(a.quietCheck)
 			}
@@ -189,6 +190,7 @@ func (a *app) freeOSMemory() {
 	// window's frames need not wait for.
 	go func() {
 		debug.FreeOSMemory()
+		a.perf.event("memory given back")
 		if objects, _, free, ok := heapNow(); ok {
 			heapKept.Store(objects + free)
 			limitGarbage()

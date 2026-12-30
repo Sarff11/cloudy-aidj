@@ -206,7 +206,8 @@ type app struct {
 	mineCollapsed, savedCollapsed bool
 	mineSidebar                   mineSidebar
 	albumsCollapsed               bool
-	mineView                      mineView // the search on the listener's page, and the kinds opened on it
+	mineView                      mineView              // the search on the listener's page, and the kinds opened on it
+	grids                         map[gridKey]*gridSeen // the long grids, as they last showed (gridLines)
 
 	query       string
 	searchBox   ui.Element
@@ -225,6 +226,7 @@ type app struct {
 	sysAccent  string     // the desktop's accent as #RRGGBB, "" where it has none
 	sysOpaque  bool       // the desktop asks for opaque surfaces: Windows's transparency effects off
 	mem        memRelease // memory given back when the app is quiet (releaseSoon)
+	perf       *perfLog   // what perf.log says of it; nil in tests
 	npPane     int        // paneLyrics, paneQueue, paneStage, paneAnalysis, paneProgram, paneCaptions, paneWall or paneWiki
 	// npComments is whether the comments are out, in their drawer at
 	// the right of Now Playing (ui_comment_drawer.go).
@@ -256,6 +258,7 @@ type app struct {
 	// sweepPosFixed is where the music is, for lyricNow, in tests without a player.
 	sweepPosFixed time.Duration
 	queueAt       int           // the row of the queue pane last scrolled to, -1 while it is hidden
+	meter         *perfMeter    // 性能面板 (perf_meter.go); use perfOf
 	more          moreState     // what 1.2.13's additions keep (more_state.go)
 	loginKnown    *bool         // whether the app starts at login, once asked
 	sideDragging  bool          // the sidebar's edge is being dragged
@@ -410,6 +413,7 @@ func (a *app) post(fn func()) {
 	a.win.Update(func() {
 		fn()
 		a.syncThumbs()
+		a.watchPerf()
 		a.redraw()
 	})
 }
@@ -507,6 +511,7 @@ func Run() error {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
+	go originalGlassShader()
 	go barGlassShader() // the first frame draws with it (warmShaders)
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
 		// Started out of sight (the MCP server, in the background): the
@@ -532,6 +537,12 @@ func Run() error {
 	a.useUpdater()
 	ready := make(chan struct{})
 	diag.Start(mygo.App.Version())
+	a.perf = &perfLog{graphics: func() ui.GraphicsMemory {
+		if a.wc == nil {
+			return ui.GraphicsMemory{}
+		}
+		return a.wc.GraphicsMemory()
+	}}
 	go func() {
 		migrateRecords()
 		close(ready)
@@ -556,7 +567,7 @@ func Run() error {
 		// made, and the view asks the player what plays.
 		a.art = newArtCache(a.post)
 		if dir := otherCacheDir(a.settings.CacheFolder); dir != "" {
-			a.art.disk = newArtDisk(dir, int64(a.settings.OtherCacheMB)<<20)
+			a.art.disk = newArtDisk(dir, cacheLimitBytes(a.settings.OtherCacheMB))
 		}
 		a.pl = player.New(a.post)
 		a.pl.Media = sources
@@ -603,6 +614,7 @@ func Run() error {
 			a.autoFollow()
 			a.syncCaptions()
 			a.syncThumbs()
+			a.watchPerf()
 			a.syncPresence()
 			a.togetherNoteLocal()
 			a.scrobbleStarted()
@@ -651,8 +663,10 @@ func Run() error {
 		a.win.OnShow(func() {
 			a.art.setHidden(false)
 			a.syncDock()
+			a.perf.event("window shown")
 		})
 		a.win.OnHide(func() {
+			a.perf.event("window hidden")
 			a.syncDock()
 			a.privateWindowPaused()
 			a.releaseHidden(true)
@@ -670,11 +684,13 @@ func Run() error {
 			a.releaseAfter(blurDelay, eventWorth)
 		})
 		a.win.OnMinimize(func() {
+			a.perf.event("window minimized")
 			a.privateWindowPaused()
 			a.releaseHidden(false)
 		})
 		a.win.OnMove(a.materialMoved)
 		a.win.OnRestore(func() {
+			a.perf.event("window restored")
 			a.privateWindowRestored(time.Now())
 		})
 		a.listenForDrops()
