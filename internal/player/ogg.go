@@ -180,8 +180,11 @@ func openOggStream(dl *download, off, durationMs int64) (*oggStream, error) {
 		err = s.restart()
 	}
 	if err != nil {
-		if errors.Is(err, errVorbis) || errors.Is(err, io.EOF) && dl.whole() {
+		if errors.Is(err, errVorbis) {
 			return nil, &UnsupportedError{Format: "OGG"}
+		}
+		if errors.Is(err, io.EOF) && dl.whole() {
+			return nil, &UnsupportedError{Format: "OGG", CutShort: true}
 		}
 		return nil, err
 	}

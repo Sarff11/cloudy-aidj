@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ type styleState struct {
 	loaded  bool
 	loading bool
 	err     string
+	missed  bool // they did not come, and are asked for again (freshenHome)
 
 	// The dialog: the categories of styles, the one shown, and the tags
 	// picked, all of one category.
@@ -92,6 +94,9 @@ func (a *app) loadStyle() {
 			}
 			s := &a.style
 			s.loading = false
+			if s.missed = err != nil && !errors.Is(err, music.ErrUnsupported); s.missed {
+				a.homeLater()
+			}
 			if err != nil {
 				s.err = "风格推荐加载失败"
 				return
@@ -501,22 +506,37 @@ func (a *app) saveStyles() {
 	go func() {
 		err := saveStyleTags(cat, tags)
 		var songs music.StyleSongs
+		var songsErr error
 		if err == nil {
-			songs, err = dailyStyleSongs()
+			songs, songsErr = dailyStyleSongs()
 		}
 		a.post(func() {
-			if gen != a.accountGen {
-				return
+			if gen == a.accountGen {
+				a.stylesSaved(err, songs, songsErr)
 			}
-			s.saving = false
-			if err != nil {
-				s.saveErr = "保存失败，请稍后再试"
-				return
-			}
-			songs.Tracks = withPrivileges(songs.Tracks, a.privKnown)
-			s.songs, s.loaded, s.open = songs, true, false
 		})
 	}()
+}
+
+// stylesSaved shows the songs in the styles the account now has, or says why
+// they could not be kept. Kept, but with no songs come, they are asked for
+// again with the home page's.
+func (a *app) stylesSaved(err error, songs music.StyleSongs, songsErr error) {
+	s := &a.style
+	s.saving = false
+	if err != nil {
+		s.saveErr = "保存失败，请稍后再试"
+		return
+	}
+	s.open = false
+	if songsErr != nil {
+		s.err, s.missed = "风格推荐加载失败", true
+		a.toast = "风格已保存，歌曲稍后更新"
+		a.homeLater()
+		return
+	}
+	songs.Tracks = withPrivileges(songs.Tracks, a.privKnown)
+	s.songs, s.loaded, s.missed = songs, true, false
 }
 
 // stylePickerDialog picks the styles of the style songs: a tab for each

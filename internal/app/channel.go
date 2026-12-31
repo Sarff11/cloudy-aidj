@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+
+	"github.com/nya-owo/cloudy/internal/store"
 )
 
 // Cloudy comes out on two channels: releases (1.4.5), and previews of the
@@ -95,12 +97,13 @@ func (a *app) setUpdateChannel(channel string) {
 
 // backupSettings keeps a copy of the settings before an older version takes
 // over, which drops what it doesn't know of them as it saves: beside them,
-// named by the version that wrote them.
+// named by the version that wrote them. It is of the whole settings, not of
+// the copy for an older version, which lacks what that has no words for.
 func (a *app) backupSettings(version string) error {
-	path := a.settings.path
-	if path == "" {
+	if a.settings.path == "" {
 		return nil
 	}
+	path := store.Path(a.settings.path)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

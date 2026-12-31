@@ -133,9 +133,7 @@ func (a *app) pauseKeys(on bool) {
 		return
 	}
 	a.keys.paused = on
-	for _, it := range a.keys.items {
-		it.SetEnabled(!on)
-	}
+	a.enableMenuKeys()
 	if !on {
 		a.applyGlobalKeys()
 		return
@@ -146,13 +144,42 @@ func (a *app) pauseKeys(on bool) {
 	a.keys.held = nil
 }
 
-// toggleWindow shows the window when it is hidden, and hides it when it is
-// showing, for the global shortcut.
+// typingKeys turns off the menu items whose keys move the caret, Ctrl+← and
+// Ctrl+→, while the listener types in the window: it runs a menu item's key
+// before the text sees it, and changed the song.
+func (a *app) typingKeys(on bool) {
+	if a.keys.typing != on {
+		a.keys.typing = on
+		a.enableMenuKeys()
+	}
+}
+
+func (a *app) enableMenuKeys() {
+	for _, it := range a.keys.items {
+		caret := it.Accelerator == "CmdOrCtrl+Left" || it.Accelerator == "CmdOrCtrl+Right"
+		it.SetEnabled(!a.keys.paused && !(a.keys.typing && caret))
+	}
+}
+
+// endRecording gives up on a shortcut being recorded as the window goes: its
+// field keeps the focus inside the window, and the global keys, let go for
+// it, stayed off for as long as the listener was elsewhere.
+func (a *app) endRecording() {
+	if a.keys.setup.recording == "" {
+		return
+	}
+	a.keys.setup.recording = ""
+	a.pauseKeys(false)
+	a.redraw()
+}
+
+// toggleWindow shows the window when it is hidden or minimized, and hides it
+// when it is showing, for the global shortcut.
 func (a *app) toggleWindow() {
 	if a.win == nil {
 		return
 	}
-	if a.win.IsVisible() {
+	if a.win.IsVisible() && !a.win.IsMinimized() { // minimized, Windows says it is visible
 		a.hideMain()
 		return
 	}

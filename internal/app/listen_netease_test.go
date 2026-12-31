@@ -15,9 +15,6 @@ func TestWeekHeardTakesNetEaseWhenToldOfAll(t *testing.T) {
 	old := listenDir
 	listenDir = func() (string, error) { return dir, nil }
 	t.Cleanup(func() { listenDir = old })
-	// The week files are written off the main thread: let them finish
-	// before the folder is taken away.
-	t.Cleanup(ledgerWrites.pending.Wait)
 	a := newTestApp()
 	a.profile = &music.Account{ID: "42"}
 	sun := time.Date(2026, 11, 29, 0, 0, 0, 0, beijing)

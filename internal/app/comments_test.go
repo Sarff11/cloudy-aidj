@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -241,4 +242,44 @@ func TestCommentSelectCopy(t *testing.T) {
 	if a.comments.hot[0].Liked {
 		t.Fatal("dragging over the words liked the comment")
 	}
+}
+
+// The next page of comments starts after all that came, those shown already
+// and the listener's own counted, so that no page is asked for twice.
+func TestCommentPagesGoOn(t *testing.T) {
+	asked := make(chan int, 1)
+	threadComments = func(_, _ string, offset, _ int) (*music.CommentPage, error) {
+		asked <- offset
+		return nil, errors.New("test")
+	}
+	defer func() { threadComments = realThreadComments }()
+	a := newTestApp()
+	cs := &a.comments
+	*cs = commentState{source: music.NetEase, thread: "R_SO_4_2"}
+	page := func(want int, ids ...string) {
+		t.Helper()
+		cs.loading = false
+		a.loadComments(cs)
+		if got := wait(t, asked, "a page"); got != want {
+			t.Fatalf("asked from %d, want %d", got, want)
+		}
+		p := &music.CommentPage{Total: 100, More: true}
+		for _, id := range ids {
+			p.Comments = append(p.Comments, music.Comment{ID: id})
+		}
+		cs.came(want, p)
+	}
+	page(0, "1", "2", "3")
+	page(3, "2", "3", "1") // three new ones pushed them on
+	page(6, "4")
+	if len(cs.latest) != 4 {
+		t.Fatalf("%d comments", len(cs.latest))
+	}
+	deleteComment = func(_, _, _ string) error { asked <- -1; return nil }
+	defer func() { deleteComment = realDeleteComment }()
+	a.removeComment(cs, "4")
+	if got := wait(t, asked, "the deletion"); got != -1 {
+		t.Fatal(got)
+	}
+	page(6)
 }

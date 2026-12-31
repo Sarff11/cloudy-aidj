@@ -38,10 +38,6 @@ func (p *Player) playAgain() bool {
 		return false
 	}
 	p.again = 0
-	p.heardGen = 0
-	p.out.Seek(0)
-	p.out.Play()
-	p.fade.fade(1, fadeIn, nil)
-	p.sync()
+	p.playRound()
 	return true
 }

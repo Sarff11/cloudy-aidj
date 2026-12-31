@@ -138,6 +138,9 @@ func (a *app) updateBody(ink paneInk) {
 		}
 	case u.err != "":
 		title, sub = "没能检查更新", u.err
+		if u.installing {
+			title = "没能装好更新"
+		}
 		if u.byHand {
 			title = "回到稳定版要重新安装"
 		}

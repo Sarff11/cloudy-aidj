@@ -110,6 +110,10 @@ func (noRadio) HeartMode(ctx context.Context, song, start, playlist string) ([]m
 	return *new([]music.Track), music.ErrUnsupported
 }
 
+func (noRadio) Style(ctx context.Context, style, language string, limit int) ([]music.Track, error) {
+	return *new([]music.Track), music.ErrUnsupported
+}
+
 type noLibrary struct{}
 
 func (noLibrary) UserPlaylists(ctx context.Context, user string) (made, saved []music.Playlist, err error) {

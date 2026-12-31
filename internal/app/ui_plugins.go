@@ -32,6 +32,7 @@ type pluginView struct {
 	removeTarget         *plugin.Plugin
 	detail               string            // the plugin chosen on the plugins' page
 	drafts               map[string]string // plugin settings being typed
+	refused              map[string]bool   // those of drafts the plugin would not take
 	adding               bool              // the dialog that adds a plugin is open
 	repo                 string            // what is typed into it
 	asked                bool              // it asked for something that hasn't answered yet
@@ -92,10 +93,14 @@ func (a *app) pluginRow(k *settingsKit, p installedPlugin) {
 
 // pluginsKey is what the settings show of the plugins: what is made of them
 // is made anew as it changes.
-func (a *app) pluginsKey() string {
+func (a *app) pluginsKey() string { return fmt.Sprint(a.plugins.busy, a.pluginsHere()) }
+
+// pluginsHere is pluginsKey but for their being busy, which what is typed
+// into is not made anew for: half a word typed was taken for all of it.
+func (a *app) pluginsHere() string {
 	m := &a.plugins
 	var b strings.Builder
-	fmt.Fprint(&b, m.installed == nil, m.busy)
+	fmt.Fprint(&b, m.installed == nil)
 	for _, it := range a.pluginList() {
 		id := it.Info.ID
 		fmt.Fprintf(&b, ";%p %s %s %t %v %t", m.installed[id], it.Info.Name, it.Info.Version, it.Active, sourceStateOf(id), m.updates[id] != nil)
@@ -142,7 +147,7 @@ func ownPageSetting(st plugin.Setting) bool {
 // pluginSettingsOn are those plugins put on one of Cloudy's pages, below
 // Cloudy's own, each plugin's under its name.
 func (a *app) pluginSettingsOn(k *settingsKit, page settingsCategory) {
-	settingsBy(k, a.pluginsKey, func(k *settingsKit) {
+	settingsBy(k, a.pluginsHere, func(k *settingsKit) {
 		for _, item := range a.pluginList() {
 			p := a.plugins.installed[item.Info.ID]
 			if p == nil || !pluginActive(p) {
@@ -176,8 +181,8 @@ func (a *app) pluginSettingGroup(k *settingsKit, p *plugin.Plugin, title string,
 	}
 	k.group(title, func() {
 		for _, st := range settings {
-			value := func() string { return p.Setting(st.Key) }
-			key := "plugin-setting-" + id + "-" + st.Key
+			value := func() string { return a.pluginSetting(id, st.Key) }
+			key := pluginSettingKey(id, st.Key)
 			k.row(st.Label, st.Help, func() {
 				if st.Link != "" {
 					k.button(key+"-link", "去获取", nil, false, false).OnClick(func() { openURL(st.Link) })
@@ -211,6 +216,30 @@ func (a *app) pluginSettingGroup(k *settingsKit, p *plugin.Plugin, title string,
 			})
 		}
 	})
+}
+
+// pluginSettingKey names a plugin's setting among the drafts and controls.
+func pluginSettingKey(id, key string) string { return "plugin-setting-" + id + "-" + key }
+
+// typedSetting reports whether st is typed in: text, a password, and types
+// this Cloudy doesn't know.
+func typedSetting(st plugin.Setting) bool {
+	return !slices.Contains([]string{"boolean", "select", "action", "file"}, st.Type)
+}
+
+// refuse keeps text a plugin would not take in its field, unless something
+// else is typed there by now.
+func (v *pluginView) refuse(key, text string) {
+	if _, typing := v.drafts[key]; typing {
+		return
+	}
+	if v.drafts == nil {
+		v.drafts = map[string]string{}
+	}
+	if v.refused == nil {
+		v.refused = map[string]bool{}
+	}
+	v.drafts[key], v.refused[key] = text, true
 }
 
 // pluginAction is a button of the plugin's own, which says what came of it.
@@ -311,6 +340,7 @@ func (a *app) pluginTextSetting(k *settingsKit, key string, st plugin.Setting, v
 			v.drafts = map[string]string{}
 		}
 		v.drafts[key] = is
+		delete(v.refused, key)
 	}
 	ui.Watch(text.Get, func(is, was string) {
 		if focused && is != was {
@@ -329,8 +359,12 @@ func (a *app) pluginTextSetting(k *settingsKit, key string, st plugin.Setting, v
 		a.redraw()
 	}
 	// What was typed into a field since gone, as by leaving the page, is
-	// written as the setting shows again.
-	if _, typing := v.drafts[key]; typing {
+	// written as the setting shows again; not what was refused already.
+	if v.refused[key] {
+		delete(v.drafts, key)
+		delete(v.refused, key)
+		text.Set(value())
+	} else if _, typing := v.drafts[key]; typing {
 		ui.OnFrame(func(ui.Frame) bool {
 			write()
 			return false

@@ -487,11 +487,15 @@ const (
 	rowSpread = 360 * time.Millisecond
 )
 
+// rowsFresh is how long after a list opened its rows still come in; tests,
+// on a machine that takes longer to draw them, change it.
+var rowsFresh = 100 * time.Millisecond
+
 // comesIn has row, of the i-th song, come in as the list opens, after those
 // over it: back to a list, it is there already.
 func (l *trackList) comesIn(row ui.Element, i int) {
 	a := l.a
-	if a.motion != motionFull || time.Since(l.opened) > 100*time.Millisecond {
+	if a.motion != motionFull || time.Since(l.opened) > rowsFresh {
 		return
 	}
 	shown := max(int(ui.Current().Size().Peek().Height/songRowH), 2)

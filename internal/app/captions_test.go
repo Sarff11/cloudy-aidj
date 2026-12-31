@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -211,5 +212,68 @@ func TestCaptionModelLetGoWhenNothingAsks(t *testing.T) {
 	a.stopCaptions()
 	if cs.idle != nil {
 		t.Fatal("the model's timer kept after it was stopped")
+	}
+}
+
+// A transcription that breaks off goes on in a while, from where it was; one
+// that keeps failing at one place is given up, until the captions are turned
+// off and on or another episode plays.
+func TestCaptionsGoOnAfterAFailure(t *testing.T) {
+	a := captionsTestApp(t, true)
+	cs := &a.captions
+	a.syncCaptions()
+	cs.tr = &transcript{Model: speech.ModelName}
+	broken := errors.New("connection reset")
+	fail := func(from, heard time.Duration) {
+		w := &captionWork{program: cs.program, from: from, at: from, load: a.pl.Loads(), cancel: func() {}}
+		cs.work, cs.again = w, nil // the wait over
+		if heard > from {
+			a.captionHeard(w, heard)
+		}
+		a.captionDone(w, broken, false)
+	}
+	fail(0, 40*sec)
+	fail(40*sec, 0)
+	if cs.again == nil || cs.failed == cs.program {
+		t.Fatalf("not going on after %d failures", cs.fails)
+	}
+	fail(40*sec, 90*sec) // some more written down: counted anew
+	fail(90*sec, 0)
+	if cs.again == nil || cs.failed == cs.program {
+		t.Fatal("given up while it still gets on")
+	}
+	fail(90*sec, 0)
+	if cs.again != nil || cs.failed != cs.program {
+		t.Fatal("not given up")
+	}
+	a.syncCaptions()
+	if cs.failed != cs.program {
+		t.Fatal("it starts again by itself, given up")
+	}
+	// The player loads the episode again, as after its connection broke: what
+	// failed was the download before.
+	old := &captionWork{program: cs.program, load: a.pl.Loads(), cancel: func() {}}
+	again := *a.pl.Current()
+	a.pl.Clear()
+	a.pl.Cue([]music.Track{again})
+	a.syncCaptions()
+	if !cs.failed.IsZero() || cs.fails != 0 {
+		t.Fatal("the episode loaded again, it would not start")
+	}
+	a.captionDone(old, broken, false)
+	if cs.fails != 0 {
+		t.Fatal("a failure of the download before counts for this one")
+	}
+	fail(90*sec, 0)
+	a.settings.Captions = false
+	a.syncCaptions()
+	if !cs.failed.IsZero() || cs.fails != 0 {
+		t.Fatal("turned off and on, it would not start")
+	}
+	fail(90*sec, 0)
+	a.pl.Cue([]music.Track{fixtureTrack(8, music.Track{Name: "511", Duration: 600000, EpisodeID: "43"})})
+	a.syncCaptions()
+	if cs.again != nil || cs.fails != 0 {
+		t.Fatal("the last episode's failure counts for this one")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/nya-owo/cloudy/internal/audio"
 	"github.com/nya-owo/cloudy/internal/diag"
 	"github.com/nya-owo/cloudy/internal/discord"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -37,7 +38,7 @@ const (
 	pageCloud
 	pageStyle // the day's songs in the styles picked
 	pageLocal // the listener's own music, in the folders they chose
-	pageWeek  // 本周听歌排行, the songs played most in the last seven days
+	pageWeek  // 本周听歌排行, the songs played most this week
 	// pageHistoryDaily shows the past daily recommendations NetEase keeps.
 	pageHistoryDaily
 )
@@ -148,12 +149,13 @@ type app struct {
 	naming         nameDialog         // the name of a playlist asked for
 	deleting       deleteDialog       // whether to delete a playlist, asked
 	signingOut     bool               // whether to sign out, asked
+	signOutBusy    bool               // the source is signing out
 	liked          map[music.Ref]bool // the songs the listener likes
 	likeEdits      map[music.Ref]*likeEdit
 	likeNext       time.Time                // earliest next individual song request
 	hearts         []store.Heart            // given here lately, nil until read
 	likeRevision   int                      // local edits newer than a personal-data request
-	likeBatches    int                      // bulk requests still being sent
+	likeBatches    []*likeBatch             // bulk requests still being sent
 	orderEdits     map[music.Ref]*orderEdit // the moves of songs in playlists on their way
 	songDrag       songDrag
 	orderGlide     int // counts the times the list was asked to glide to its songs, to be ordered
@@ -184,6 +186,11 @@ type app struct {
 	homeLoading       bool
 	homeGen           int       // counts loads of the home page, to drop what an old one gives
 	homeAt            time.Time // when what the home page shows was asked for
+	// homeShort says some of the home page did not come, and is asked for
+	// again at homeNext, homeTries times by now.
+	homeShort bool
+	homeTries int
+	homeNext  time.Time
 
 	playlists  map[music.Ref]*music.Playlist
 	loadingPl  map[music.Ref]bool
@@ -307,7 +314,7 @@ type app struct {
 	tb               tbState       // the lyrics in the taskbar (taskbar_lyrics.go)
 	splashed         bool          // the record has come in, as the app started
 	splashAt         time.Time     // when it started to
-	appIconKey       string        // which icon the taskbar or Dock was given (syncAppIcon)
+	appIcon          *iconChoice   // the icon last given to the taskbar or Dock (syncAppIcon), nil before the first
 	customIconAt     time.Time     // when the listener's own icon was last chosen, to read it again
 	miniScrub        scrubState    // the progress of the mini window
 	mini             *live
@@ -375,8 +382,10 @@ type app struct {
 	// The covers the listener chose for their playlists and songs.
 	ownCovers ownCovers
 	opened    *openedFiles // the songs opened with Cloudy, coming in
+	openedGen int          // the queue they began (RadioGeneration), nothing playing before
 
 	restored     bool        // playback picked up where it was left
+	sessionWaits bool        // it is to be, once the account answers: nothing is saved over it until then
 	savedSession string      // the session as last kept
 	sessionDue   bool        // a save of the session is due
 	resume       resumeState // where playlists were left (#145)
@@ -550,6 +559,9 @@ func Run() error {
 	mygo.App.WhenReady(func() {
 		catchCrashes() // App.Run had them written to the framework's log
 		a.settings = loadSettings()
+		if a.settings.unread {
+			a.toast = "设置文件暂时读不出来，这次改的设置不会保存，重新打开 Cloudy 再试"
+		}
 		if isolatedProfile {
 			a.settings.GlobalKeys = false
 			a.settings.UpdateChecks = false
@@ -667,12 +679,14 @@ func Run() error {
 		})
 		a.win.OnHide(func() {
 			a.perf.event("window hidden")
+			a.endRecording()
 			a.syncDock()
 			a.privateWindowPaused()
 			a.releaseHidden(true)
 		})
 		// Shown or switched to the morning after, it shows the new day's.
 		a.win.OnFocus(func() {
+			a.redraw() // for typingKeys
 			a.readMaterial()
 			a.freshenPersonal()
 			a.syncListening(false)
@@ -680,6 +694,8 @@ func Run() error {
 			a.privateWindowFocused(time.Now())
 		})
 		a.win.OnBlur(func() {
+			a.endRecording()
+			a.redraw() // for typingKeys
 			a.privateWindowBlur(time.Now())
 			a.releaseAfter(blurDelay, eventWorth)
 		})
@@ -706,6 +722,7 @@ func Run() error {
 			a.post(func() {
 				a.refitFloats()
 				a.readMaterial()
+				a.syncTrayIcon() // for the scale it has now
 			})
 		})
 		// The thumbnail's buttons, and their glyphs as the taskbar turns
@@ -725,7 +742,17 @@ func Run() error {
 		// A window restored in full screen (by a run that ended in it) is
 		// known to be, so that F11 takes it out.
 		a.npFull = a.win.IsFullScreen()
+		turned := func() { a.post(func() { a.sawFullScreen(a.win.IsFullScreen()) }) }
+		a.win.OnEnterFullScreen(turned)
+		a.win.OnLeaveFullScreen(turned)
 		go a.autoCheckUpdates()
+		if startHidden {
+			// The updater takes an update for good once its first start
+			// shows a window. In the tray, none may show before the
+			// computer is turned off, and the next start went back to the
+			// version before.
+			time.AfterFunc(startSettles, func() { mygo.RunOnMain(mygo.Updater.ConfirmStart) })
+		}
 		if shotHook != nil {
 			shotHook(a)
 		}
@@ -748,12 +775,14 @@ func Run() error {
 	})
 	a.followProgress()
 	keep := func() {
+		a.dl.queue.leave()
 		a.settings.Volume = a.volume
 		a.settings.save()
 		a.saveSession()
 		if write := a.transcriptWrite(); write != nil {
 			write()
 		}
+		recordWrites.finish(5 * time.Second)
 	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.stopAutomation()
@@ -779,6 +808,7 @@ func Run() error {
 	// Windows leaves an icon in the notification area after its app until
 	// the pointer passes over it.
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		audio.Release(time.Second)
 		a.plugins.close()
 		a.tb.scan.stop()
 		a.closeTrayPopup()

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"testing"
 
 	"github.com/nya-owo/cloudy/internal/download"
@@ -42,7 +43,7 @@ func TestFixDownloadLeavesListenersFiles(t *testing.T) {
 		return []music.Track{fixtureTrack(7, music.Track{Name: "Espresso", Artists: []music.Artist{{Name: "Sabrina Carpenter"}}, Album: music.Album{Name: "Espresso", ImageURL: "https://p1.music.126.net/x.jpg"}, Duration: 175000})}, nil
 	}
 	var tagged []string
-	tagDownload = func(it download.Item) bool { tagged = append(tagged, it.Path); return true }
+	tagDownload = func(_ context.Context, it download.Item) bool { tagged = append(tagged, it.Path); return true }
 
 	own := download.Item{Path: `D:\music\espresso.mp3`, Track: fixtureTrack(-3, music.Track{Name: "Espresso", Artists: []music.Artist{{Name: "Sabrina Carpenter"}}, Album: music.Album{Name: "未知专辑", ImageURL: `C:\covers\mine.jpg`}, Duration: 175200})}
 	got, ok := fixDownload(own)

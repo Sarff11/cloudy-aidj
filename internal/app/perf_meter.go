@@ -424,6 +424,9 @@ func (a *app) perfReport() string {
 			}
 		}
 	}
+	if set.coverFlows() {
+		on = append(on, "封面流动")
+	}
 	motion := map[int]string{motionOff: "关", motionLite: "精简", motionFull: "完整"}[a.motion]
 	line("已开 %s · 动画 %s", cmp.Or(strings.Join(on, "、"), "无"), motion)
 	shared := ""

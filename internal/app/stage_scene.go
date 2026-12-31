@@ -59,6 +59,16 @@ var sceneGroupNames = [4]string{"安静", "复古纸感", "几何科技", "流�
 // rest are still being worked on.
 var sceneOpen = [4]bool{1: true}
 
+func sceneGroupsOpen() int {
+	n := 0
+	for _, open := range sceneOpen {
+		if open {
+			n++
+		}
+	}
+	return n
+}
+
 // sceneOffered is group g if it is open, else the first that is.
 func sceneOffered(g int) int {
 	if sceneOpen[g] {

@@ -89,6 +89,7 @@ func (a *app) playDropped(tracks []music.Track, other int) {
 		}
 	} else {
 		a.playList(tracks, false)
+		a.openedGen = a.pl.RadioGeneration()
 	}
 	msg := fmt.Sprintf("正在播放拖入的 %d 首歌", len(tracks))
 	if len(tracks) == 1 {

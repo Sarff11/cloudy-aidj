@@ -149,6 +149,7 @@ func (a *app) sendComment(cs *commentState) {
 			}
 			cs.latest = append([]music.Comment{*cm}, cs.latest...)
 			cs.total++
+			cs.next++
 			// It shows first of the latest, which come to it.
 			cs.showNewest(true)
 			if cs.scrollNew != nil {
@@ -209,7 +210,7 @@ func (a *app) removeComment(cs *commentState, id string) {
 			cm := cs.latest[i]
 			kept = &cm
 			cs.latest = append(cs.latest[:i:i], cs.latest[i+1:]...)
-			cs.total = max(0, cs.total-1)
+			cs.total, cs.next = max(0, cs.total-1), max(0, cs.next-1)
 			break
 		}
 	}
@@ -232,6 +233,7 @@ func (a *app) removeComment(cs *commentState, id string) {
 			if kept != nil && cs.thread == thread {
 				cs.latest = append([]music.Comment{*kept}, cs.latest...)
 				cs.total++
+				cs.next++
 			}
 		})
 	}()

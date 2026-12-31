@@ -122,7 +122,7 @@ func (a *app) dailyCard(back func() bool) {
 			// paint came unevenly on Windows once the pointer rested, the
 			// refreshes between skipped by more than they should be.
 			spin.to = turn()
-			if spin.step(p.Now(), spin.to) {
+			if spin.step(p.Now(), spin.to) && inSight(p, r) {
 				p.AnimationFrame()
 			}
 			// Where the record turns: at the right, in its sleeve's stack.
@@ -259,10 +259,13 @@ func (a *app) pickMark(num string, numColor s.Color, size float32, hovered, curr
 					lv, live := a.pl.Levels()
 					a.pickBars.step(p.Now(), lv, live)
 					drawBars(winPainter{p}, r, &a.pickBars, 3, white, 2)
-					if live || a.pickBars.group(0, player.Bands) > 0.01 {
+					if (live || a.pickBars.group(0, player.Bands) > 0.01) && inSight(p, r) {
 						p.AnimationFrameRate(dailyRate)
 					}
 				})
+				// Fallen flat while the song loads, they ask for no frames:
+				// the sound coming in has them drawn again.
+				redrawn(bars, func() { a.pl.Current() })
 			case m.current && m.playing:
 				ui.Icon(iconPause).Style(square(icon))
 			case m.current || m.hovered:
@@ -437,7 +440,7 @@ func (a *app) dailyPlayButton(songs func() []music.Track, ours, playing func() b
 				lv, live := a.pl.Levels()
 				a.dailyBars.step(p.Now(), lv, live)
 				drawBars(winPainter{p}, r, &a.dailyBars, 4, a.pal.accent, 2.5)
-				if live || a.dailyBars.group(0, player.Bands) > 0.01 {
+				if (live || a.dailyBars.group(0, player.Bands) > 0.01) && inSight(p, r) {
 					p.AnimationFrameRate(dailyRate)
 				}
 			})
@@ -530,7 +533,7 @@ func (a *app) dailyStack(fanned func() bool, out func() float32, turn func() flo
 			// left it as it was painted once the pointer rested, and it
 			// stepped on as the view built again (a viewer, 1.3.1).
 			spin := &a.dailySpin
-			if spin.step(p.Now(), spin.to) {
+			if spin.step(p.Now(), spin.to) && inSight(p, r) {
 				p.AnimationFrame()
 			}
 			drawRecord(p, r, label(), float32(spin.angle))
@@ -647,3 +650,8 @@ func (a *app) dailyPage() {
 		})
 	})
 }
+
+// inSight reports whether any of r, what p draws, shows. An element scrolled
+// away is still drawn once it asked for a frame, and asked for the next: the
+// home page went on at the display's rate with its calendar out of view.
+func inSight(p *ui.Painter, r ui.Rect) bool { return !p.Visible().Intersect(r).Empty() }

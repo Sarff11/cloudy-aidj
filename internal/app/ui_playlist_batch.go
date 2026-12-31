@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -118,6 +119,7 @@ func (a *app) setLikedAll(tracks []music.Track, like bool) {
 	seen := map[music.Ref]bool{}
 	edits := map[music.Ref]*likeEdit{}
 	var ids []music.Ref
+	again := 0 // those whose hearts are being told already
 	for i := range tracks {
 		tr := &tracks[i]
 		if heartless(tr) || tr.IsEpisode() {
@@ -128,8 +130,17 @@ func (a *app) setLikedAll(tracks []music.Track, like bool) {
 			continue
 		}
 		seen[id] = true
+		if a.likeEdits[id] != nil || a.inLikeBatch(id) {
+			a.editLikeTo(tr, like)
+			again++
+			continue
+		}
 		edits[id] = a.newLikeEdit(tr)
 		ids = append(ids, id)
+	}
+	if len(ids) == 0 && again > 0 {
+		a.redraw()
+		return
 	}
 	if len(ids) == 0 {
 		if like {
@@ -140,10 +151,12 @@ func (a *app) setLikedAll(tracks []music.Track, like bool) {
 		a.redraw()
 		return
 	}
+	batch := &likeBatch{like: like, left: make(map[music.Ref]bool, len(ids))}
 	for _, id := range ids {
 		a.applyLike(edits[id], like)
+		batch.left[id] = false
 	}
-	a.likeBatches++
+	a.likeBatches = append(a.likeBatches, batch)
 	doing, done := "正在喜欢 %d 首…", "已喜欢 %d 首"
 	if !like {
 		doing, done = "正在取消喜欢 %d 首…", "已取消喜欢 %d 首"
@@ -151,7 +164,7 @@ func (a *app) setLikedAll(tracks []music.Track, like bool) {
 	a.toast = fmt.Sprintf(doing, len(ids))
 	gen, ends := a.accountGen, a.loginEnds()
 	go func() {
-		failed, reason := 0, ""
+		sent, failed, reason := 0, 0, ""
 		for i, id := range ids {
 			// Another account's hearts are not to change.
 			select {
@@ -159,23 +172,20 @@ func (a *app) setLikedAll(tracks []music.Track, like bool) {
 				return
 			default:
 			}
-			if err := likeSong(edits[id].track, like); err != nil {
+			if !batch.send(id) {
+				continue // changed again by the listener
+			}
+			err := likeSong(edits[id].track, like)
+			sent++
+			if err != nil {
 				failed++
 				reason = cmp.Or(refusal(err), reason)
-				a.post(func() {
-					if gen == a.accountGen {
-						if a.likeEdits[id] == nil && a.liked[id] == like {
-							a.applyLike(edits[id], !like)
-						}
-					}
-				})
-			} else {
-				a.post(func() {
-					if gen == a.accountGen {
-						a.heartMade(id, like, time.Now())
-					}
-				})
 			}
+			a.post(func() {
+				if gen == a.accountGen {
+					a.batchLiked(batch, edits[id], err)
+				}
+			})
 			if i+1 < len(ids) && batchLikePause > 0 {
 				select {
 				case <-ends:
@@ -188,9 +198,9 @@ func (a *app) setLikedAll(tracks []music.Track, like bool) {
 			if gen != a.accountGen {
 				return
 			}
-			a.likeBatches--
+			a.likeBatches = slices.DeleteFunc(a.likeBatches, func(b *likeBatch) bool { return b == batch })
 			if failed == 0 {
-				a.toast = fmt.Sprintf(done, len(ids))
+				a.toast = fmt.Sprintf(done, sent)
 			} else if reason != "" {
 				a.toast = fmt.Sprintf("操作完成，%d 首失败：%s", failed, reason)
 			} else {
@@ -201,13 +211,27 @@ func (a *app) setLikedAll(tracks []music.Track, like bool) {
 	a.redraw()
 }
 
+// batchLiked settles the heart of a song of b once the source answered.
+func (a *app) batchLiked(b *likeBatch, e *likeEdit, err error) {
+	id := e.track.Ref()
+	b.drop(id)
+	switch {
+	case a.likeEdits[id] != nil: // changed again while the request ran
+		a.likeAnswered(a.accountGen, id, b.like, err)
+	case err == nil:
+		a.heartMade(id, b.like, time.Now())
+	case a.liked[id] == b.like:
+		a.applyLike(e, !b.like)
+	}
+}
+
 // addAllToQueue puts every playable song of tracks at the end of the play
 // queue, skipping the songs already there.
 func (a *app) addAllToQueue(tracks []music.Track) {
 	var add []music.Track
 	skipped := 0
 	for _, tr := range tracks {
-		if !tr.Unavailable && tr.LocalPath == "" && tr.EpisodeID == "" {
+		if !tr.Unavailable && tr.EpisodeID == "" {
 			add = append(add, tr)
 		} else {
 			skipped++
@@ -215,6 +239,8 @@ func (a *app) addAllToQueue(tracks []music.Track) {
 	}
 	added := a.pl.AddToQueue(add)
 	switch {
+	case len(add) == 0 && skipped > 0:
+		a.toast = "这些歌曲暂时不能播放"
 	case added == 0:
 		a.toast = "这些歌曲已经在播放队列里"
 	case skipped > 0:

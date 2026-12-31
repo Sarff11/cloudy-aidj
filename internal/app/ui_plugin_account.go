@@ -387,6 +387,9 @@ func (a *app) stopPluginLogin() {
 		l.cancel()
 		l.cancel = nil
 	}
+	if !a.login.open {
+		a.tryOfficialUpdate() // it waits for the window to close
+	}
 }
 
 // forgetPluginAccount drops what is known of p's account, and its sign-in,

@@ -1,12 +1,15 @@
 package player
 
 import (
+	"crypto/x509"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -365,5 +368,36 @@ func TestStreamSendsSourceHeaders(t *testing.T) {
 	defer dl.Close()
 	if h := <-got; h != "cloudy-test|https://ref.test/" {
 		t.Errorf("sent %q", h)
+	}
+}
+
+// A song asked for with what may say who the listener is is never asked for
+// again in the clear, as one may be whose server has a wrong certificate.
+func TestTokenNotSentInTheClear(t *testing.T) {
+	for _, tc := range []struct {
+		headers map[string]string
+		clear   bool
+	}{
+		{map[string]string{"Referer": "https://ref.test/"}, true},
+		{map[string]string{"Referer": "https://ref.test/", "Cookie": "c=1"}, false},
+		{map[string]string{"X-Token": "t"}, false},
+	} {
+		clear := make(chan bool, 1)
+		old := http.DefaultTransport
+		http.DefaultTransport = navigationTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Scheme == "https" {
+				return nil, x509.UnknownAuthorityError{}
+			}
+			clear <- true
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", ContentLength: 4, Body: io.NopCloser(strings.NewReader("body")), Header: http.Header{}, Request: r}, nil
+		})
+		dl := startDownload("https://audio.test/song", tc.headers, 4, nil, nil, nil)
+		dl.waitFor(5)
+		err := dl.errSnapshot()
+		dl.Close()
+		http.DefaultTransport = old
+		if got := len(clear) > 0; got != tc.clear || (err == nil) != tc.clear {
+			t.Errorf("%v: asked in the clear %v, %v", tc.headers, got, err)
+		}
 	}
 }

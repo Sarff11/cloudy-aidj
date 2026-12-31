@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,4 +96,41 @@ func lyricsOf(texts ...string) []lyrics.Line {
 		out = append(out, lyrics.Line{Text: t})
 	}
 	return out
+}
+
+// Where the first address hangs, a mirror's answer comes soon, and is asked
+// first for the next song; where they all do, Kugou is still asked in time.
+func TestAMLLBlocked(t *testing.T) {
+	hang := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer hang.Close()
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`<tt><p begin="1" end="2"><span begin="1" end="2">字</span></p></tt>`))
+	}))
+	defer mirror.Close()
+	var asked atomic.Bool
+	kugou := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Store(true)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer kugou.Close()
+	bases, base, wait := amllBases, kugouBase, amllWait
+	defer func() { amllBases, kugouBase, amllWait = bases, base, wait; amllFirst.Store(0) }()
+	amllWait, kugouBase = 200*time.Millisecond, kugou.URL
+
+	amllBases = []string{hang.URL + "/", mirror.URL + "/", hang.URL + "/"}
+	song := Song{ID: 7, Name: "歌", Length: time.Minute}
+	for i, most := range []time.Duration{time.Second, 150 * time.Millisecond} {
+		start := time.Now()
+		lines, from := Find(context.Background(), song)
+		if took := time.Since(start); len(lines) != 1 || from != "AMLL" || took > most {
+			t.Errorf("song %d: %d lines from %q in %v", i+1, len(lines), from, took)
+		}
+	}
+
+	amllBases = []string{hang.URL + "/", hang.URL + "/", hang.URL + "/"}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second) // 10 s for 2.5 s each, to scale
+	defer cancel()
+	if Find(ctx, song); !asked.Load() {
+		t.Error("Kugou was not asked")
+	}
 }

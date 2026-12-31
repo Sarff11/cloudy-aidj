@@ -187,6 +187,8 @@ jobs:
     # GitHub's macOS arm64 runners have kept releases waiting (1.3.10, 1.4.5),
     # and the Intel one 1.5.5-preview.5: any of them builds for both.
     runs-on: ${{ matrix.os == 'darwin' && inputs.mac || 'ubuntu-latest' }}
+    # Holds the signing key, and waits for the owner to approve the run.
+    environment: release
     timeout-minutes: 40
     env:
       GH_TOKEN: ${{ github.token }}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,7 +203,7 @@ func TestStuck(t *testing.T) {
 	if _, err := p.Lyrics(ctx, "spin"); err != context.DeadlineExceeded {
 		t.Fatal(err)
 	}
-	if _, err := p.Search(t.Context(), "", music.SearchTracks, 1, 0); err != music.ErrNoSource {
+	if _, err := p.Search(t.Context(), "", music.SearchTracks, 1, 0); !errors.Is(err, music.ErrNoSource) {
 		t.Fatalf("hung VM: %v", err)
 	}
 	if _, err := p.Search(t.Context(), "", music.SearchTracks, 1, 0); err != nil {
@@ -313,7 +314,7 @@ func TestClose(t *testing.T) {
 	call := stream(p, t.Context(), "pending")
 	req := take(t, requests)
 	p.Close()
-	if err := take(t, call); err != music.ErrNoSource {
+	if err := take(t, call); !errors.Is(err, music.ErrNoSource) {
 		t.Fatal(err)
 	}
 	take(t, req.done)
@@ -352,7 +353,7 @@ func TestModule(t *testing.T) {
 		t.Fatal(a)
 	}
 	p.Close()
-	if _, err := p.Recent(t.Context()); err != music.ErrNoSource {
+	if _, err := p.Recent(t.Context()); !errors.Is(err, music.ErrNoSource) {
 		t.Fatal(err)
 	}
 }
@@ -385,7 +386,7 @@ func TestLoopStop(t *testing.T) {
 		} else {
 			v.loop.StopNoWait()
 		}
-		if err := take(t, call); err != music.ErrNoSource {
+		if err := take(t, call); !errors.Is(err, music.ErrNoSource) {
 			t.Fatal(err)
 		}
 		take(t, req.done)
@@ -701,4 +702,127 @@ func TestNoCopyrightError(t *testing.T) {
 	if !errors.Is(err, music.ErrNoCopyright) || !errors.Is(err, music.ErrUnavailable) || music.Reason(err) != "license expired" || errors.Is(asError("unavailable", "VIP"), music.ErrNoCopyright) {
 		t.Fatal(err)
 	}
+}
+
+// What a plugin answers names pages and pictures of the web alone: a file of
+// this machine, or of another on its network, is dropped wherever it is.
+func TestAnswersNameOnlyTheWeb(t *testing.T) {
+	const script = `
+ const bad = ["C:/Windows/win.ini", "file:///C:/x.png", "\\\\nas\\share\\x.png", "/etc/passwd", "ms-settings:display", "https:", "javascript:1"];
+ const track = (url) => ({id:"1", name:"x", url, album:{id:"2", imageUrl:url, url}, artists:[{id:"3", imageUrl:url}]});
+ export const playlist = ({id}) => ({id, name:"x", imageUrl:id, url:id, tracks:[track(id)]});
+ export const account = () => ({id:"1", name:"x", imageUrl:bad[0]});
+ export const suggest = () => bad;
+ export async function signIn() { host.signInPrompt({text:"x", avatar:bad[2]}); return {id:"1"}; }`
+	p := loadTest(t, `{"id":"files","settings":[{"key":"a","link":"file:///C:/x.exe"},{"key":"b","link":"https://example.com/key"}]}`, script)
+	addresses := func(pl *music.Playlist) []string {
+		tr := pl.Tracks[0]
+		return []string{pl.ImageURL, pl.URL, tr.URL, tr.Album.ImageURL, tr.Album.URL, tr.Artists[0].ImageURL}
+	}
+	bad, err := p.Suggest(t.Context(), "")
+	if err != nil || len(bad) != 7 || bad[2] != `\\nas\share\x.png` {
+		t.Fatal(bad, err)
+	}
+	for _, address := range bad {
+		pl, err := p.Playlist(t.Context(), address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(addresses(pl), ""); got != "" {
+			t.Errorf("%s: %q", address, got)
+		}
+	}
+	for address, want := range map[string]string{
+		"https://p1.example.com/x.jpg?param={size}y{size}": "https://p1.example.com/x.jpg?param={size}y{size}",
+		"http://127.0.0.1:4040/cover?id=1":                 "http://127.0.0.1:4040/cover?id=1",
+		"//p1.example.com/x.jpg":                           "https://p1.example.com/x.jpg",
+	} {
+		pl, err := p.Playlist(t.Context(), address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, got := range addresses(pl) {
+			if got != want {
+				t.Errorf("%s, address %d: %q", address, i, got)
+			}
+		}
+	}
+	if a, err := p.Account(t.Context()); err != nil || a.ImageURL != "" {
+		t.Errorf("account %+v, %v", a, err)
+	}
+	var avatar = "none shown"
+	if _, err := p.SignIn(t.Context(), func(m music.SignInPrompt) { avatar = m.Avatar }); err != nil || avatar != "" {
+		t.Errorf("avatar %q, %v", avatar, err)
+	}
+	if s := p.manifest.Settings; s[0].Link != "" || s[1].Link != "https://example.com/key" {
+		t.Errorf("settings %+v", s)
+	}
+}
+
+// A sign-in left lets go of the port it waited at for the browser, for the
+// next one; so does a plugin that is closed.
+func TestSignInLeftFreesItsPort(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	p := loadTest(t, `{"id":"redirect","permissions":{"network":["example.com"]}}`, fmt.Sprintf(`
+ export async function signIn() {
+  const back = host.waitForRedirect({port:%d, path:"/cb"});
+  host.signInPrompt({text:"waits"});
+  return {id: (await back).code};
+ }`, port))
+	listens := func() bool {
+		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+		if err == nil {
+			c.Close()
+		}
+		return err == nil
+	}
+	until := func(what string, want bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); listens() != want; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: the port listens: %v", what, !want)
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	first := make(chan error, 1)
+	go func() {
+		_, err := p.SignIn(ctx, func(music.SignInPrompt) {})
+		first <- err
+	}()
+	until("signing in", true)
+	cancel()
+	if err := take(t, first); err == nil {
+		t.Error("signed in")
+	}
+	// At once again, and through.
+	second := make(chan string, 1)
+	go func() {
+		a, err := p.SignIn(t.Context(), func(music.SignInPrompt) {})
+		if err != nil {
+			second <- err.Error()
+			return
+		}
+		second <- a.ID
+	}()
+	until("signing in again", true)
+	for {
+		res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/cb?code=me", port))
+		if err == nil {
+			res.Body.Close()
+			break
+		}
+	}
+	if got := take(t, second); got != "me" {
+		t.Errorf("the second sign-in: %s", got)
+	}
+	go p.SignIn(t.Context(), func(music.SignInPrompt) {})
+	until("a third time", true)
+	p.Close()
+	until("the plugin closed", false)
 }

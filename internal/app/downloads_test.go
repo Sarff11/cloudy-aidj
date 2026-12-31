@@ -136,6 +136,39 @@ func TestDownloadsScanFindsFile(t *testing.T) {
 	}
 }
 
+// A song whose file is gone goes from the list, whether the folder is read
+// for it or only the index is; the others stay.
+func TestDownloadsGoneAreDropped(t *testing.T) {
+	a := testDownloadApp(t)
+	dir := a.settings.DownloadFolder
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.dl.artDir = t.TempDir()
+	kept := filepath.Join(dir, "一.mp3")
+	if err := os.WriteFile(kept, []byte("ID3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := []download.Item{
+		{Track: namedSong(1, "一"), Path: kept, Size: info.Size(), At: info.ModTime(), Tagged: true, Numbered: true, Keyed: true, Grouped: true},
+		{Track: namedSong(2, "二"), Path: filepath.Join(dir, "二.mp3"), At: info.ModTime(), Tagged: true},
+	}
+	for _, scan := range []bool{false, true} {
+		if err := a.downloadStore().Save(index); err != nil {
+			t.Fatal(err)
+		}
+		a.dl.loaded, a.dl.items = false, nil
+		a.loadDownloads(scan)
+		if len(a.dl.items) != 1 || a.dl.items[0].Path != kept || !a.downloaded(neteaseRef(1)) || a.downloaded(neteaseRef(2)) {
+			t.Errorf("scan %v: %+v", scan, a.dl.items)
+		}
+	}
+}
+
 // Switching folders shows the songs of the new folder, not those indexed
 // under the old one.
 func TestDownloadFolderSwitchReadsOnlyNewFolder(t *testing.T) {
@@ -210,6 +243,7 @@ func TestDownloadedSongMenu(t *testing.T) {
 	}
 	tr := namedSong(7, "已经下载")
 	a.dl.items = []download.Item{{Track: tr, Path: path}}
+	a.noteDownloads()
 	check := func(groups [][]menuAction) (download, remove bool) {
 		for _, group := range groups {
 			for _, act := range group {
@@ -241,6 +275,7 @@ func TestDeleteDownload(t *testing.T) {
 	}
 	tr := namedSong(8, "要删除")
 	a.dl.items = []download.Item{{Track: tr, Path: path}}
+	a.noteDownloads()
 	a.confirmDeleteDownload(tr)
 	if !a.dl.deletion.open {
 		t.Fatal("no delete confirmation")

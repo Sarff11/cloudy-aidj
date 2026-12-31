@@ -369,7 +369,13 @@ func (a *app) finishMinePlaylistDrag(rows ui.Element, list func() []music.Playli
 	})
 }
 
+// keepMinePlaylistOrder keeps the order of the sidebar's playlists with that
+// at from dragged to to. lists are those it shows, the first of them all:
+// the others keep their order.
 func (a *app) keepMinePlaylistOrder(lists []music.Playlist, from, to int) {
+	if all := a.orderedMine(a.mine); len(all) > len(lists) {
+		lists = all
+	}
 	order := make([]int64, len(lists))
 	for i, pl := range lists {
 		order[i] = neteaseNum(pl.ID)

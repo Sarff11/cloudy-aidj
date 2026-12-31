@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"time"
 )
 
 // jobQueue holds jobs of one kind, the songs downloading or going up to the
@@ -21,9 +22,18 @@ type jobQueue[T any, K jobKey[T]] struct {
 	done     int64 // how much of the running job is done, of size
 	size     int64
 	cancel   context.CancelFunc
-	gen      int // bumped as a job starts or stops: a stale job's results are dropped
+	over     chan struct{} // closed as the job's goroutine is done, stopped or not
+	gen      int           // bumped as a job starts or stops: a stale job's results are dropped
 	failed   []failedJob[T]
 	restored bool // the queue left at the last quit was picked up
+	// Jobs the network failed go back in line (hold), each counted in tries.
+	// held is how many in a row it failed, and later begins the next.
+	tries map[string]int
+	held  int
+	later *time.Timer
+	// keys are the songs running and waiting, to find one among thousands
+	// at once: made as they are asked for, nil once one left.
+	keys map[string]bool
 }
 
 // jobKey names a job's song, as a zero-size type so that a jobQueue works
@@ -63,15 +73,13 @@ func (q *jobQueue[T, K]) count() int {
 
 // pending tells whether the song of key is running or waiting.
 func (q *jobQueue[T, K]) pending(key string) bool {
-	if q.running != nil && q.key(*q.running) == key {
-		return true
-	}
-	for _, it := range q.waiting {
-		if q.key(it) == key {
-			return true
+	if q.keys == nil {
+		q.keys = make(map[string]bool, len(q.waiting)+1)
+		for _, it := range q.kept() {
+			q.keys[q.key(it)] = true
 		}
 	}
-	return false
+	return q.keys[key]
 }
 
 // add queues it, unless its song is queued already. Asked again, a song
@@ -81,8 +89,11 @@ func (q *jobQueue[T, K]) add(it T) bool {
 	if q.pending(key) {
 		return false
 	}
-	q.dropFailed(key)
+	if len(q.failed) > 0 {
+		q.dropFailed(key)
+	}
 	q.waiting = append(q.waiting, it)
+	q.keys[key] = true
 	return true
 }
 
@@ -103,20 +114,33 @@ func (q *jobQueue[T, K]) next() (T, bool) {
 // progress comes back through progressPost, which need not redraw what
 // does not show it.
 func (q *jobQueue[T, K]) run(it T, post, progressPost func(func()), work func(ctx context.Context, progress func(done, size int64)) func()) {
-	q.running = &it
+	q.running, q.keys = &it, nil
 	q.done, q.size = 0, 0
 	q.gen++
 	gen := q.gen
 	ctx, cancel := context.WithCancel(context.Background())
 	q.cancel = cancel
+	over := make(chan struct{})
+	q.over = over
 	go func() {
 		end := work(ctx, func(done, size int64) {
-			progressPost(func() {
-				if gen == q.gen && q.running != nil {
-					q.done, q.size = done, size
-				}
-			})
+			// progressPost waits for the main thread, which waits for this job
+			// to end as the app quits (leave).
+			noted := make(chan struct{})
+			go func() {
+				defer close(noted)
+				progressPost(func() {
+					if gen == q.gen && q.running != nil {
+						q.done, q.size = done, size
+					}
+				})
+			}()
+			select {
+			case <-noted:
+			case <-ctx.Done():
+			}
 		})
+		close(over)
 		post(func() {
 			if gen == q.gen {
 				end()
@@ -125,13 +149,24 @@ func (q *jobQueue[T, K]) run(it T, post, progressPost func(func()), work func(ct
 	}()
 }
 
+// leave stops the job running as the app quits, and gives it a moment to
+// take away what it has half done. The queue as it is kept has it still.
+func (q *jobQueue[T, K]) leave() {
+	if q.stop() {
+		select {
+		case <-q.over:
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 // finish takes the job that ran off the queue, as it ended.
 func (q *jobQueue[T, K]) finish() T {
 	var it T
 	if q.running != nil {
 		it = *q.running
 	}
-	q.running, q.cancel = nil, nil
+	q.running, q.cancel, q.keys = nil, nil, nil
 	return it
 }
 
@@ -145,8 +180,51 @@ func (q *jobQueue[T, K]) stop() bool {
 		q.cancel()
 	}
 	q.gen++
-	q.running, q.cancel = nil, nil
+	q.running, q.cancel, q.keys = nil, nil, nil
 	return true
+}
+
+// holdTries is how often the network may fail a job before it is one that
+// failed: alone in the queue, after half an hour.
+const holdTries = 8
+
+// hold puts a job the network failed back in line, behind the others, and has
+// pump begin the next of them a while later, longer each time in a row: one
+// after another they would all fail at once. It says whether it did, or the
+// job was tried often enough. What the listener asks for meanwhile begins at
+// once, as ever.
+func (q *jobQueue[T, K]) hold(it T, pump func()) bool {
+	key := q.key(it)
+	if q.tries[key]+1 >= holdTries {
+		delete(q.tries, key)
+		return false
+	}
+	if q.tries == nil {
+		q.tries = map[string]int{}
+	}
+	q.tries[key]++
+	q.add(it)
+	wait := min(10*time.Second<<min(q.held, 10), 10*time.Minute)
+	q.held++
+	if q.later != nil {
+		q.later.Stop()
+	}
+	q.later = time.AfterFunc(wait, pump)
+	return true
+}
+
+// went notes that a job went well: the network is there.
+func (q *jobQueue[T, K]) went(it T) {
+	delete(q.tries, q.key(it))
+	q.held = 0
+}
+
+// failAll keeps every job waiting as failed, for reason.
+func (q *jobQueue[T, K]) failAll(reason string) {
+	for _, it := range q.waiting {
+		q.fail(it, reason)
+	}
+	q.waiting, q.keys = nil, nil
 }
 
 // fail keeps it as failed, for reason, in place of an earlier failure of
@@ -185,8 +263,9 @@ func (q *jobQueue[T, K]) retry(keys ...string) int {
 			kept = append(kept, f)
 			continue
 		}
-		if !q.pending(q.key(f.item)) {
+		if key := q.key(f.item); !q.pending(key) {
 			q.waiting = append(q.waiting, f.item)
+			q.keys[key] = true
 			n++
 		}
 	}
@@ -199,6 +278,7 @@ func (q *jobQueue[T, K]) unqueue(key string) (T, bool) {
 	for i, it := range q.waiting {
 		if q.key(it) == key {
 			q.waiting = append(q.waiting[:i], q.waiting[i+1:]...)
+			q.keys = nil
 			return it, true
 		}
 	}
@@ -236,7 +316,7 @@ func (q *jobQueue[T, K]) remove(key string) (T, int) {
 // clear forgets the songs waiting and failed, and says whether one runs:
 // the caller stops it.
 func (q *jobQueue[T, K]) clear() bool {
-	q.waiting, q.failed = nil, nil
+	q.waiting, q.failed, q.keys = nil, nil, nil
 	return q.running != nil
 }
 
@@ -252,7 +332,7 @@ func (q *jobQueue[T, K]) drop(chosen map[string]bool) (n int, running bool) {
 			waiting = append(waiting, it)
 		}
 	}
-	q.waiting = waiting
+	q.waiting, q.keys = waiting, nil
 	failed := q.failed[:0]
 	for _, f := range q.failed {
 		if chosen[q.key(f.item)] {
@@ -276,9 +356,18 @@ func (q *jobQueue[T, K]) kept() []T {
 }
 
 // restore picks up the jobs and failures kept at the last quit, leaving
-// out songs queued since.
+// out songs queued since, and keeping those that failed since.
 func (q *jobQueue[T, K]) restore(items []T, failed []failedJob[T]) {
-	q.failed = failed
+	since := q.failed
+	q.failed = nil
+	for _, f := range failed {
+		if !q.pending(q.key(f.item)) {
+			q.failed = append(q.failed, f)
+		}
+	}
+	for _, f := range since {
+		q.fail(f.item, f.reason)
+	}
 	for _, it := range items {
 		q.add(it)
 	}
@@ -288,7 +377,10 @@ func (q *jobQueue[T, K]) restore(items []T, failed []failedJob[T]) {
 // one kept.
 func (q *jobQueue[T, K]) reset() {
 	q.stop()
-	q.waiting, q.failed = nil, nil
+	if q.later != nil {
+		q.later.Stop()
+	}
+	q.waiting, q.failed, q.keys, q.tries, q.held = nil, nil, nil, nil, 0
 	q.restored = false
 }
 

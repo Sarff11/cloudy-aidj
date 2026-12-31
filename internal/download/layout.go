@@ -97,12 +97,14 @@ func fill(tmpl string, tr music.Track, folder bool) string {
 		"{title}", clean(title), "{artist}", clean(artist), "{album}", clean(album),
 		"{track}", num(tr.No), "{disc}", num(tr.Disc),
 	)
-	out := r.Replace(tmpl)
-	if out == tmpl && !strings.Contains(tmpl, "{") {
-		// Words of its own, a folder named so: kept, cleaned.
-		out = clean(out)
-	}
-	return tidy(out)
+	// Its own words are cleaned as the song's are, but for the slashes, which
+	// a name lays out folders with.
+	return tidy(r.Replace(strings.Map(func(r rune) rune {
+		if r == '/' || r == '\\' {
+			return r
+		}
+		return cleanRune(r)
+	}, tmpl)))
 }
 
 // tidy takes off what an empty field leaves at either end, as "- " where

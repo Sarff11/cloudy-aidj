@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -34,6 +36,15 @@ func uploadTestApp(t *testing.T) *app {
 	return a
 }
 
+// sameFile is path as it may also be spelled: Windows, which ignores case,
+// finds the same file by it.
+func sameFile(path string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(path)
+	}
+	return path
+}
+
 // Songs go up one at a time, those after waiting in order, and a song asked
 // for twice is listed once.
 func TestUploadQueue(t *testing.T) {
@@ -46,7 +57,7 @@ func TestUploadQueue(t *testing.T) {
 	if a.up.queue.running == nil || a.up.queue.running.Title != "甲" || len(a.up.queue.waiting) != 1 {
 		t.Fatalf("job %+v queue %+v", a.up.queue.running, a.up.queue.waiting)
 	}
-	a.queueUploads([]cloudUpload{{Path: `c:\music\B.FLAC`}}, 0)
+	a.queueUploads([]cloudUpload{{Path: sameFile(`C:\Music\b.flac`)}}, 0)
 	if len(a.up.queue.waiting) != 1 || a.toast != "这些歌曲已经在上传列表里" {
 		t.Fatalf("queued twice: %+v, toast %q", a.up.queue.waiting, a.toast)
 	}
@@ -339,6 +350,19 @@ func TestImportedUploadQueuePausedLater(t *testing.T) {
 	var kept store.UploadQueue
 	if err := store.ReadJSON(store.Path(later.uploadQueuePath()), &kept); err != nil || kept.Imported || len(kept.Failed) != 1 {
 		t.Fatalf("kept %+v, %v", kept, err)
+	}
+}
+
+// A failure the source explained shows its words alone, not our English for
+// its kind.
+func TestUploadReason(t *testing.T) {
+	for want, err := range map[string]error{
+		"无效的网易云 ID": music.Fail(music.ErrUnavailable, "无效的网易云 ID"),
+		"上传文件失败":    errors.New("netease: 上传文件失败"),
+	} {
+		if got := uploadReason(err); got != want {
+			t.Errorf("uploadReason(%v) = %q, want %q", err, got, want)
+		}
 	}
 }
 

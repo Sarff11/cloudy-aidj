@@ -21,11 +21,7 @@ import (
 // (剪报); and over all three, paper fibres, copier specks and ink a
 // little out of register.
 
-type (
-	sceneFibresKey struct{}
-	sceneSpecksKey struct{}
-	sceneScreenKey struct{ w, h int }
-)
+type sceneScreenKey struct{ w, h int }
 
 var (
 	penRed   = style.Hex("#d0342c")
@@ -34,8 +30,8 @@ var (
 )
 
 // fibres are the paper's own fibres, a tile of them.
-func (g *sceneG) fibres() *ui.Bitmap {
-	return sceneCached(g, sceneFibresKey{}, func() *ui.Bitmap {
+func (sp *sceneSprites) fibres() *ui.Bitmap {
+	if sp.fibre == nil {
 		const n = 384
 		img := image.NewNRGBA(image.Rect(0, 0, n, n))
 		r := rand.New(rand.NewPCG(7, 21))
@@ -52,14 +48,15 @@ func (g *sceneG) fibres() *ui.Bitmap {
 				img.SetNRGBA((int(x)%n+n)%n, (int(y)%n+n)%n, c)
 			}
 		}
-		return ui.NewBitmap(img)
-	})
+		sp.fibre = ui.NewBitmap(img)
+	}
+	return sp.fibre
 }
 
 // specks are a copier's dust and the streak its drum leaves, a tile of
 // them.
-func (g *sceneG) specks() *ui.Bitmap {
-	return sceneCached(g, sceneSpecksKey{}, func() *ui.Bitmap {
+func (sp *sceneSprites) specks() *ui.Bitmap {
+	if sp.speck == nil {
 		const n = 256
 		img := image.NewNRGBA(image.Rect(0, 0, n, n))
 		r := rand.New(rand.NewPCG(9, 3))
@@ -76,8 +73,9 @@ func (g *sceneG) specks() *ui.Bitmap {
 		for y := range n {
 			img.SetNRGBA(x, y, color.NRGBA{20, 18, 16, 26})
 		}
-		return ui.NewBitmap(img)
-	})
+		sp.speck = ui.NewBitmap(img)
+	}
+	return sp.speck
 }
 
 // Only the visible rows of the sheet need tiles, even in a transition:
@@ -96,9 +94,9 @@ func (g *sceneG) tiled(b *ui.Bitmap, n, offset float64, c style.Color) {
 
 // paperWear lays fibres over the stage, and a copier's specks.
 func (g *sceneG) paperWear(fibres, specks, y float64) {
-	g.tiled(g.fibres(), 384, y, white.Alpha(f32(fibres)))
+	g.tiled(g.sp.fibres(), 384, y, white.Alpha(f32(fibres)))
 	if specks > 0 {
-		g.tiled(g.specks(), 256, y, white.Alpha(f32(specks)))
+		g.tiled(g.sp.specks(), 256, y, white.Alpha(f32(specks)))
 	}
 }
 
@@ -391,15 +389,11 @@ func (g *sceneG) ransom(it *sceneItem, x, y, rot, k float64, c style.Color) {
 			sd := float64(it.wi)*17 + float64(i)
 			cx := lx + l.w/2
 			w, h := l.w+l.size*0.2, l.size*1.04
-			// A scrap of one shape, stretched to the letter: its torn edge
-			// is made once for the few shapes there are.
-			ar := math.Round(h/w*4) / 4
-			p := g.torn(100, 100*ar, math.Floor(sd))
+			// Torn in one of sixteen ways, made once for them all.
+			torn := math.Mod(math.Floor(sd), 16)
 			g.in(sim{x: cx, y: (rnd(sd, 403) - 0.5) * l.size * 0.12, r: (rnd(sd, 404) - 0.5) * 0.3, s: 1}, func() {
-				g.p.Transform(ui.Scaling(f32(w/100), f32(h/100/ar)), func() {
-					g.in(simT(4, 5), func() { g.p.FillPath(p, g.col(black.Alpha(0.22))) })
-					g.p.FillPath(p, g.col(papers[l.paper]))
-				})
+				g.in(simT(w*0.04, h*0.05), func() { g.torn(w, h, torn, black.Alpha(0.22)) })
+				g.torn(w, h, torn, papers[l.paper])
 				g.word(l.t, l.size, 0, 0, 0, 1, inks[l.paper])
 			})
 			lx += l.w + it.size*k*0.08

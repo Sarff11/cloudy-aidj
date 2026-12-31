@@ -11,6 +11,7 @@
 package together
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -68,6 +69,11 @@ const (
 	beatEvery   = 30 * time.Second // until the room says otherwise
 	echoWait    = 10 * time.Second // how long our own command may take to show
 	maxDelay    = 30 * time.Second
+	// apart is how far from each other the room and the player here may be
+	// before the room is told where it is, and maxTries how often it is told
+	// something it refuses.
+	apart    = 2500 * time.Millisecond
+	maxTries = 5
 )
 
 // Session is the listener's part in one room at a time. Its methods may be
@@ -84,6 +90,8 @@ type Session struct {
 	sentMax  int64 // the highest clientSeq sent this session
 	newest   int64 // the newest serverSeq taken
 	awaiting *echo
+	owed     *owed
+	missed   bool // the room was not told all the listener did
 	listKey  string
 	versions []music.RoomVersion
 	last     struct {
@@ -103,6 +111,17 @@ type Session struct {
 type echo struct {
 	seq int64
 	at  time.Time
+}
+
+// owed is what the listener did last where telling the room failed. The next
+// Poll tells it, unless the other member did something meanwhile.
+type owed struct {
+	l    Local
+	seek bool
+	at   time.Time
+	seq  int64 // the clientSeq it was sent with, 0 when it did not get to that
+	// tries is how often it was told again, in vain.
+	tries int
 }
 
 // New starts a session for the account me of api's source, in no room.
@@ -282,9 +301,39 @@ func (s *Session) Forget() {
 func (s *Session) Changed(l Local, seek bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.changed(l, seek)
+}
+
+// Missed says that the listener did something before what Changed is told
+// next, which the room is not told: with the two undoing each other, as
+// pausing and playing on, it would seem that nothing changed.
+func (s *Session) Missed() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.missed = s.room.ID != ""
+}
+
+func (s *Session) changed(l Local, seek bool) error {
 	if s.room.ID == "" {
 		return nil
 	}
+	s.missed = s.missed || s.owed != nil
+	s.owed = nil
+	before := s.seq
+	err := s.tell(l, seek)
+	if err == nil {
+		s.missed = false
+	} else if s.room.ID != "" {
+		s.owed = &owed{l: l, seek: seek, at: s.now()}
+		if s.seq != before {
+			s.owed.seq = s.seq
+		}
+	}
+	return err
+}
+
+// tell sends what changed with l.
+func (s *Session) tell(l Local, seek bool) error {
 	if l.Song == "" {
 		// Something that cannot be shared: the room pauses on the last song.
 		if s.last.song != "" && s.last.playing {
@@ -305,6 +354,10 @@ func (s *Session) Changed(l Local, seek bool) error {
 		kind = music.RoomPause
 		if l.Playing {
 			kind = music.RoomPlay
+		}
+	case s.missed:
+		if d := l.Position - s.lastPos(); d > apart || d < -apart {
+			kind = music.RoomProgress
 		}
 	}
 	if kind == "" {
@@ -344,9 +397,16 @@ func (s *Session) Poll(l Local) (*Follow, error) {
 		return nil, s.fail(err)
 	}
 	f, c := s.take(snap, now)
+	var untold error
+	if s.owed != nil {
+		if untold = s.repay(f, snap.Command, now); errors.Is(untold, ErrEnded) {
+			return nil, untold
+		}
+	}
 	if !now.Before(s.nextBeat) {
 		song, playing, pos := l.Song, l.Playing, l.Position
-		if song == "" {
+		if song == "" || s.owed != nil {
+			// Not what plays here, which the room knows nothing of.
 			song, playing, pos = s.last.song, false, s.lastPos()
 		}
 		if c != nil {
@@ -362,7 +422,62 @@ func (s *Session) Poll(l Local) (*Follow, error) {
 		s.remember(f.Song, f.Playing, f.Position)
 	}
 	s.failures = 0
-	return f, nil
+	if untold != nil {
+		s.failures = 1 // the room answers: it is only what was done here it refuses
+	}
+	if f != nil {
+		return f, nil // handed over once: not lost with what went untold
+	}
+	return nil, untold
+}
+
+// repay tells the room what it was not told, once f, what is new in it, is
+// known. A command of the other member's goes before; a list of theirs is
+// what the listener's song then plays in, here as well. What the room goes
+// on refusing is let go.
+func (s *Session) repay(f *Follow, c *music.RoomCommand, now time.Time) error {
+	o := *s.owed
+	switch {
+	case f != nil && f.Command:
+		s.owed = nil
+		return nil
+	case o.seq != 0 && c != nil && c.User == s.me && c.ClientSeq == o.seq:
+		// It had arrived, and only the answer was lost.
+		s.owed = nil
+		s.remember(c.Song, c.Playing, position(*c, now.Add(s.skew)))
+		return nil
+	}
+	theirs := f != nil && f.Queue != nil
+	if theirs {
+		o.l.Queue, o.l.Shuffled, o.l.Mode = f.Queue, f.Shuffled, f.Mode
+		if song := o.l.Song; song != "" && !slices.Contains(f.Queue, song) {
+			o.l.Queue = append(slices.Clone(f.Queue), song)
+			if f.Shuffled != nil {
+				o.l.Shuffled = append(slices.Clone(f.Shuffled), song)
+			}
+		}
+	}
+	if o.l.Playing {
+		o.l.Position += now.Sub(o.at)
+	}
+	err := s.changed(o.l, o.seek)
+	switch {
+	case err == nil && theirs:
+		f.Queue, f.Shuffled = o.l.Queue, o.l.Shuffled
+	case err != nil && s.owed != nil:
+		if s.owed.tries = o.tries + 1; s.owed.tries >= maxTries {
+			s.owed, s.missed = nil, true
+		}
+	}
+	return err
+}
+
+// Again has the next Poll hand over the whole room, as the first does: the
+// player here could not do what the last asked.
+func (s *Session) Again() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.full = s.room.ID != ""
 }
 
 // take reads the room's state and returns what is new in it for the
@@ -374,7 +489,11 @@ func (s *Session) take(snap music.RoomSnapshot, now time.Time) (*Follow, *music.
 	if l := snap.List; l != nil {
 		s.versions = l.Versions
 		display, random := l.Display, l.Random
-		if key := listKey(display, random, l.Mode); key != s.listKey || full {
+		key := listKey(display, random, l.Mode)
+		if o := s.owed; o != nil && !full && key == listKey(o.l.list()) {
+			s.listKey = key // it had arrived, and only the answer was lost
+		}
+		if key != s.listKey || full {
 			s.listKey = key
 			f.Queue, f.Mode = display, l.Mode
 			if f.Queue == nil {
@@ -435,20 +554,22 @@ func (s *Session) follows(c music.RoomCommand, now time.Time, full bool) bool {
 	return !mine
 }
 
-// share puts l's queue in the room when it is not what the room has.
-func (s *Session) share(l Local) error {
-	queue := l.Queue
+// list is l's queue as the room has it.
+func (l Local) list() (queue, random []string, mode string) {
+	queue = l.Queue
 	if !slices.Contains(queue, l.Song) {
 		queue = append(slices.Clone(queue), l.Song)
 	}
-	random := l.Shuffled
+	random = l.Shuffled
 	if l.Mode != music.RoomRandom || random == nil {
 		random = queue
 	}
-	mode := l.Mode
-	if mode == "" {
-		mode = music.RoomOrderLoop
-	}
+	return queue, random, cmp.Or(l.Mode, music.RoomOrderLoop)
+}
+
+// share puts l's queue in the room when it is not what the room has.
+func (s *Session) share(l Local) error {
+	queue, random, mode := l.list()
 	key := listKey(queue, random, mode)
 	if key == s.listKey {
 		return nil
@@ -476,10 +597,12 @@ func (s *Session) send(kind string, l Local) error {
 	s.seq++
 	r := music.RoomReport{Type: kind, Former: s.last.song, Song: l.Song,
 		Playing: l.Playing, Progress: l.Position.Milliseconds(), Seq: s.seq}
+	// Also where the answer is lost: the room may have it, and seen there
+	// it is the listener's own, not to be followed.
+	s.sentMax = max(s.sentMax, s.seq)
 	if err := s.api.Send(context.Background(), s.room.ID, r); err != nil {
 		return err
 	}
-	s.sentMax = max(s.sentMax, s.seq)
 	s.awaiting = &echo{seq: s.seq, at: s.now()}
 	s.remember(l.Song, l.Playing, l.Position)
 	return nil
@@ -537,7 +660,7 @@ func (s *Session) attach(r music.Room, status string) {
 // reset puts the session in no room.
 func (s *Session) reset() {
 	s.room, s.full = Room{}, false
-	s.seq, s.sentMax, s.newest, s.awaiting = 0, 0, 0, nil
+	s.seq, s.sentMax, s.newest, s.awaiting, s.owed, s.missed = 0, 0, 0, nil, nil, false
 	s.listKey, s.versions = "", nil
 	s.last.song, s.last.playing, s.last.pos, s.last.at = "", false, 0, time.Time{}
 	s.skew, s.beat, s.nextBeat, s.nextStatus, s.failures = 0, 0, time.Time{}, time.Time{}, 0

@@ -77,7 +77,8 @@ func accountShows() ([]music.Show, error) {
 type userData struct {
 	user      *music.User
 	playlists []music.Playlist
-	loading   int // how many of the two are on their way
+	loading   int  // how many of the two are on their way
+	noLists   bool // the playlists could not be loaded
 	err       string
 
 	artists       []music.Artist // at the account's source
@@ -114,10 +115,18 @@ func (a *app) loadUser(ref music.Ref) {
 	if own {
 		a.loadSubscriptions(d)
 	}
-	if d.user != nil || d.loading > 0 {
+	if d.loading > 0 {
+		return
+	}
+	if d.user != nil {
+		if d.noLists {
+			d.loading = 1
+			a.loadUserLists(ref, d, own)
+		}
 		return
 	}
 	d.loading, d.err = 2, ""
+	a.loadUserLists(ref, d, own)
 	go func() {
 		u, err := userDetail(ref)
 		a.post(func() {
@@ -133,10 +142,15 @@ func (a *app) loadUser(ref music.Ref) {
 			d.user = u
 		})
 	}()
+}
+
+// loadUserLists loads the playlists of the user ref, own the listener's.
+func (a *app) loadUserLists(ref music.Ref, d *userData, own bool) {
 	go func() {
 		made, saved, err := userPlaylists(ref)
 		a.post(func() {
 			d.loading--
+			d.noLists = err != nil && !errors.Is(err, music.ErrUnsupported)
 			if err == nil {
 				d.playlists = publicPlaylists(made, ref.ID)
 				// The listener's own, where the sidebar's did not come.
@@ -269,7 +283,11 @@ func (a *app) userProfile(ref music.Ref, d *userData) {
 			case 0:
 				a.playlistCardsSkeleton(a.pageShimmer(), 1, 168, false)
 			case 1:
-				a.empty("暂无公开歌单")
+				if d.noLists {
+					a.empty("歌单加载失败，重新打开这一页再试")
+				} else {
+					a.empty("暂无公开歌单")
+				}
 			default:
 				grid(a.columns(168)).Style(s.GapX(20), s.GapY(28)).Children(func() {
 					ui.For(now(func() []music.Playlist { return d.playlists }), func(pl music.Playlist) string { return pl.ID }, func(pl music.Playlist) {

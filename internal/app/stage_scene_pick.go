@@ -47,8 +47,9 @@ func (a *app) sceneGroup(tr *music.Track, lines []lyrics.Line, art *artwork, pla
 		pk.asked = tr.Key()
 		a.pl.EnsureCurve()
 	}
+	// With one group open, the wiki has nothing to choose.
 	var ws *wikiState
-	if wikiShown(tr) {
+	if wikiShown(tr) && sceneGroupsOpen() > 1 {
 		ws = a.wikiFor(tr)
 	}
 	curve, measured := a.pl.LoudnessCurve()

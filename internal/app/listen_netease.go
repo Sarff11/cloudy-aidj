@@ -1,9 +1,8 @@
 package app
 
 import (
-	"encoding/json"
 	"log"
-	"os"
+	"maps"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -131,7 +130,7 @@ func netWeeksFile(uid int64) (string, error) {
 func readNetWeeks(uid int64) map[int64]netWeek {
 	weeks := map[int64]netWeek{}
 	if path, err := netWeeksFile(uid); err == nil {
-		if b, err := os.ReadFile(store.Path(path)); err == nil && json.Unmarshal(b, &weeks) != nil {
+		if store.ReadJSON(store.Path(path), &weeks) != nil || weeks == nil {
 			weeks = map[int64]netWeek{}
 		}
 	}
@@ -143,10 +142,12 @@ func writeNetWeeks(uid int64, weeks map[int64]netWeek) {
 	if err != nil {
 		return
 	}
-	err = store.Save(path, weeks, weeks)
-	if err != nil {
-		log.Printf("listening: %v", err)
-	}
+	weeks = maps.Clone(weeks)
+	recordWrites.save(path, func() {
+		if err := store.Save(path, weeks, weeks); err != nil {
+			log.Printf("listening: %v", err)
+		}
+	})
 }
 
 // untold takes back that NetEase was told of Cloudy's latest play of the

@@ -107,7 +107,7 @@ func readWMA(r io.ReaderAt, size int64, s *Song) {
 			break
 		}
 		n := int64(le.Uint64(c[16:24]))
-		if n < 24 || off+n > end {
+		if n < 24 || n > end-off {
 			break
 		}
 		body := make([]byte, n-24)

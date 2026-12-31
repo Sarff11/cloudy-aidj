@@ -71,12 +71,14 @@ type deckState struct {
 	nudgeAsked, nudging, hint bool
 
 	// The page a bookmark asked for, the pages before it flipping by in
-	// turn; and whether the listener edits what the calendar holds.
-	target             deckPage
-	targeting, editing bool
+	// turn; and the bookmarks the keyboard is on.
+	target    deckPage
+	targeting bool
+	keyed     [deckPageCount]bool
 
-	// How far the calendar has spread, 0 at rest to 1, as the pointer is
-	// over it or its pages move (deckSpread).
+	// Whether the calendar is spread, as the pointer is over it or its
+	// pages move, and how far it has, 0 at rest to 1 (deckSpread).
+	open   func() bool
 	spread func() float32
 }
 
@@ -92,12 +94,14 @@ const (
 	deckHover      = 0.16 // how far the front page lifts, the strip hovered
 	deckNudge      = 0.26 // and by itself, to show it flips
 	deckDepth      = 3200
-	deckHints      = 3  // how many times it shows it flips
-	deckTabW       = 26 // how far the bookmarks stand out at the right
-	deckTabTop     = 14 // how far down the first is
-	deckTabH       = 34 // how tall each is
-	deckTabGap     = 3  // and how far apart
-	deckEditH      = 26 // the one that edits the calendar
+	deckHints      = 3                     // how many times it shows it flips
+	deckTabW       = 48                    // how far the bookmarks stand out at the right
+	deckGive       = 22                    // how much of it the pages make room for, the rest being the page's margin
+	deckTabTop     = 14                    // how far down the first is
+	deckTabH       = 28                    // how tall each is
+	deckTabGap     = 4                     // and how far apart
+	deckTabOut     = 3                     // how much farther out the front page's is
+	deckTabLag     = 25 * time.Millisecond // how much slower each comes out than the one over it
 )
 
 // deckSpring moves a page: it takes over from a pull at the pull's speed.
@@ -294,6 +298,9 @@ func (a *app) deckCalendar(pages []deckPage) {
 	if d.flipping && !slices.Contains(pages, d.leaving) {
 		d.flipping = false
 	}
+	// A page pulled as the pages changed is let go of: the card that would
+	// have heard so is gone, and the page stood half turned.
+	d.pressed, d.pulling, d.pullSpeed = false, false, 0
 	n := len(pages)
 	// Two pages show under the front one at most; the bookmarks show them all.
 	peeks := min(n-1, 2)
@@ -345,10 +352,23 @@ func (a *app) deckCalendar(pages []deckPage) {
 		}, ui.Animation{Duration: 120 * time.Millisecond})
 	}
 
-	deck := ui.Box().Style(s.Height(tall))
+	// The bookmarks come out over the page's margin, the pages giving way a
+	// little: at rest they are as wide as what is under the calendar.
+	beside := float32(0)
+	if n > 1 {
+		beside = deckTabW - deckGive
+	}
+	deck := ui.Box().Style(s.Height(tall), s.MarginRight(-beside))
+	d.keyed = [deckPageCount]bool{}
 	spread, fan := a.deckSpread(deck)
 	d.spread = spread
 	peek := now(func() float32 { return lerp(deckPeekRest, deckPeek, fan()) })
+	edge := now(func() float32 {
+		if n < 2 {
+			return 0
+		}
+		return beside + deckGive*fan()
+	})
 	holes := now(func() float32 { return lerp(deckHoleRest, deckHoleOpen, spread()) })
 	tone := inkTo(a.pageTone, ui.Animation{Duration: 600 * time.Millisecond})
 	// How far the page pg is lifted, in front or flipping away.
@@ -430,13 +450,13 @@ func (a *app) deckCalendar(pages []deckPage) {
 	})
 
 	deck.Children(func() {
-		// The board under the pages, as the calendar spreads.
+		// The board under the pages and the bookmarks, as the calendar spreads.
 		if n > 1 {
-			ui.Box().Style(s.Position(s.Absolute), s.Top(now(func() float32 { return float32(peeks)*peek() + deckBoard*fan() })), s.Left(0), s.Right(deckTabW), s.Height(dailyHeight),
+			ui.Box().Style(s.Position(s.Absolute), s.Top(now(func() float32 { return float32(peeks)*peek() + deckBoard*fan() })), s.Left(0), s.Right(edge), s.Height(dailyHeight),
 				s.Radius(dailyRadius), s.Background(pal.faint.Alpha(0.5)), s.Shadow(s.BoxShadow{Y: 8, Blur: 20, Spread: -10, Color: pal.cardShade}),
 				ui.LiveOpacity(now(func() float32 { return clamp01(spread()) }))).PassThrough(true)
+			a.deckTabs(pages)
 		}
-		a.deckTabs(pages)
 
 		// The pages, the front one over those under it, each of those lower
 		// and darker; the page flipping away over them all, up and out
@@ -444,7 +464,7 @@ func (a *app) deckCalendar(pages []deckPage) {
 		// gone.
 		for _, pg := range pages {
 			when(func() bool { return depth(pg) <= peeks || leaving(pg) }, func() {
-				sheet := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(deckTabW), s.Height(dailyHeight), s.Origin(0.5, origin),
+				sheet := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(edge), s.Height(dailyHeight), s.Origin(0.5, origin),
 					s.ZIndex(now(func() int {
 						if leaving(pg) {
 							return 7
@@ -476,7 +496,7 @@ func (a *app) deckCalendar(pages []deckPage) {
 					}))).IgnoreInput(now(func() bool { return leaving(pg) }))
 				sheet.Children(func() {
 					a.deckCard(pg, func() bool { return depth(pg) != 0 || leaving(pg) })
-					deckHoles(holes)
+					deckHoles(holes, func() float32 { return a.deckInner() + deckGive })
 					// The front one as the page under it, till it has risen.
 					deckPaper(tone.Get, now(func() float32 {
 						switch at := depth(pg); {
@@ -505,7 +525,7 @@ func (a *app) deckCalendar(pages []deckPage) {
 			}
 			return front, gone
 		}
-		cast := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(deckTabW), s.Height(tall), s.ZIndex(5)).PassThrough(true)
+		cast := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(edge), s.Height(tall), s.ZIndex(5)).PassThrough(true)
 		cast.Draw(func(p *ui.Painter, r ui.Rect) {
 			front, gone := casts()
 			for _, l := range []float32{front, gone} {
@@ -528,7 +548,7 @@ func (a *app) deckCalendar(pages []deckPage) {
 		d.stripHover = false
 		if n > 1 {
 			next := func() deckPage { return a.deckOrder(pages)[1] }
-			strip := ui.ButtonBase().Style(s.Position(s.Absolute), s.Left(0), s.Right(deckTabW), s.Top(dailyHeight-6), s.Height(deckPeek+deckBoard+6), s.ZIndex(6)).
+			strip := ui.ButtonBase().Style(s.Position(s.Absolute), s.Left(0), s.Right(edge), s.Top(dailyHeight-6), s.Height(deckPeek+deckBoard+6), s.ZIndex(6)).
 				FocusRing(false).Label(now(func() string { return "翻到" + deckName(next()) }))
 			strip.OnHover(func(in bool) {
 				d.stripHover = in
@@ -555,7 +575,7 @@ func (a *app) deckCalendar(pages []deckPage) {
 		told := func() bool { return d.hint && n > 1 }
 		shown := easedOn(told, ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.EaseOut})
 		when(func() bool { return told() || shown.Get() > 0.005 }, func() {
-			hint := ui.Box().Style(s.Position(s.Absolute), s.Top(tall+10), s.Left(0), s.Right(deckTabW), s.Align(s.Center), s.ZIndex(8),
+			hint := ui.Box().Style(s.Position(s.Absolute), s.Top(tall+10), s.Left(0), s.Right(edge), s.Align(s.Center), s.ZIndex(8),
 				ui.LiveOpacity(shown), ui.LivePose(func() s.Transform { return s.Transform{Y: -6 * (1 - shown.Get())} })).PassThrough(true)
 			hint.Children(func() {
 				ui.Row().Style(s.Height(30), s.PaddingX(14), s.Gap(6), s.Radius(999), s.Align(s.Center), s.Background(s.RGBA(24, 24, 28, 0.9)),
@@ -620,15 +640,16 @@ func deckEdge() {
 
 // deckHoles is the row of holes along the top of a page, through which
 // the pages are bound: as dark as dark, the paper's cut edge catching the
-// light under each, faint at rest and plain as the calendar spreads.
-func deckHoles(dark func() float32) {
+// light under each, faint at rest and plain as the calendar spreads. There
+// are as many as fit a page wide, however far the page gives way.
+func deckHoles(dark, wide func() float32) {
 	holes := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(2*deckHoleY)).PassThrough(true)
 	holes.Draw(func(p *ui.Painter, r ui.Rect) {
 		dark := dark()
 		lip := 0.28 * dark / deckHoleOpen
 		from := r.X + dailyRadius + 12
 		span := r.W - 2*(dailyRadius+12)
-		count := int(span/deckHoleGap) + 1
+		count := max(1, int((wide()-2*(dailyRadius+12))/deckHoleGap)+1)
 		gap := span / float32(max(1, count-1))
 		y := r.Y + deckHoleY
 		for i := range count {
@@ -640,7 +661,7 @@ func deckHoles(dark func() float32) {
 			})
 		}
 	})
-	redrawn(holes, func() { dark() })
+	redrawn(holes, func() { dark(); wide() })
 }
 
 // deckClicked reports whether the card of a page of the calendar was

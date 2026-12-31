@@ -607,7 +607,6 @@ func TestSourcePodcastPage(t *testing.T) {
 func TestSourceLedgerIdentity(t *testing.T) {
 	dir := t.TempDir()
 	defer swapPath(&listenDir, dir)()
-	t.Cleanup(ledgerWrites.pending.Wait)
 	a := newTestApp()
 	a.profile = &music.Account{ID: "42"}
 	mine := fixtureTrack(7, music.Track{Name: "mine", Duration: 200000})

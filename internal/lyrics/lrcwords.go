@@ -14,7 +14,12 @@ import (
 //
 //	[00:12.00]<00:12.00>Why <00:12.40>do <00:12.80>the <00:13.10>stars<00:14.00>
 //
-// a time with nothing after it ending the word before; or NetEase's own
+// a time with nothing after it ending the word before; the same with every
+// time in the line's own brackets,
+//
+//	[00:12.00]Why [00:12.40]do [00:12.80]the [00:13.10]stars[00:14.00]
+//
+// or NetEase's own
 // word-timed lyrics (parseYRC), as saved from it. Lines with no word times
 // read as LRC's do.
 
@@ -41,6 +46,10 @@ func parseWordLRC(text string) []Line {
 		if len(times) == 0 {
 			continue
 		}
+		if l, ok := bracketWords(raw, times); ok {
+			out = append(out, tagged{l.At, l})
+			continue
+		}
 		body := raw[times[len(times)-1][1]:]
 		for _, m := range times {
 			at := clockAt(raw, m)
@@ -51,44 +60,7 @@ func parseWordLRC(text string) []Line {
 				out = append(out, tagged{at, l})
 				continue
 			}
-			// Text before the first time is sung from the line's start.
-			if lead := body[:marks[0][0]]; strings.TrimSpace(lead) != "" {
-				l.Words = append(l.Words, Word{Text: lead, Start: at})
-			}
-			for k, mk := range marks {
-				start := clockAt(body, mk)
-				if n := len(l.Words); n > 0 && l.Words[n-1].End == 0 {
-					l.Words[n-1].End = start
-				}
-				end := len(body)
-				if k+1 < len(marks) {
-					end = marks[k+1][0]
-				}
-				if word := body[mk[1]:end]; word != "" {
-					l.Words = append(l.Words, Word{Text: word, Start: start})
-				}
-			}
-			// Spaces between words go with the word before, as parseYRC
-			// has them.
-			var words []Word
-			for _, w := range l.Words {
-				if strings.TrimSpace(w.Text) == "" {
-					if n := len(words); n > 0 {
-						words[n-1].Text += " "
-					}
-					continue
-				}
-				words = append(words, w)
-			}
-			l.Words = words
-			for _, w := range l.Words {
-				l.Text += w.Text
-			}
-			l.Text = strings.TrimSpace(l.Text)
-			if len(l.Words) > 0 {
-				l.Timed = true
-				l.At = min(l.At, l.Words[0].Start)
-			}
+			l.setWords(body, marks)
 			out = append(out, tagged{at, l})
 		}
 	}
@@ -96,11 +68,14 @@ func parseWordLRC(text string) []Line {
 	lines := foldSameTime(out)
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].At < lines[j].At })
 	for i := range lines {
-		end := lines[i].At + 6*time.Second
+		l := &lines[i]
+		end := l.At + 6*time.Second
+		if l.End > l.At {
+			end = l.End
+		}
 		if i+1 < len(lines) {
 			end = min(end, lines[i+1].At)
 		}
-		l := &lines[i]
 		if !l.Timed {
 			l.End = end
 			l.Words = SpreadWords(l.Text, l.At, end)
@@ -113,6 +88,76 @@ func parseWordLRC(text string) []Line {
 		l.End = l.Words[len(l.Words)-1].End
 	}
 	return lines
+}
+
+// bracketWords reads a line whose times stand between its words. ok is false
+// for one whose times all come before the text, sung at each of them. A
+// single text between two times, as a translation is written, is a line that
+// says when it ends, not a word.
+func bracketWords(raw string, times [][]int) (l Line, ok bool) {
+	texts, last := 0, 0
+	for k, m := range times {
+		end := len(raw)
+		if k+1 < len(times) {
+			end = times[k+1][0]
+		}
+		if strings.TrimSpace(raw[m[1]:end]) != "" {
+			texts, last = texts+1, k
+		}
+	}
+	switch {
+	case texts == 0 || texts == 1 && last == len(times)-1:
+		return Line{}, false
+	case texts == 1:
+		return Line{
+			At:   clockAt(raw, times[last]),
+			End:  clockAt(raw, times[last+1]),
+			Text: strings.TrimSpace(raw[times[last][1]:times[last+1][0]]),
+		}, true
+	}
+	l.At = clockAt(raw, times[0])
+	l.setWords(raw[times[0][0]:], lrcTime.FindAllStringSubmatchIndex(raw[times[0][0]:], -1))
+	return l, true
+}
+
+// setWords gives l the words of body, each sung from the mark before it to
+// the next one. Text before the first is sung from the line's start.
+func (l *Line) setWords(body string, marks [][]int) {
+	var all []Word
+	if lead := body[:marks[0][0]]; strings.TrimSpace(lead) != "" {
+		all = append(all, Word{Text: lead, Start: l.At})
+	}
+	for k, mk := range marks {
+		start := clockAt(body, mk)
+		if n := len(all); n > 0 && all[n-1].End == 0 {
+			all[n-1].End = start
+		}
+		end := len(body)
+		if k+1 < len(marks) {
+			end = marks[k+1][0]
+		}
+		if word := body[mk[1]:end]; word != "" {
+			all = append(all, Word{Text: word, Start: start})
+		}
+	}
+	// Spaces between words go with the word before, as parseYRC has them.
+	for _, w := range all {
+		if strings.TrimSpace(w.Text) == "" {
+			if n := len(l.Words); n > 0 {
+				l.Words[n-1].Text += " "
+			}
+			continue
+		}
+		l.Words = append(l.Words, w)
+	}
+	for _, w := range l.Words {
+		l.Text += w.Text
+	}
+	l.Text = strings.TrimSpace(l.Text)
+	if len(l.Words) > 0 {
+		l.Timed = true
+		l.At = min(l.At, l.Words[0].Start)
+	}
 }
 
 // tagged is a line with the time in brackets before it, which the line's

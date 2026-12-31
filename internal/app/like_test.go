@@ -110,12 +110,14 @@ func TestLikeEpisode(t *testing.T) {
 // signed out since is dropped.
 func TestEpisodeLikeClickBeatsAnswer(t *testing.T) {
 	programsLiked = func([]music.Ref) (map[music.Ref]bool, error) { return nil, nil }
-	likeProgram = func(music.Ref, bool) error { return nil }
+	liked := make(chan music.Ref, 1)
+	likeProgram = func(ref music.Ref, _ bool) error { liked <- ref; return nil }
 	defer func() { programsLiked, likeProgram = accountEpisodesLiked, sourceLikeEpisode }()
 	a := newTestApp()
 	a.profile = &music.Account{ID: "1"}
 	a.askProgramLikes([]music.Ref{neteaseRef(3), neteaseRef(4)})
 	a.toggleLike(new(fixtureTrack(13, music.Track{EpisodeID: "3"})))
+	wait(t, liked, "the like") // left to run, it would like into the next test
 	a.programLikesAnswered(1, []music.Ref{neteaseRef(3), neteaseRef(4)}, map[music.Ref]bool{neteaseRef(4): true})
 	if !a.likedPrograms[neteaseRef(3)] || !a.likedPrograms[neteaseRef(4)] {
 		t.Fatalf("liked %v", a.likedPrograms)

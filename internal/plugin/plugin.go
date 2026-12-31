@@ -44,6 +44,7 @@ import (
 	"github.com/MoeForge/moejs/webapi"
 
 	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/store"
 )
 
 const (
@@ -297,6 +298,9 @@ func load(dir, dataDir string, official bool, h Host) (*Plugin, error) {
 	if m.Main == "" {
 		m.Main = "index.js"
 	}
+	for i := range m.Settings {
+		m.Settings[i].Link = webAddress(m.Settings[i].Link)
+	}
 	if m.Cloudy.API > 1 {
 		return nil, fmt.Errorf("unknown cloudy api %d", m.Cloudy.API)
 	}
@@ -377,8 +381,13 @@ func load(dir, dataDir string, official bool, h Host) (*Plugin, error) {
 	if p.locales, err = readLocales(dir); err != nil {
 		return nil, err
 	}
-	readJSON(filepath.Join(p.data, "settings.json"), &p.settings)
-	readJSON(filepath.Join(p.data, "storage.json"), &p.storage)
+	// One that cannot be read now is not written over later.
+	if store.ReadJSON(filepath.Join(p.data, "settings.json"), &p.settings) != nil || p.settings == nil {
+		p.settings = map[string]string{}
+	}
+	if store.ReadJSON(filepath.Join(p.data, "storage.json"), &p.storage) != nil || p.storage == nil {
+		p.storage = map[string]json.RawMessage{}
+	}
 	p.checkGrant()
 	if h.Emit != nil && slices.Contains(m.Cloudy.Services, "emit") {
 		p.events = make(chan event, 64)
@@ -442,18 +451,7 @@ func readJSON(path string, into any) {
 
 // writeJSON replaces the file whole, so that a crash leaves the last one.
 func (p *Plugin) writeJSON(name string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(p.data, 0o700); err != nil {
-		return err
-	}
-	path := filepath.Join(p.data, name)
-	if err := os.WriteFile(path+".part", b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(path+".part", path)
+	return store.WriteJSON(filepath.Join(p.data, name), v)
 }
 
 // Discover loads every plugin in the directories of dir. One that doesn't load

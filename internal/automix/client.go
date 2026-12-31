@@ -17,6 +17,10 @@ type Analyzer struct {
 	exe, lib, dir string
 	threads       int
 
+	// closed ends with Close, and with it the request under way.
+	closed context.Context
+	end    context.CancelFunc
+
 	mu  sync.Mutex
 	cmd *exec.Cmd
 	in  io.WriteCloser
@@ -27,7 +31,8 @@ type Analyzer struct {
 // NewAnalyzer is an Analyzer whose helper is the executable exe, running
 // the runtime library lib on the models in dir.
 func NewAnalyzer(exe, lib, dir string) *Analyzer {
-	return &Analyzer{exe: exe, lib: lib, dir: dir, threads: Threads()}
+	closed, end := context.WithCancel(context.Background())
+	return &Analyzer{exe: exe, lib: lib, dir: dir, threads: Threads(), closed: closed, end: end}
 }
 
 // Beats finds the beats and the bar lines of mono, at BeatRate. A helper
@@ -77,11 +82,21 @@ func (a *Analyzer) Stems(ctx context.Context, pcm []float32, rate int, path stri
 	return *res.Stems, nil
 }
 
-// errGone says the helper was not there to take the request: it quit.
-var errGone = errors.New("automix: the helper quit")
+var (
+	// errGone says the helper was not there to take the request: it quit.
+	errGone   = errors.New("automix: the helper quit")
+	errClosed = errors.New("automix: closed")
+)
 
 // ask sends q and data and reads the answer into res.
 func (a *Analyzer) ask(ctx context.Context, q request, data []float32, res *response) error {
+	// It may have waited long for its turn.
+	if a.closed.Err() != nil {
+		return errClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if a.cmd == nil {
 		if err := a.start(); err != nil {
 			return err
@@ -111,6 +126,10 @@ func (a *Analyzer) ask(ctx context.Context, q request, data []float32, res *resp
 		a.stop()
 		<-done
 		return ctx.Err()
+	case <-a.closed.Done():
+		a.stop()
+		<-done
+		return errClosed
 	}
 }
 
@@ -146,8 +165,10 @@ func (a *Analyzer) stop() {
 	a.cmd = nil
 }
 
-// Close stops the helper.
+// Close stops the helper, whatever it is at: what was asked of it, and what
+// waits its turn, comes to nothing.
 func (a *Analyzer) Close() {
+	a.end()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.stop()

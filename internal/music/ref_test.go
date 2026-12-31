@@ -82,3 +82,18 @@ func TestSizedImage(t *testing.T) {
 		}
 	}
 }
+
+func TestFullImage(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                      "",
+		"https://a.b/c.jpg":                     "https://a.b/c.jpg",
+		"https://a.b/c.jpg?param={size}y{size}": "https://a.b/c.jpg",
+		"https://a.b/c.jpg?v=1&param={size}y{size}&k=x#f": "https://a.b/c.jpg?v=1&k=x#f",
+		"https://a.b/c.jpg?param=%7Bsize%7Dy%7bsize%7d":   "https://a.b/c.jpg",
+		"https://a.b/{size}/c.jpg?v=1":                    "https://a.b/2000/c.jpg?v=1",
+	} {
+		if got := FullImage(in); got != want {
+			t.Errorf("FullImage(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

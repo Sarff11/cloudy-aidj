@@ -46,7 +46,10 @@ func (p *Player) SetPodcastSpeed(speed float64) {
 	p.stretcher.setSpeed(next)
 	p.curSpeed = next
 	// The seek applies the speed: frames of what plays count from the
-	// start at the speed now.
+	// start at the speed now, and there are as many more or fewer of them.
+	if n := p.layer.Len(); n >= 0 {
+		p.out.SetLength(int64(float64(n) / next))
+	}
 	p.out.Seek(p.heard(at))
 	p.sync()
 }

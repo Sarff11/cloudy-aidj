@@ -60,12 +60,12 @@ func TestSaveTrackCover(t *testing.T) {
 				}
 				return path, nil
 			}
-			song := fixtureTrack(0, music.Track{Name: `雨/夜:*?`, Album: music.Album{ImageURL: srv.URL + "/original"}})
+			song := fixtureTrack(0, music.Track{Name: `雨/夜:*?`, Album: music.Album{ImageURL: srv.URL + "/original?param={size}y{size}&v=1"}})
 			ok, err := saveTrackCover(song, nil)
 			if err != nil || !ok {
 				t.Fatalf("saved %v: %v", ok, err)
 			}
-			if got := <-requested; got != "/original" {
+			if got := <-requested; got != "/original?v=1" {
 				t.Fatalf("requested thumbnail instead: %s", got)
 			}
 			got, err := os.ReadFile(path)

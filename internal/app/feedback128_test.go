@@ -406,8 +406,8 @@ func TestCardPicksToggle(t *testing.T) {
 
 // The calendar holds the FM, 私人雷达 and 听歌周报 too, a bookmark each at
 // its right: a bookmark flips the pages before its own by, one after the
-// other, to its page; the bookmark under them opens what the calendar
-// holds, where a page goes out of it, and its bookmark with it.
+// other, to its page; the settings' drawer says what the calendar holds,
+// where a page goes out of it, and its bookmark with it.
 func TestCalendarBookmarks(t *testing.T) {
 	a := newTestApp()
 	accentHome(a)
@@ -475,11 +475,31 @@ func TestCalendarBookmarks(t *testing.T) {
 		t.Fatalf("front %v", a.deck.front)
 	}
 
-	if err := tt.Click("编辑台历"); err != nil {
+	// The settings say what it holds as the pointer rests on its name;
+	// their drawer changes it.
+	a.openSettings()
+	a.settingsView.query = "台历"
+	a.redraw()
+	tt.Frame()
+	tt.Advance(time.Second)
+	const summary = "5 页：日推 · 风格 · 雷达 · FM · 周报"
+	if tt.HasText(summary) || tt.HasText("最近 7 天听得最多的歌") {
+		t.Fatal("want the row's name alone")
+	}
+	name, ok := tt.Find("台历内容")
+	if !ok {
+		t.Fatal("no row of the calendar")
+	}
+	tt.MoveTo(name.Center())
+	tt.Advance(2 * time.Second)
+	if !tt.HasText(summary) {
+		t.Fatal("the pointer on its name does not say what it holds")
+	}
+	if err := tt.Click("管理台历内容"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	shot("tabs-edit")
+	shot("deck-settings")
 	if err := tt.Click("删除 私人 FM"); err != nil {
 		t.Fatal(err)
 	}
@@ -517,32 +537,6 @@ func TestCalendarBookmarks(t *testing.T) {
 		t.Fatalf("kept %v", got)
 	}
 
-	// The settings say what it holds as the pointer rests on its name;
-	// their drawer changes it too.
-	a.deck.editing = false
-	a.openSettings()
-	a.settingsView.query = "台历"
-	a.redraw()
-	tt.Frame()
-	tt.Advance(time.Second)
-	const summary = "5 页：风格 · 日推 · 雷达 · 周报 · FM"
-	if tt.HasText(summary) || tt.HasText("最近 7 天听得最多的歌") {
-		t.Fatal("want the row's name alone")
-	}
-	name, ok := tt.Find("台历内容")
-	if !ok {
-		t.Fatal("no row of the calendar")
-	}
-	tt.MoveTo(name.Center())
-	tt.Advance(2 * time.Second)
-	if !tt.HasText(summary) {
-		t.Fatal("the pointer on its name does not say what it holds")
-	}
-	if err := tt.Click("管理台历内容"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	shot("deck-settings")
 	if err := tt.Click("删除 听歌周报"); err != nil {
 		t.Fatal(err)
 	}

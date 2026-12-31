@@ -454,6 +454,33 @@ func SizedImage(u string, px int) string {
 	return sizePlaceholder.ReplaceAllLiteralString(u, strconv.Itoa(px))
 }
 
+// FullImage is the URL to fetch the picture at u with as large as its source
+// has it: u without the parameters its size goes in. A size in the path
+// cannot be left out, and is a large one.
+func FullImage(u string) string {
+	base, query, ok := strings.Cut(u, "?")
+	if ok {
+		query, fragment, _ := strings.Cut(query, "#")
+		var kept []string
+		for _, p := range strings.Split(query, "&") {
+			if !sizePlaceholder.MatchString(p) {
+				kept = append(kept, p)
+			}
+		}
+		u = base
+		if len(kept) > 0 {
+			u += "?" + strings.Join(kept, "&")
+		}
+		if fragment != "" {
+			u += "#" + fragment
+		}
+	}
+	return SizedImage(u, fullSize)
+}
+
+// fullSize is the size FullImage asks for where one must be said.
+const fullSize = 2000
+
 // placeholderSize is the size a picture whose URL says where its size goes
 // is fetched at where nothing asks for one.
 const placeholderSize = 600

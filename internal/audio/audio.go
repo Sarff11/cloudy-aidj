@@ -417,10 +417,21 @@ func (p *Player) Position() time.Duration {
 
 // Duration returns how long the player's audio is, or 0 if unknown.
 func (p *Player) Duration() time.Duration {
+	mu.Lock()
+	defer mu.Unlock()
 	if p.v.length < 0 {
 		return 0
 	}
 	return frames(p.v.length, int(p.v.rate))
+}
+
+// SetLength says how many frames the player's audio is now, from the start
+// to the end, for a Decoder whose Len changed: one that plays faster than it
+// did ends sooner.
+func (p *Player) SetLength(frames int64) {
+	mu.Lock()
+	defer mu.Unlock()
+	p.v.length = frames
 }
 
 // SetVolume sets the player's volume, a gain: 1 (the default) as decoded,

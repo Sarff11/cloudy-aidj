@@ -131,7 +131,7 @@ func TestPaintLineSung(t *testing.T) {
 			c.Root().Style(s.Background(s.RGB(0, 0, 0)))
 			ui.Box().Style(s.Position(s.Absolute), s.Left(20), s.Top(20), s.Width(600), s.Height(80)).Draw(func(p *ui.Painter, r ui.Rect) {
 				lay := a.sweepFor(line.Words, a.sweepFont(st), 0, npLyricSpacing, false)
-				a.paintLineSung(p, ui.Rect{X: r.X, Y: r.Y, W: lay.w, H: lay.h}, line, st)
+				a.paintLineSung(p, ui.Rect{X: r.X, Y: r.Y, W: lay.w, H: lay.h}, line, 0, st)
 			})
 		}, 640, 120)
 		img := tt.Image()

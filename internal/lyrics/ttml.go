@@ -164,5 +164,5 @@ func ttmlTime(s string) (time.Duration, bool) {
 		}
 		total = total*60 + v
 	}
-	return time.Duration(total * float64(time.Second)), true
+	return max(time.Duration(total*float64(time.Second)), 0), true
 }

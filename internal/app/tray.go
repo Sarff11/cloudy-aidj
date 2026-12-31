@@ -49,7 +49,7 @@ func (a *app) syncDock() {
 func (a *app) applyTray() {
 	switch show := showsTray(a.settings); {
 	case show && a.tray == nil:
-		icon, template := trayIcon(a.thumbDark)
+		icon, template := a.iconChoice().trayIcon(trayIconSize())
 		menu := a.trayMenu()
 		if runtime.GOOS == "windows" {
 			menu = nil // Right click belongs to the independent native-UI flyout.

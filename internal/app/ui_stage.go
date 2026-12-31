@@ -28,7 +28,15 @@ type wordShape struct {
 // so a line is laid out the same way every time it shows.
 func lineRandom(seed, offset float64) float32 {
 	x := math.Sin(seed+offset) * 10000
-	return float32(x - math.Floor(x))
+	return min(float32(x-math.Floor(x)), below1) // rounding may make it 1
+}
+
+// below1 is the largest float32 less than 1.
+const below1 = 1 - 1.0/(1<<24)
+
+// inThree is which of three a line or word takes by n, which may be below 0.
+func inThree(n float64) int {
+	return ((int(n) % 3) + 3) % 3
 }
 
 // springStep is how far a critically-ish damped spring (stiffness 200,
@@ -336,8 +344,8 @@ func (a *app) stageLine(l *lyrics.Line, pos func() time.Duration, f, w, h float3
 	seed := float64(l.At / time.Millisecond)
 	shapes := stageShapes(a.lyricFamily(), l, f)
 	// Where the line sits: to one side or the middle, a little up or down.
-	justify := []style.Alignment{style.Start, style.Center, style.End}[int(seed)%3]
-	lift := []float32{-0.14, 0, 0.12}[int(seed*2)%3] * h
+	justify := []style.Alignment{style.Start, style.Center, style.End}[inThree(seed)]
+	lift := []float32{-0.14, 0, 0.12}[inThree(seed*2)] * h
 
 	ui.Row().Style(fills, style.Padding(0, w*0.1), style.Wrap(true), style.Justify(justify), style.AlignContent(style.Center), style.Align(style.Center), style.Translate(0, lift), ui.LiveOpacity(fade)).PassThrough(true).Children(func() {
 		for i, word := range l.Words {

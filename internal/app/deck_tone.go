@@ -15,8 +15,8 @@ import (
 // glow behind its record, where it is the one bright color on the card.
 // Its pages under the front one are as much the page's color as their own,
 // edges of paper rather than more cards, and the calendar shows its depth,
-// the pages fanning down and the board under them, only as the pointer
-// comes (deckSpread).
+// the pages fanning down, the board under them and the bookmarks at its
+// side, only as the pointer comes (deckSpread).
 
 // pageTone is the color the page shows behind the calendar, as near as the
 // app can tell it: the window's color, with the listener's picture, or the
@@ -143,9 +143,10 @@ func (a *app) deckSpread(deck ui.Element) (spread, fan func() float32) {
 	d := &a.deck
 	over := hovering(deck)
 	v := ui.NewAnimated(0, growQuick)
-	follow(func() bool {
-		return over.Get() || d.pulling || d.flipping || d.targeting || d.editing || d.nudging || d.stripHover
-	}, func(open, _ bool) {
+	d.open = now(func() bool {
+		return over.Get() || d.pulling || d.flipping || d.targeting || d.nudging || d.hint || d.stripHover || d.keyed != [deckPageCount]bool{}
+	})
+	follow(d.open, func(open, _ bool) {
 		switch a.motionLevel() {
 		case motionOff:
 			v.Jump(b2f(open))

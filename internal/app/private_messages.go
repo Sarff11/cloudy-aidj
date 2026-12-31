@@ -68,12 +68,16 @@ type privateMessagesState struct {
 	contactsIn, messagesIn      privateRowEntrance
 	searchBox                   ui.Element
 	// listScroll is where the contacts are scrolled to, kept while closed.
-	listScroll   *ui.ScrollState
-	composer     *ui.TextAreaElement
-	stickers     privateStickerPicker
-	client       privateMessageBackend
-	ctx          context.Context
-	cancel       context.CancelFunc
+	listScroll *ui.ScrollState
+	composer   *ui.TextAreaElement
+	stickers   privateStickerPicker
+	client     privateMessageBackend
+	ctx        context.Context
+	cancel     context.CancelFunc
+	// sends is what messages go out under, the account's and not the
+	// panel's: one on its way as the panel closes still goes.
+	sends        context.Context
+	stopSends    context.CancelFunc
 	presentation privatePresentation
 	inbox        *privateInbox
 	retryAt      time.Time
@@ -89,6 +93,9 @@ type privateMessagesState struct {
 
 func (a *app) resetPrivateMessages() {
 	a.closePrivateMessages()
+	if a.dm.stopSends != nil {
+		a.dm.stopSends()
+	}
 	a.dm = privateMessagesState{}
 }
 
@@ -572,6 +579,17 @@ func (a *app) refreshPrivateDeletedPreview(chat *privateChat, oldTail music.Priv
 	}
 }
 
+// privateSendTime is how long a message may take to go.
+const privateSendTime = 30 * time.Second
+
+// sendContext is one message's, until the account changes.
+func (d *privateMessagesState) sendContext() (context.Context, context.CancelFunc) {
+	if d.sends == nil {
+		d.sends, d.stopSends = context.WithCancel(context.Background())
+	}
+	return context.WithTimeout(d.sends, privateSendTime)
+}
+
 func (a *app) sendPrivateMessage(at time.Time) {
 	d := &a.dm
 	chat := d.chats[d.selected]
@@ -580,7 +598,8 @@ func (a *app) sendPrivateMessage(at time.Time) {
 	}
 	chat.sending = true
 	d.messagesIn = privateRowEntrance{}
-	account, epoch, id, text, client, ctx := a.accountGen, d.epoch, d.selected, chat.draft, d.client, d.ctx
+	account, epoch, id, text, client := a.accountGen, d.epoch, d.selected, chat.draft, d.client
+	ctx, cancel := d.sendContext()
 	out := chat.addOutgoing(text, at, a.profile.ID)
 	if !chat.bottom && !chat.history.AtEnd() {
 		out.entrance.done = true
@@ -588,16 +607,24 @@ func (a *app) sendPrivateMessage(at time.Time) {
 	chat.activeOutgoing = out
 	chat.draft = ""
 	go func() {
+		defer cancel()
 		err := client.Send(ctx, id, music.Outgoing{Kind: "text", Text: text})
 		a.post(func() { a.privateSendAnswered(account, epoch, id, out.key, err) })
 	}()
 }
 
 func (a *app) privateSendAnswered(account, epoch int, id string, key uint64, err error) {
+	chat := a.dm.chats[id]
 	if !a.privateRequestCurrent(account, epoch) {
+		if chat := a.privateSentClosed(account, id, err); chat != nil && err != nil && !privateSendUncertain(err) {
+			for _, out := range chat.outgoing {
+				if out.key == key && out.confirmed == nil {
+					out.uncertain, out.detail = false, privateSendFailure(err)
+				}
+			}
+		}
 		return
 	}
-	chat := a.dm.chats[id]
 	if chat == nil || chat.activeOutgoing == nil || chat.activeOutgoing.key != key {
 		return
 	}
@@ -612,6 +639,26 @@ func (a *app) privateSendAnswered(account, epoch int, id string, key uint64, err
 	}
 	// ACK has no message ID. Only unique server history may reconcile the local row.
 	a.refreshPrivateAfterSend(chat)
+}
+
+// privateSentClosed takes the answer to a message whose panel was closed
+// meanwhile, and gives its chat, if it is still this account's: what came of
+// it is looked up in a panel open again, and a failure said without one.
+func (a *app) privateSentClosed(account int, id string, err error) *privateChat {
+	chat := a.dm.chats[id]
+	if a.profile == nil || a.accountGen != account || chat == nil {
+		return nil
+	}
+	switch {
+	case a.dm.open:
+		a.refreshPrivateAfterSend(chat)
+	case err == nil:
+	case privateSendUncertain(err):
+		a.say("dm", "发给「"+chat.user.Name+"」的私信可能没有发出，请打开私信看看")
+	default:
+		a.say("dm", "发给「"+chat.user.Name+"」的私信没有发出")
+	}
+	return chat
 }
 
 // A lost response (including a stopped VM) says nothing about delivery.

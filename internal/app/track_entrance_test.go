@@ -131,13 +131,16 @@ func cameIn(t *testing.T, tt *ui.Tester, n int, h float32) int {
 // 14 (including after an empty async state), and never replays on scroll,
 // nor plays for the songs that were off the window.
 func TestTrackVisibleEntranceLifecycle(t *testing.T) {
+	fresh := rowsFresh
+	defer func() { rowsFresh = fresh }()
+	rowsFresh = time.Minute
 	a, tracks := songApp(7, false, 40)
 	tt := ui.NewTester(a.view, 1200, 1600)
 	tt.Frame()
 	last := cameIn(t, tt, len(tracks), 1600)
 	settled := rowY(t, tt, songName(15))
 	// The entrance is timed by the computer's clock, not the Tester's.
-	time.Sleep(150 * time.Millisecond)
+	rowsFresh = 0
 	// there checks song i is where it stays as soon as it shows.
 	there := func(i int) {
 		t.Helper()
@@ -162,6 +165,7 @@ func TestTrackVisibleEntranceLifecycle(t *testing.T) {
 
 	// An empty list on a new route must not spend the entrance before the
 	// async tracks arrive.
+	rowsFresh = time.Minute
 	a.open(route{page: pagePlaylist, ref: neteaseRef(8)})
 	a.playlists[neteaseRef(8)] = new(fixtureList(music.Playlist{ID: "8", Name: "Async Playlist"}))
 	a.redraw()
@@ -176,6 +180,9 @@ func TestTrackVisibleEntranceLifecycle(t *testing.T) {
 // Grouped lists bring in every visible song; ReduceMotion, motion lite and
 // going back show the songs in their places at once.
 func TestTrackVisibleEntranceGroupsAndOff(t *testing.T) {
+	fresh := rowsFresh
+	defer func() { rowsFresh = fresh }()
+	rowsFresh = time.Minute
 	a, tracks := songApp(11, true, 45)
 	a.plView = plView{route: a.route, sort: sortAlbum}
 	tt := ui.NewTester(a.view, 1200, 1800)

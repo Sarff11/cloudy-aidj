@@ -2,8 +2,6 @@ package app
 
 import (
 	"path/filepath"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -76,16 +74,6 @@ func (a *app) clearRecognized() {
 	a.saveRecognized()
 }
 
-// recognizedWrites keeps the file to the latest list written, as
-// historyWrites does.
-var (
-	recognizedWrites struct {
-		sync.Mutex
-		last int64
-	}
-	recognizedGen atomic.Int64
-)
-
 // saveRecognized writes the songs recognized, off the main thread.
 func (a *app) saveRecognized() {
 	current, old := playedRecords(a.recognized.songs)
@@ -93,18 +81,7 @@ func (a *app) saveRecognized() {
 	if err != nil {
 		return
 	}
-	gen := recognizedGen.Add(1)
-	go func() {
-		w := &recognizedWrites
-		w.Lock()
-		defer w.Unlock()
-		if gen <= w.last {
-			return
-		}
-		if store.Save(path, current, old) == nil {
-			w.last = gen
-		}
-	}()
+	recordWrites.save(path, func() { store.Save(path, current, old) })
 }
 
 // recognizedList is the songs recognized, in the dialog.

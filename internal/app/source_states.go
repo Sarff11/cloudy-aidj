@@ -115,11 +115,7 @@ func (a *app) setSourceState(id string, st sourceState) error {
 	}
 	return a.pluginJob(func() (func(), error) {
 		p.StopAndWait()
-		done, err := a.reloadPlugin(id, p.Dir(), nil)
-		return func() {
-			done()
-			a.publishSourceStates()
-		}, err
+		return a.reloadPlugin(id, p.Dir(), nil)
 	})
 }
 

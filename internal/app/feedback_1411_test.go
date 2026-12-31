@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -29,22 +31,13 @@ func TestQualityTier(t *testing.T) {
 		{"jymaster", 44100, 16, "超清母带"},
 		{"hires", 2822400, 1, "Hi-Res"}, // DSD
 	} {
-		got, ink := qualityTier(&player.Stream{Level: tc.level}, tc.rate, tc.bits)
+		got := qualityTier(&player.Stream{Level: tc.level}, tc.rate, tc.bits)
 		if got != tc.want {
 			t.Errorf("%s %d Hz %d bit: %q, want %q", tc.level, tc.rate, tc.bits, got, tc.want)
 		}
-		if got != "" && ink.A == 0 {
-			t.Errorf("%s: no color", got)
-		}
 	}
-	if got, _ := qualityTier(nil, 44100, 16); got != "" {
+	if got := qualityTier(nil, 44100, 16); got != "" {
 		t.Errorf("no stream: %q", got)
-	}
-	_, li := qualityTier(&player.Stream{Level: "lossless"}, 44100, 16)
-	_, hi := qualityTier(&player.Stream{Level: "hires"}, 0, 0)
-	_, mi := qualityTier(&player.Stream{Level: "jymaster"}, 0, 0)
-	if li == hi || hi == mi || li == mi {
-		t.Error("无损, Hi-Res and 超清母带 share a color")
 	}
 }
 
@@ -146,5 +139,39 @@ func TestLocalFileFor(t *testing.T) {
 	song.Duration = 200000
 	if got := a.localFileFor(song); got != "" {
 		t.Errorf("another length: %q", got)
+	}
+}
+
+// A download moved to the music folders, or deleted while the song is there
+// in another format, plays from the file that is there.
+func TestLocalFileMoved(t *testing.T) {
+	dir := t.TempDir()
+	song := qsong(5, "moved")
+	at := func(name string, there bool) download.Item {
+		path := filepath.Join(dir, name)
+		if there {
+			if err := os.WriteFile(path, []byte("ID3"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return download.Item{Track: song, Path: path}
+	}
+	gone, flac, moved := at("a.mp3", false), at("a.flac", true), at("b.mp3", true)
+	for _, c := range []struct {
+		downloads, library []download.Item
+		want               string
+	}{
+		{[]download.Item{gone, flac}, nil, flac.Path},
+		{[]download.Item{gone}, []download.Item{moved}, moved.Path},
+		{[]download.Item{flac}, []download.Item{moved}, flac.Path},
+		{[]download.Item{gone}, nil, gone.Path},
+	} {
+		a := testDownloadApp(t)
+		a.dl.items, a.lib.items = c.downloads, c.library
+		a.noteDownloads()
+		a.noteLocalFiles()
+		if got := a.localFileFor(song); got != c.want {
+			t.Errorf("plays %s, want %s", got, c.want)
+		}
 	}
 }

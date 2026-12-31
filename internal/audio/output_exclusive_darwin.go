@@ -240,6 +240,7 @@ func init() {
 		defer keptMu.Unlock()
 		return openRates != nil && !inRanges(openRates, rate)
 	}
+	giveUp = func() { takeKept(0) }
 }
 
 // keep holds h for the output opening again: it keeps the device, at the

@@ -73,7 +73,7 @@ func (a *app) saveHearts(hearts []store.Heart) {
 			old = append(old, madeHeart{neteaseNum(h.User.ID), neteaseNum(h.Song.ID), h.At})
 		}
 	}
-	store.Save(path, hearts, old)
+	recordWrites.save(path, func() { store.Save(path, hearts, old) })
 }
 
 // heartMade notes the heart given or taken away here.

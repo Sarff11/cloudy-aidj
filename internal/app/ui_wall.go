@@ -179,14 +179,22 @@ func (a *app) wallPlaying(tr music.Track, size func() float32) {
 // wallLines are the line sung of the song playing, and the next.
 func (a *app) wallLines(c *ui.Context) {
 	pl := a.pl
+	// As the other lyrics show, without the credits hidden and as far on as
+	// the listener moved them; none that say no times.
+	timed := func() []lyrics.Line {
+		if lines, _ := a.shownLyrics(); !lyrics.IsPlain(lines) {
+			return lines
+		}
+		return nil
+	}
 	// The line sung and the one after it, "" where there is none, and when
 	// that one begins.
 	at := func() (sung, next string, until time.Duration) {
-		lines, _ := pl.Lyrics()
+		lines := timed()
 		if len(lines) == 0 {
 			return "", "", 0
 		}
-		pos := pl.Position()
+		pos := a.lyricPos()
 		cur := lyrics.Index(lines, pos)
 		if cur >= 0 {
 			sung = lines[cur].Text
@@ -204,7 +212,7 @@ func (a *app) wallLines(c *ui.Context) {
 		_, _, until := at()
 		return pl.Playing() && until > 0
 	})
-	when(func() bool { lines, _ := pl.Lyrics(); return len(lines) > 0 }, func() {
+	when(func() bool { return len(timed()) > 0 }, func() {
 		ui.Text(now(func() string {
 			turn()
 			sung, _, _ := at()

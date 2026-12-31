@@ -83,8 +83,10 @@ func (a *app) effectsSettle() {
 
 // usePreset starts from p, turning the effects on.
 func (a *app) usePreset(p effectPreset) {
-	e := &a.settings.Effects
-	e.On, e.Bands, e.Bass, e.Width, e.Vocal, e.Loudness = true, p.bands, p.bass, p.width, p.vocal, p.loud
+	// Where the sound comes from and the room it plays in go with any.
+	was, e := a.settings.Effects, presetEffects(p)
+	e.Spatial, e.Orbit, e.Room = was.Spatial, was.Orbit, was.Room
+	a.settings.Effects = e
 	a.settings.EffectsPreset = p.id
 	a.effectsChanged()
 }

@@ -1,9 +1,8 @@
 package app
 
 import (
+	"errors"
 	"path/filepath"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -92,17 +91,6 @@ func (a *app) clearHistory() {
 	a.saveHistory()
 }
 
-// historyWrites keeps the file to the latest list written: writes run off
-// the main thread, and one begun later never loses to one begun before.
-var (
-	historyWrites struct {
-		sync.Mutex
-		last    int64
-		pending sync.WaitGroup
-	}
-	historyGen atomic.Int64
-)
-
 // saveHistory writes the songs played, off the main thread.
 func (a *app) saveHistory() {
 	current, old := playedRecords(a.recent.played)
@@ -110,18 +98,7 @@ func (a *app) saveHistory() {
 	if err != nil {
 		return
 	}
-	gen := historyGen.Add(1)
-	historyWrites.pending.Go(func() {
-		w := &historyWrites
-		w.Lock()
-		defer w.Unlock()
-		if gen <= w.last {
-			return
-		}
-		if store.Save(path, current, old) == nil {
-			w.last = gen
-		}
-	})
+	recordWrites.save(path, func() { store.Save(path, current, old) })
 }
 
 func (r *recentState) invalidate() {
@@ -168,17 +145,19 @@ func canSaveTrack(path func() (string, error)) bool {
 
 func readPlayed(path string) []playedSong {
 	var songs []playedSong
-	if store.Path(path) == path {
-		if store.ReadJSON(path, &songs) != nil {
-			return nil
+	if dest := store.Path(path); dest != path {
+		var records []store.HistoryEntry
+		err := store.ReadJSON(dest, &records)
+		if !errors.Is(err, store.ErrCorrupt) {
+			for _, e := range records {
+				songs = append(songs, playedSong{legacy.Saved(e.Track), e.At})
+			}
+			return songs
 		}
-		return songs
+		// The copy for an older Cloudy has the songs of NetEase still.
 	}
-	var records []store.HistoryEntry
-	if store.ReadJSON(store.Path(path), &records) == nil {
-		for _, e := range records {
-			songs = append(songs, playedSong{legacy.Saved(e.Track), e.At})
-		}
+	if store.ReadJSON(path, &songs) != nil {
+		return nil
 	}
 	return songs
 }

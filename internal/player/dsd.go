@@ -381,7 +381,7 @@ func (s *dsdStream) seekBytes(at int64) {
 		group := at / int64(s.block)
 		off = s.start + group*int64(s.block)*int64(s.channels)
 	}
-	s.r = bufio.NewReaderSize(io.LimitReader(&downloadReader{d: s.dl, pos: off}, s.start+s.length-off), 64<<10)
+	s.r = bufio.NewReaderSize(io.LimitReader(&downloadReader{d: s.dl, pos: off, rebuffer: s.dl.parent == nil}, s.start+s.length-off), 64<<10)
 	s.readErr = nil
 	s.dsfSkip = 0
 	if s.dsf {

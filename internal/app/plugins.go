@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -50,6 +51,7 @@ func (a *app) pluginJob(work func() (func(), error)) error {
 				a.refreshPluginPlayer()
 			}
 			a.consumePluginLink()
+			a.writePluginSetting()
 			a.tryOfficialUpdate()
 		})
 	}()
@@ -190,14 +192,21 @@ func (a *app) reloadPlugin(id, path string, prior error) (func(), error) {
 		} else {
 			delete(m.installed, id)
 		}
+		a.publishSourceStates() // what finds lyrics, and the main source, are the new one's
 		a.refreshPluginPages(id)
-		if id == accountSource() {
+		if id == accountSource() && !m.mainSwitching {
 			if _, missing := sources.Of(accountRef("")); missing != nil {
 				a.signedIn(nil)
 			} else if a.profile == nil {
 				// Installed just now: sign in with the login it took
 				// over, and load the home page from it.
 				a.boot()
+			} else {
+				// What holds on to the plugin asks the new one.
+				if a.dm.client != nil {
+					a.dm.client = newPrivateMessageBackend()
+				}
+				a.togetherSignedIn(a.profile)
 			}
 		}
 	}, errors.Join(prior, err)
@@ -263,31 +272,101 @@ func (a *app) grantPlugin(id string, on bool) error {
 	return a.pluginJob(func() (func(), error) { return nil, p.Grant(on) })
 }
 
+// pluginWrite is a setting of plugin id on its way to it: one that is a file
+// has the file's name for its value.
+type pluginWrite struct{ id, key, value, file string }
+
+// pluginSetting is a setting as the listener has it, kept by now or waiting
+// to be.
 func (a *app) pluginSetting(id, key string) string {
+	for _, w := range slices.Backward(a.plugins.writes) {
+		if w.id == id && w.key == key {
+			return w.value
+		}
+	}
 	if p := a.plugins.installed[id]; p != nil {
 		return p.Setting(key)
 	}
 	return ""
 }
 
+// setPluginSetting has the plugin take a setting once it is done with what
+// it does: with one before, which it may ask a server about.
 func (a *app) setPluginSetting(id, key, value string) error {
-	p := a.plugins.installed[id]
-	if p == nil || !pluginActive(p) {
-		return music.ErrNoSource
-	}
-	return a.pluginJob(func() (func(), error) { return nil, p.SetSetting(key, value) })
+	return a.queuePluginWrite(pluginWrite{id: id, key: key, value: value})
 }
 
+// setPluginFile has the plugin take the file at path the same way.
 func (a *app) setPluginFile(id, key, path string) error {
-	p := a.plugins.installed[id]
+	return a.queuePluginWrite(pluginWrite{id: id, key: key, value: filepath.Base(path), file: path})
+}
+
+func (a *app) queuePluginWrite(w pluginWrite) error {
+	p := a.plugins.installed[w.id]
 	if p == nil || !pluginActive(p) {
 		return music.ErrNoSource
 	}
-	return a.pluginJob(func() (func(), error) { return nil, p.SetFile(key, path) })
+	m := &a.plugins
+	same := func(o pluginWrite) bool { return o.id == w.id && o.key == w.key }
+	at := slices.IndexFunc(m.writes, same)
+	if at == 0 && m.writing {
+		at = 1 + slices.IndexFunc(m.writes[1:], same)
+	}
+	if at > 0 || at == 0 && !m.writing {
+		m.writes[at] = w
+	} else {
+		m.writes = append(m.writes, w)
+	}
+	a.writePluginSetting()
+	return nil
+}
+
+// writePluginSetting gives a plugin the setting waiting longest, unless the
+// plugins are busy: it is called again as they are done.
+func (a *app) writePluginSetting() {
+	m := &a.plugins
+	for len(m.writes) > 0 && !m.busy {
+		w := m.writes[0]
+		p := m.installed[w.id]
+		if p == nil || !pluginActive(p) {
+			m.writes = m.writes[1:]
+			continue
+		}
+		m.writing = true
+		a.pluginJob(func() (func(), error) {
+			var err error
+			if w.file != "" {
+				err = p.SetFile(w.key, w.file)
+			} else {
+				err = p.SetSetting(w.key, w.value)
+			}
+			a.post(func() { a.pluginSettingWritten(p, w, err) })
+			return nil, err
+		})
+	}
+}
+
+// pluginSettingWritten ends the write w, the first waiting. Text p refuses
+// stays in its field, to be put right.
+func (a *app) pluginSettingWritten(p *plugin.Plugin, w pluginWrite, err error) {
+	m := &a.plugins
+	m.writes, m.writing = m.writes[1:], false
+	if err == nil {
+		return
+	}
+	// Said now: the next write begins without it.
+	a.pluginUI.said = err
+	a.say("plugin", pluginError(err))
+	for _, st := range p.Manifest().Settings {
+		if st.Key == w.key && typedSetting(st) {
+			a.pluginUI.refuse(pluginSettingKey(w.id, w.key), w.value)
+		}
+	}
 }
 
 // Checking releases must not block adding or removing plugins.
 func (a *app) checkInstalledPlugins() {
+	a.plugins.checked = time.Now()
 	for id, p := range a.plugins.installed {
 		if p.Repository() == "" {
 			continue
@@ -319,8 +398,8 @@ func (a *app) pluginChecked(id string, p *plugin.Plugin, rel *plugin.Release) {
 
 func (a *app) tryOfficialUpdate() {
 	m := &a.plugins
-	if !m.autoUpdate || m.busy || m.pending != nil {
-		return
+	if !m.autoUpdate || m.busy || m.pending != nil || a.login.open {
+		return // the code on screen would be the old one's (stopPluginLogin)
 	}
 	m.autoUpdate = false
 	if officialOrigin(m.installed[music.NetEase]) && m.updates[music.NetEase] != nil {

@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"slices"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -63,12 +65,12 @@ func (a *app) deleteDownload() {
 		d.open = false
 		return
 	}
-	if err := removeDownload(d.path); err != nil {
+	if err := (songFolders{}).remove(d.path); err != nil {
 		a.toast = "无法删除本地文件，请先切歌后再试"
 		a.redraw()
 		return
 	}
-	a.dropEmptyDownloadDirs(d.path)
+	dropEmptyDownloadDirs(a.downloadFolder(), d.path)
 	keep := a.dl.items[:0]
 	for _, it := range a.dl.items {
 		if it.Track.Ref() != d.track.Ref() && downloadPathKey(it.Path) != downloadPathKey(d.path) {
@@ -77,52 +79,58 @@ func (a *app) deleteDownload() {
 	}
 	a.dl.items = keep
 	a.noteDownloads()
-	if err := a.saveDownloads(); err != nil {
-		a.toast = "已删除文件，但下载记录没有保存"
-	} else {
-		a.toast = "已从本地删除：" + d.track.Name
-	}
+	a.toast = "已从本地删除：" + d.track.Name
+	a.saveDownloads(func() { a.toast = "已删除文件，但下载记录没有保存" })
 	d.open = false
 	a.redraw()
 }
 
 // deleteDownloadItems deletes the chosen files, keeping one that is playing
 // and any one the file system refuses. Its index entries go with the files.
+// There may be thousands: they go away from the window.
 func (a *app) deleteDownloadItems(items []download.Item) {
-	d := &a.dl.deletion
-	removed := map[string]bool{}
-	failed := 0
-	playing := a.pl.Current()
-	for _, it := range items {
-		if playing != nil && playing.LocalPath != "" && downloadPathKey(playing.LocalPath) == downloadPathKey(it.Path) {
-			failed++
-			continue
-		}
-		if err := removeDownload(it.Path); err != nil {
-			failed++
-			continue
-		}
-		a.dropEmptyDownloadDirs(it.Path)
-		removed[downloadPathKey(it.Path)] = true
+	root, all := a.downloadFolder(), len(items)
+	if playing := a.pl.Current(); playing != nil && playing.LocalPath != "" {
+		items = slices.DeleteFunc(slices.Clone(items), func(it download.Item) bool {
+			return downloadPathKey(playing.LocalPath) == downloadPathKey(it.Path)
+		})
 	}
-	keep := a.dl.items[:0]
-	for _, it := range a.dl.items {
-		if !removed[downloadPathKey(it.Path)] {
-			keep = append(keep, it)
+	run := func() map[string]time.Time {
+		removed, folders := make(map[string]time.Time, len(items)), songFolders{}
+		for _, it := range items {
+			if folders.remove(it.Path) == nil {
+				dropEmptyDownloadDirs(root, it.Path)
+				removed[downloadPathKey(it.Path)] = it.At
+			}
 		}
+		return removed
 	}
-	a.dl.items = keep
-	a.noteDownloads()
-	n := len(removed)
-	if err := a.saveDownloads(); err != nil {
-		a.toast = fmt.Sprintf("已删除 %d 首，但下载记录没有保存", n)
-	} else if failed > 0 {
-		a.toast = fmt.Sprintf("已删除 %d 首，%d 首未删除", n, failed)
-	} else {
-		a.toast = fmt.Sprintf("已从本地删除 %d 首", n)
+	finish := func(removed map[string]time.Time) {
+		a.dl.items = slices.DeleteFunc(slices.Clone(a.dl.items), func(it download.Item) bool {
+			at, ok := removed[downloadPathKey(it.Path)]
+			return ok && at.Equal(it.At) // not one downloaded again since
+		})
+		a.noteDownloads()
+		n := len(removed)
+		if n < all {
+			a.toast = fmt.Sprintf("已删除 %d 首，%d 首未删除", n, all-n)
+		} else {
+			a.toast = fmt.Sprintf("已从本地删除 %d 首", n)
+		}
+		a.saveDownloads(func() { a.toast = fmt.Sprintf("已删除 %d 首，但下载记录没有保存", n) })
+		a.redraw()
 	}
 	a.batch = batchSelection{}
-	d.open = false
+	a.dl.deletion.open = false
+	if a.win == nil {
+		finish(run()) // no window to come back to (tests)
+		return
+	}
+	a.toast = fmt.Sprintf("正在删除 %d 首…", len(items))
+	go func() {
+		removed := run()
+		a.post(func() { finish(removed) })
+	}()
 	a.redraw()
 }
 

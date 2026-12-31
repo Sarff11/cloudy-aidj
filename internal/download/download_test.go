@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -66,6 +69,10 @@ func TestFetchSavesSong(t *testing.T) {
 	}
 	if !bytes.Equal(b, payload) {
 		t.Error("the file is not what was served")
+	}
+	// Others on the computer can read it: WriteTags keeps that.
+	if info, err := os.Stat(item.Path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
+		t.Errorf("the song's file is %v, %v", info.Mode(), err)
 	}
 	if lastDone != int64(len(payload)) || lastTotal != int64(len(payload)) {
 		t.Errorf("progress %d / %d", lastDone, lastTotal)
@@ -193,5 +200,33 @@ func TestStoreRoundTrip(t *testing.T) {
 	// The index keeps the song as 1.5 wrote it: NetEase's numbers.
 	if b, _ := os.ReadFile(store.Path); !strings.Contains(string(b), `"id": 2652820720`) {
 		t.Fatalf("index = %s", b)
+	}
+}
+
+// A download sent on to another host leaves the source's token behind.
+func TestFetchTokenStaysWithItsServer(t *testing.T) {
+	if client.CheckRedirect == nil {
+		t.Fatal("redirects take every header along")
+	}
+}
+
+// A name goes by the bytes Linux counts, whole letters kept; cut only where
+// it has to be.
+func TestLongNameFitsBytes(t *testing.T) {
+	old := nameBytes
+	defer func() { nameBytes = old }()
+	nameBytes = 240
+	long := strings.Repeat("长", 108)
+	if got := truncate(long, 120); got != strings.Repeat("长", 80) {
+		t.Errorf("%d bytes kept of a long name", len(got))
+	}
+	for _, name := range []string{"晴天", strings.Repeat("a", 120), strings.Repeat("长", 80)} {
+		if got := truncate(name, 120); got != name {
+			t.Errorf("%q cut to %q", name, got)
+		}
+	}
+	nameBytes = math.MaxInt
+	if got := truncate(long, 120); got != long {
+		t.Errorf("cut to %d letters on Windows", utf8.RuneCountInString(got))
 	}
 }

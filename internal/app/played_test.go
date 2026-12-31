@@ -18,8 +18,6 @@ func tempHistory(t *testing.T) string {
 	old := historyPath
 	historyPath = func() (string, error) { return path, nil }
 	t.Cleanup(func() { historyPath = old })
-	// A pending save can still create history.json.part during TempDir cleanup.
-	t.Cleanup(historyWrites.pending.Wait)
 	return path
 }
 
@@ -63,7 +61,6 @@ func TestRememberKeepsTheSongsPlayed(t *testing.T) {
 	if len(a.recent.played) != 2 || a.recent.played[0].Track.ID != "3" || a.recent.played[1].Track.ID != "2" {
 		t.Fatalf("played: %+v", a.recent.played)
 	}
-	historyWrites.pending.Wait()
 	b := newTestApp()
 	b.recent.loaded = false
 	b.loadHistory()

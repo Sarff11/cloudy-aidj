@@ -6,6 +6,7 @@ import (
 	"io"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
@@ -125,7 +126,10 @@ type goStream struct {
 	vtbl *[14]uintptr
 	refs int32
 	dl   *download
-	pos  int64
+	r    downloadReader
+	// playing is set once the song is open: what it waits for is then what
+	// the listener waits for.
+	playing atomic.Bool
 }
 
 var (
@@ -175,9 +179,8 @@ var goStreamVtbl = sync.OnceValue(func() *[14]uintptr {
 	// its end.
 	v[3] = syscall.NewCallback(func(this *goStream, pv *byte, cb uint32, read *uint32) uintptr {
 		buf := unsafe.Slice(pv, cb)
-		r := downloadReader{d: this.dl, pos: this.pos}
-		n, _ := io.ReadFull(&r, buf)
-		this.pos += int64(n)
+		this.r.rebuffer = this.playing.Load() && this.dl.parent == nil
+		n, _ := io.ReadFull(&this.r, buf)
 		if read != nil {
 			*read = uint32(n)
 		}
@@ -190,17 +193,17 @@ var goStreamVtbl = sync.OnceValue(func() *[14]uintptr {
 	v[5] = syscall.NewCallback(func(this *goStream, move int64, origin uint32, at *uint64) uintptr {
 		switch origin {
 		case streamSeekSet:
-			this.pos = move
+			this.r.pos = move
 		case streamSeekCur:
-			this.pos += move
+			this.r.pos += move
 		case streamSeekEnd:
-			this.pos = this.size() + move
+			this.r.pos = this.size() + move
 		}
-		if this.pos < 0 {
-			this.pos = 0
+		if this.r.pos < 0 {
+			this.r.pos = 0
 		}
 		if at != nil {
-			*at = uint64(this.pos)
+			*at = uint64(this.r.pos)
 		}
 		return 0
 	})
@@ -232,6 +235,8 @@ type mfStream struct {
 	frames   int64
 	pos      int64 // the frame Read returns next
 	skip     int64 // frames to drop, after a seek
+	seeking  bool  // the sample read next is the first after a seek to pos
+	playing  bool  // opened: its rate was told, and holds
 	pend     []float32
 	ended    bool
 	spec     *spectrum
@@ -256,7 +261,7 @@ func openMFStream(dl *download, durationMs int64, format string) (*mfStream, err
 	if err := mfReady(); err != nil {
 		return nil, err
 	}
-	gs := &goStream{vtbl: goStreamVtbl(), refs: 1, dl: dl}
+	gs := &goStream{vtbl: goStreamVtbl(), refs: 1, dl: dl, r: downloadReader{d: dl}}
 	streamsMu.Lock()
 	streams[gs] = true
 	streamsMu.Unlock()
@@ -284,6 +289,15 @@ func openMFStream(dl *download, durationMs int64, format string) (*mfStream, err
 		reader.release()
 		return nil, err
 	}
+	// Where AAC may carry its high half apart (HE-AAC), at 24 kHz and
+	// below, the decoder says twice the rate and two channels until it has
+	// decoded some: only then is the format what it plays at.
+	for len(s.pend) == 0 && !s.ended {
+		if err := s.next(); err != nil && err != io.EOF {
+			reader.release()
+			return nil, err
+		}
+	}
 	if s.rate <= 0 || s.channels <= 0 {
 		reader.release()
 		return nil, errors.New("mf: no audio format")
@@ -298,6 +312,8 @@ func openMFStream(dl *download, durationMs int64, format string) (*mfStream, err
 		s.frames = durationMs * int64(s.rate) / 1000
 	}
 	s.spec = dl.spectrum(s.rate, s.frames)
+	s.playing = true
+	gs.playing.Store(true)
 	return s, nil
 }
 
@@ -361,8 +377,17 @@ func (s *mfStream) next() error {
 	if failed(hr) {
 		return fmt.Errorf("mf: read %#x", hr)
 	}
+	if sample != nil {
+		defer sample.release()
+	}
 	if flags&mfReaderTypeChanged != 0 {
-		s.readFormat()
+		rate := s.rate
+		if err := s.readFormat(); err != nil {
+			return err
+		}
+		if s.playing && s.rate != rate {
+			return fmt.Errorf("mf: the rate went from %d to %d", rate, s.rate)
+		}
 	}
 	if sample == nil {
 		if flags&mfReaderEndOfStream != 0 {
@@ -371,8 +396,13 @@ func (s *mfStream) next() error {
 		}
 		return nil
 	}
+	if s.seeking {
+		// Media Foundation went to the sample before the frame asked for,
+		// whose time says how much of it to drop.
+		s.seeking = false
+		s.skip = max(0, s.pos-at*int64(s.rate)/hundredNsPerSecond)
+	}
 	s.feedSample(sample)
-	sample.release()
 	return nil
 }
 
@@ -399,8 +429,7 @@ func (s *mfStream) Read(dst []float32) (int, error) {
 	return n, nil
 }
 
-// SetPosition goes to frame: Media Foundation goes to the sample before it,
-// whose time says how much to drop.
+// SetPosition goes to frame.
 func (s *mfStream) SetPosition(frame int64) error {
 	var pv [24]byte
 	*(*uint16)(unsafe.Pointer(&pv[0])) = vtI8
@@ -409,25 +438,10 @@ func (s *mfStream) SetPosition(frame int64) error {
 		return fmt.Errorf("mf: seek %#x", hr)
 	}
 	s.pend, s.ended = s.pend[:0], false
-	// The first sample after the seek: where it starts.
-	var index, flags uint32
-	var at int64
-	var sample *comObject
-	hr := s.reader.call(9, mfFirstAudioStream, 0, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&flags)),
-		uintptr(unsafe.Pointer(&at)), uintptr(unsafe.Pointer(&sample)))
-	if failed(hr) {
-		return fmt.Errorf("mf: read %#x", hr)
+	s.pos, s.skip, s.seeking = frame, 0, true
+	if err := s.next(); err != io.EOF {
+		return err
 	}
-	if sample == nil {
-		s.ended = flags&mfReaderEndOfStream != 0
-		s.pos, s.skip = frame, 0
-		return nil
-	}
-	start := at * int64(s.rate) / hundredNsPerSecond
-	s.skip = max(0, frame-start)
-	s.pos = frame
-	s.feedSample(sample)
-	sample.release()
 	return nil
 }
 

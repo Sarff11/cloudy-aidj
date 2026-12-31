@@ -76,7 +76,7 @@ type orderEdit struct {
 func (a *app) orderedHere(ref music.Ref) bool {
 	for i := range a.mine {
 		if pl := &a.mine[i]; listRef(pl) == ref {
-			return !pl.Fixed || len(a.likeEdits) == 0 && a.likeBatches == 0
+			return !pl.Fixed || len(a.likeEdits) == 0 && len(a.likeBatches) == 0
 		}
 	}
 	return false

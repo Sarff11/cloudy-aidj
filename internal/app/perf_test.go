@@ -2,6 +2,9 @@ package app
 
 import (
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
 	"testing"
 	"time"
 
@@ -314,3 +317,40 @@ func TestPlaylistFilterRestFrames(t *testing.T) {
 		}
 	}
 }
+
+// Behind glass the backdrop lets some of the page through, as much of it
+// while one song's fades into the next's as before and after.
+func TestBackdropFadeKeepsItsStrength(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.Fog = false
+	cover := func() *artwork {
+		img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+		draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{40, 90, 160, 255}), image.Point{}, draw.Src)
+		return &artwork{backdrop: ui.NewBitmap(img), tint: style.RGB(40, 90, 160)}
+	}
+	art := cover()
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.pal = paletteFor(ui.Current().Theme())
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(255, 255, 255))).Children(func() {
+			a.backdrop(now(func() *artwork { return art }), now(func() style.Color { return art.tint }), func() float32 { return 0.53 })
+		})
+	}, 220, 160)
+	look := func() color.RGBA {
+		tt.Frame()
+		return tt.Image().RGBAAt(110, 80)
+	}
+	was := look()
+	art = cover()
+	a.redraw()
+	for i := range 8 {
+		is := look()
+		if d := max(diff8(is.R, was.R), diff8(is.G, was.G), diff8(is.B, was.B)); d > 3 {
+			t.Errorf("%d ms into the fade the page is %v, before it %v", i*100, is, was)
+		}
+		tt.Advance(100 * time.Millisecond)
+	}
+}
+
+func diff8(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }

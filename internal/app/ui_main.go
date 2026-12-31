@@ -101,9 +101,11 @@ func (a *app) view() {
 		}
 		return ui.MotionSystem
 	}), func(m, _ ui.MotionSetting) { c.SetMotion(m) })
-	// Poll quietly while the real window is open. Testers do not start
-	// background account requests just by drawing a frame.
-	poll := ticking(just(30*time.Second), func() bool { return a.win != nil && a.profile != nil })
+	// Poll quietly while the real window shows: hidden, it asks as it comes
+	// back (OnFocus). Testers do not start background account requests just
+	// by drawing a frame.
+	hidden := c.WindowHidden()
+	poll := ticking(just(30*time.Second), func() bool { return a.win != nil && a.profile != nil && !hidden.Get() })
 	follow(func() [2]any {
 		return [2]any{poll(), a.profile}
 	}, func(_, _ [2]any) {
@@ -164,7 +166,7 @@ func (a *app) view() {
 		a.nowPlayingLayer()
 		when(func() bool { return a.settings.PerfPane }, a.perfLayer)
 		a.splash()
-		follow(func() bool { return a.pal.dark }, func(dark, _ bool) { a.syncAppIcon(dark) })
+		follow(a.iconChoice, func(c, _ iconChoice) { a.syncAppIcon(c) })
 	})
 	a.dialogs()
 	a.menuOverlay()
@@ -200,6 +202,7 @@ func (a *app) dialogs() {
 	a.supportCodeDialog()
 	a.supportWallDialog()
 	a.shortcutRecording()
+	follow(ui.Current().FocusTakesText, func(on, _ bool) { a.typingKeys(on) })
 	a.fontPickerDialog()
 	a.effectsDialog()
 	a.lyricDownloadDialog()
@@ -953,13 +956,16 @@ func (a *app) centered(err func() string, retry func()) {
 // Loading what the pages show.
 
 func (a *app) loadHome() {
-	a.homeLoading, a.homeErr = true, ""
-	a.style.loaded = false
 	a.loadStyle()
-	a.radar.lists = nil
 	a.loadRadars()
 	a.syncListening(false)
 	a.filteredPlaylists = [len(playlistFilters)]*playlistBrowseData{}
+	a.askHome()
+}
+
+// askHome asks for the playlists, the charts and the day's songs.
+func (a *app) askHome() {
+	a.homeLoading, a.homeErr = true, ""
 	signedIn := a.profile != nil
 	at := time.Now()
 	a.homeGen++
@@ -971,11 +977,13 @@ func (a *app) loadHome() {
 }
 
 // homeReply is what the home page shows, as the account's source answered,
-// and err if none of it came.
+// and err if none of it came. Of what came alone, the errs say which did not.
 type homeReply struct {
 	featured, charts, rec []music.Playlist
 	daily                 []music.Track
 	err                   error
+
+	featuredErr, chartsErr, recErr, dailyErr error
 }
 
 // fetchHome asks the account's source for the home page; tests replace it.
@@ -1003,17 +1011,16 @@ var fetchHome = func(signedIn bool) homeReply {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	var err1, err2 error
-	r.featured, err1 = d.Featured(ctx, 30)
-	r.charts, err2 = d.Charts(ctx)
+	r.featured, r.featuredErr = d.Featured(ctx, 30)
+	r.charts, r.chartsErr = d.Charts(ctx)
 	// Daily songs come signed out too, as in 1.x.
-	r.daily, _ = d.Daily(ctx)
+	r.daily, r.dailyErr = d.Daily(ctx)
 	music.FromSource(accountSource(), r.daily)
 	if signedIn {
-		r.rec, _ = d.Recommended(ctx)
+		r.rec, r.recErr = d.Recommended(ctx)
 	}
-	if err1 != nil && err2 != nil {
-		r.err = err1
+	if r.featuredErr != nil && r.chartsErr != nil {
+		r.err = r.featuredErr
 	}
 	return r
 }
@@ -1028,6 +1035,7 @@ func (a *app) homeAnswered(gen int, at time.Time, r homeReply) {
 	if r.err != nil {
 		// Loading the new day's again, what shows stays, to try
 		// once more.
+		a.homeLater()
 		if len(a.featured) == 0 && len(a.charts) == 0 {
 			a.homeErr = "无法连接" + accountSourceName() + "，请检查网络"
 			if errors.Is(r.err, music.ErrNoSource) {
@@ -1039,15 +1047,68 @@ func (a *app) homeAnswered(gen int, at time.Time, r homeReply) {
 		}
 		return
 	}
-	a.featured, a.charts, a.daily, a.recPlaylists = r.featured, r.charts, r.daily, r.rec
+	// What did not come stays as it was, and is asked for again: the day's
+	// songs, failing once, were gone from the page for the rest of the day.
+	a.homeShort = false
+	came := func(err error) bool {
+		if err == nil {
+			return true
+		}
+		if !errors.Is(err, music.ErrUnsupported) && !errors.Is(err, music.ErrSignIn) {
+			a.homeShort = true
+			return false
+		}
+		return true
+	}
+	if came(r.featuredErr) {
+		a.featured = r.featured
+	}
+	if came(r.chartsErr) {
+		a.charts = r.charts
+	}
+	if came(r.dailyErr) {
+		a.daily = r.daily
+	}
+	if came(r.recErr) {
+		a.recPlaylists = r.rec
+	}
 	a.homeAt = at
+	if a.homeShort {
+		a.homeLater()
+	} else {
+		a.homeTries, a.homeNext = 0, time.Time{}
+	}
+}
+
+// homeLater puts off asking again for what did not come of the home page,
+// longer each time, to half an hour.
+func (a *app) homeLater() {
+	if now := time.Now(); !now.Before(a.homeNext) {
+		a.homeNext = now.Add(min(30*time.Second<<a.homeTries, 30*time.Minute))
+		a.homeTries = min(a.homeTries+1, 6)
+	}
 }
 
 // freshenHome loads the home page again once NetEase has picked the day's
-// songs anew since it last did: the app may stay open overnight.
+// songs anew since it last did: the app may stay open overnight. What did
+// not come of it is asked for again.
 func (a *app) freshenHome() {
-	if !a.homeLoading && !a.homeAt.IsZero() && dailyRenewed(a.homeAt, time.Now()) {
+	now := time.Now()
+	if a.homeLoading || a.homeAt.IsZero() || now.Before(a.homeNext) {
+		return
+	}
+	if dailyRenewed(a.homeAt, now) {
 		a.loadHome()
+		return
+	}
+	if a.homeShort {
+		a.askHome()
+	}
+	if a.style.missed {
+		a.loadStyle()
+	}
+	if a.radar.missed {
+		a.loadRadars()
 	}
 }
 
@@ -1083,7 +1144,7 @@ func (a *app) askPlaylist(ref music.Ref) {
 	if ref.IsZero() {
 		return
 	}
-	if a.isLikedPlaylist(ref) && (len(a.likeEdits) != 0 || a.likeBatches != 0) && !a.wantsPlaylist(ref) {
+	if a.isLikedPlaylist(ref) && (len(a.likeEdits) != 0 || len(a.likeBatches) != 0) && !a.wantsPlaylist(ref) {
 		return
 	}
 	if a.playlists[ref] != nil && time.Since(a.playlistAt[ref]) < personalRefreshGap {

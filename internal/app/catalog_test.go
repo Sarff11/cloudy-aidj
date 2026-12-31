@@ -840,3 +840,44 @@ func TestSearchPutsOriginalFirst(t *testing.T) {
 		t.Error("the mark isn't on the first song")
 	}
 }
+
+// What the listener subscribes to, not loaded with the rest of the tab, is
+// asked for again as it opens, and only that.
+func TestPodcastSubscriptionsAskedAgain(t *testing.T) {
+	subs, made, hot, picks := subscribedPodcasts, createdPodcasts, hotPodcasts, recommendedPodcasts
+	defer func() { subscribedPodcasts, createdPodcasts, hotPodcasts, recommendedPodcasts = subs, made, hot, picks }()
+	fails, askedMade := 1, 0
+	subscribedPodcasts = func() ([]music.Show, error) {
+		if fails--; fails >= 0 {
+			return nil, errors.New("timeout")
+		}
+		return []music.Show{{ID: "8", Name: "夜谈"}}, nil
+	}
+	createdPodcasts = func(int64) ([]music.Show, error) { askedMade++; return nil, music.ErrUnsupported }
+	hotPodcasts = func(int, int) ([]music.Show, bool, error) {
+		t.Error("the popular ones asked for again")
+		return nil, false, nil
+	}
+
+	var own ownPodcasts
+	own.ask(1)
+	tab := &podcastTab{hot: []music.Show{{ID: "9"}}, hotPage: paged{loaded: true}}
+	tab.own(own)
+	if !tab.missing || len(tab.subs) != 0 {
+		t.Fatalf("not known to be missing: %+v", tab)
+	}
+	own.ask(1)
+	tab.own(own)
+	if tab.missing || len(tab.subs) != 1 || len(tab.hot) != 1 || askedMade != 1 {
+		t.Fatalf("asked again: %+v, made asked for %d times", tab, askedMade)
+	}
+
+	asked := make(chan bool, 1)
+	subscribedPodcasts = func() ([]music.Show, error) { asked <- true; return nil, nil }
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.profile = &music.Account{ID: "1"}
+	a.podcastTab = &podcastTab{hotPage: paged{loaded: true}, missing: true}
+	a.loadPodcastTab()
+	wait(t, asked, "the subscriptions")
+}

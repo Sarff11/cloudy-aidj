@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/nya-owo/cloudy/internal/music"
@@ -33,7 +34,10 @@ func (a *app) newLikeEdit(tr *music.Track) *likeEdit {
 	return e
 }
 
-func (a *app) editLike(tr *music.Track) {
+func (a *app) editLike(tr *music.Track) { a.editLikeTo(tr, !a.liked[tr.Ref()]) }
+
+// editLikeTo gives or takes back the heart of tr.
+func (a *app) editLikeTo(tr *music.Track, like bool) {
 	id := tr.Ref()
 	if a.likeEdits == nil {
 		a.likeEdits = map[music.Ref]*likeEdit{}
@@ -41,11 +45,58 @@ func (a *app) editLike(tr *music.Track) {
 	e := a.likeEdits[id]
 	if e == nil {
 		e = a.newLikeEdit(tr)
+		// The heart shown may be one a batch has not told the source of.
+		for _, b := range a.likeBatches {
+			if had, sending := b.drop(id); had {
+				e.confirmed, e.busy = !b.like, sending
+			}
+		}
 		a.likeEdits[id] = e
 	}
-	e.desired = !a.liked[id]
-	a.applyLike(e, e.desired)
+	e.desired = like
+	a.applyLike(e, like)
 	a.sendLike(id, e)
+}
+
+// likeBatch is the songs of a batch whose hearts are still to be told to the
+// source, which its own goroutine does one by one. One the listener changes
+// again meanwhile leaves it, and goes on as a likeEdit.
+type likeBatch struct {
+	like bool
+
+	mu   sync.Mutex
+	left map[music.Ref]bool // true while its request runs
+}
+
+// inLikeBatch reports whether a batch has yet to finish with the song id.
+func (a *app) inLikeBatch(id music.Ref) bool {
+	return slices.ContainsFunc(a.likeBatches, func(b *likeBatch) bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		_, ok := b.left[id]
+		return ok
+	})
+}
+
+// send reports whether the song id is still to be sent, and takes it to be.
+func (b *likeBatch) send(id music.Ref) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, ok := b.left[id]
+	if ok {
+		b.left[id] = true
+	}
+	return ok
+}
+
+// drop takes the song id off the batch: whether it had it, and whether its
+// request runs, whose answer the batch still hands on.
+func (b *likeBatch) drop(id music.Ref) (had, sending bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sending, had = b.left[id]
+	delete(b.left, id)
+	return had, sending
 }
 
 func (a *app) sendLike(id music.Ref, e *likeEdit) {

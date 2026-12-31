@@ -443,3 +443,28 @@ func TestMinePageNarrows(t *testing.T) {
 		t.Errorf("narrowed to artists, zebra shows %v", tt.Texts())
 	}
 }
+
+// Playlists that did not load are not said to be none, and are asked for
+// again as the user's page next opens.
+func TestUserListsAskedAgain(t *testing.T) {
+	lists, detail := userPlaylists, userDetail
+	defer func() { userPlaylists, userDetail = lists, detail }()
+	asked := make(chan string, 2)
+	userPlaylists = func(music.Ref) ([]music.Playlist, []music.Playlist, error) { asked <- "lists"; return nil, nil, nil }
+	userDetail = func(music.Ref) (*music.User, error) { asked <- "user"; return nil, nil }
+	a := newTestApp()
+	a.settings = defaultSettings()
+	ref := neteaseRef(5)
+	a.users[ref] = &userData{user: &music.User{ID: "5", Name: "别人"}, noLists: true}
+	a.route = route{page: pageUser, ref: ref}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if tt.HasText("暂无公开歌单") {
+		t.Error("said to have no playlists")
+	}
+	a.users[ref].loading = 0
+	a.loadUser(ref)
+	if got := wait(t, asked, "the playlists"); got != "lists" {
+		t.Fatalf("asked for %s", got)
+	}
+}

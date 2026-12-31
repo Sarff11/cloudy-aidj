@@ -193,11 +193,16 @@ type pluginManager struct {
 	pending    *plugin.Pending
 	busy       bool
 	autoUpdate bool
+	checked    time.Time // when they were last looked for updates
 	err        error
 	link       string
 	onEvent    func(string, string, json.RawMessage)
 	snapshot   atomic.Value
 	stop       chan struct{}
+	// writes are the settings waiting to be kept; writing says the first is
+	// with its plugin.
+	writes  []pluginWrite
+	writing bool
 	// mainSettled says the main source was settled with the plugins known;
 	// mainSwitching, that its account is being read, after a switch.
 	mainSettled, mainSwitching bool
@@ -224,6 +229,7 @@ func claimAccount(h plugin.Host, p *plugin.Plugin) error {
 
 func (a *app) startPlugins() {
 	m := &a.plugins
+	a.sessionWaits = !a.restored
 	root, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		m.err = err

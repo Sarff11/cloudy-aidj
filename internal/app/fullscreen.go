@@ -32,6 +32,18 @@ func (a *app) setNpFull(v bool) {
 	a.syncTaskbarHost()
 }
 
+// sawFullScreen takes the window for as the system says it is: macOS's green
+// button and a Linux desktop's own keys take it in and out too.
+func (a *app) sawFullScreen(full bool) {
+	if a.npFull == full {
+		return
+	}
+	a.npFull = full
+	a.desk.checked = time.Time{}
+	a.syncTaskbarHost()
+	a.redraw()
+}
+
 // hideMain hides the main window, out of full screen first, so that it
 // does not come back covering the screen.
 func (a *app) hideMain() {

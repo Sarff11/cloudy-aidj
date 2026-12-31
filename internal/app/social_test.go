@@ -16,6 +16,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/nya-owo/cloudy/internal/download"
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/picture"
 )
@@ -336,5 +337,26 @@ func TestShareIsAnIcon(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(count(1200)) {
 		t.Errorf("shared 1200 times, it shows %q", tt.Texts())
+	}
+}
+
+// The button of an album says how much of it is downloaded.
+func TestAlbumDownloadState(t *testing.T) {
+	a := queueDownloadApp(t)
+	songs := []music.Track{qsong(1, "a"), qsong(2, "b"), {Source: "netease", ID: "3", Name: "c", Unavailable: true}}
+	for i, want := range []int{albumNotDownloaded, albumNotDownloaded, albumDownloaded} {
+		if got := a.albumDownloadState(songs); got != want {
+			t.Errorf("%d songs downloaded: state %d, want %d", i, got, want)
+		}
+		if i < 2 {
+			a.dl.items = append(a.dl.items, download.Item{Track: songs[i], Path: "x.mp3"})
+			a.noteDownloads()
+		}
+	}
+	a.dl.items = a.dl.items[:1]
+	a.noteDownloads()
+	a.startDownload(songs[1])
+	if got := a.albumDownloadState(songs); got != albumDownloading {
+		t.Errorf("the last one in the queue: state %d", got)
 	}
 }

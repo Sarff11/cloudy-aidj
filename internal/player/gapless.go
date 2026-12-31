@@ -201,7 +201,7 @@ func (p *Player) startLyrics(t music.Track) *lyricsLoad {
 // asked again: not from a source that has none to give, isn't installed,
 // or wants a sign-in, whose songs show as having no words, as before.
 func lyricsRetryable(err error) bool {
-	return err != nil && !errors.Is(err, music.ErrUnsupported) && !errors.Is(err, music.ErrNoSource) &&
+	return err != nil && !errors.Is(err, music.ErrUnsupported) && !noSource(err) &&
 		!errors.Is(err, music.ErrUnavailable) && !errors.Is(err, music.ErrSignIn)
 }
 
@@ -306,7 +306,7 @@ func FetchLyrics(t music.Track, of func(music.Track) (*music.Lyrics, error)) ([]
 	}
 	if t.LocalPath != "" {
 		if b, e := os.ReadFile(strings.TrimSuffix(t.LocalPath, filepath.Ext(t.LocalPath)) + ".lrc"); e == nil {
-			if lines := lyrics.FromText(string(b)); len(lines) > 0 {
+			if lines := lyrics.FromText(lyrics.Decode(b)); len(lines) > 0 {
 				return lines, nil
 			}
 		}
@@ -634,6 +634,7 @@ type tail struct {
 	fade   fader
 	out    *audio.Player
 	s      stream
+	gain   float64 // the track's own, beside the listener's volume
 	closed bool
 }
 
@@ -667,13 +668,14 @@ func (p *Player) crossTo(at int, d, in time.Duration) {
 	a, dk := p.armed, p.deck
 	out, s := p.out, p.stream
 	level, gain := p.fade.detach()
+	own := p.trackGain()
 	p.out, p.stream, p.deck, p.armed = nil, nil, nil, nil
 	p.fadeInNext = in
 	p.crossNext = &crossing{with: out, frame: dk.frame(a.at), join: a.join, stems: a.in}
 	p.loadAttempt(at, 0, true, 0, 1, 0)
 	// Two songs together may pass full scale where neither does alone.
 	audio.SetSoftClip(true)
-	t := &tail{out: out, s: s}
+	t := &tail{out: out, s: s, gain: own}
 	t.fade.gain = gain
 	t.fade.attach(out, level)
 	p.tail = t
@@ -730,7 +732,7 @@ func (p *Player) leave() *tail {
 		p.djOverlay = nil
 	}
 	level, gain := p.fade.detach()
-	t := &tail{out: p.out, s: p.stream}
+	t := &tail{out: p.out, s: p.stream, gain: p.trackGain()}
 	t.fade.gain = gain
 	t.fade.attach(t.out, level)
 	p.out, p.stream, p.deck, p.armed = nil, nil, nil, nil

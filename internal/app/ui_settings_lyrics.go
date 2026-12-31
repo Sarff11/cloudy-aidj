@@ -347,6 +347,7 @@ func (a *app) nowPlayingLyricRows(k *settingsKit) {
 	})
 	k.switches("np-lyrics",
 		onOff{"np-words", "整行亮起", "整行亮起", "打开后当前这一行整行一起亮起；关闭时跟唱高亮，唱到哪里亮到哪里（逐字）", &s.NpWholeLines, nil},
+		onOff{"lyric-held", "长音放大", "歌词长音放大", "拖长的字逐个放大、抬起，唱完落回；关闭时字不动，只发光。要有逐字歌词，界面动画设为关闭时不动", &s.LyricHeld, nil},
 		onOff{"lyric-stagger", "逐行错开", "歌词逐行错开", "换句时从上到下一行比一行晚一点动；关闭时所有行一起移动。界面动画设为精简或关闭时不错开", &s.LyricStagger, nil},
 		onOff{"lyric-blur", "模糊其余歌词", "模糊其余歌词", "离正在唱的一句越远越模糊", &s.LyricBlur, nil})
 	// Only while some lyrics blur: the perspective ones always do.

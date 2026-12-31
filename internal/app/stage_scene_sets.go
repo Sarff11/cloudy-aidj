@@ -21,6 +21,14 @@ type sceneSprites struct {
 	// for a stage dotsOf big.
 	dots   [2]*ui.Bitmap
 	dotsOf [2]int
+	// news is 剪报's page of newsprint, for a stage newsOf big; fibre and
+	// speck are the marks paper and a copier leave, and torn the scraps
+	// torn out of it, tornSize pixels in all.
+	news         *ui.Bitmap
+	newsOf       [2]int
+	fibre, speck *ui.Bitmap
+	torn         map[sceneTornKey]*sceneTorn
+	tornSize     int
 }
 
 // dotsBitmaps returns the halftone field of a w by h stage, at least as
@@ -142,7 +150,11 @@ func (sp *sceneSprites) viewBitmap(pal scenePal) *ui.Bitmap {
 
 // image draws the part src of b into the rect at x, y, w by h.
 func (g *sceneG) image(b *ui.Bitmap, src ui.Rect, x, y, w, h float64, flipY bool, tint style.Color) {
-	g.p.ImageRegion(b, src, ui.Rect{X: f32(x), Y: f32(y), W: f32(w), H: f32(h)}, ui.ImageOptions{FlipY: flipY, Tint: g.col(tint)})
+	c := g.col(tint)
+	if c.A == 0 {
+		return // faded out: no tint at all would draw b as it is, white
+	}
+	g.p.ImageRegion(b, src, ui.Rect{X: f32(x), Y: f32(y), W: f32(w), H: f32(h)}, ui.ImageOptions{FlipY: flipY, Tint: c})
 }
 
 // glow draws a soft round light of radius r.

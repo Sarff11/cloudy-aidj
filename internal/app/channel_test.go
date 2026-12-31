@@ -12,6 +12,9 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/store"
 )
 
 // channelApp is an app whose settings are kept in a folder of the test's,
@@ -174,6 +177,28 @@ func TestGoingBackKeepsSettings(t *testing.T) {
 	if kept.Accent != "#123456" {
 		t.Errorf("kept accent %q", kept.Accent)
 	}
+
+	// Kept in files of now, the copy is of those: all of the settings.
+	dir := t.TempDir()
+	useRecords(t, dir)
+	c := channelApp(t, "1.5.10-preview.2")
+	c.settings.path = filepath.Join(dir, "settings.json")
+	song := music.Ref{Source: "qq", ID: "abc"}
+	c.settings.LyricShift = map[music.Ref]int{song: 500}
+	if err := c.settings.save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.backupSettings("1.5.10-preview.2"); err != nil {
+		t.Fatal(err)
+	}
+	now := store.Path(c.settings.path)
+	if err := os.Rename(filepath.Join(filepath.Dir(now), "settings-1.5.10-preview.2.json"), now); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadSettingsFrom(c.settings.path).LyricShift[song]; got != 500 {
+		t.Errorf("put back, the copy has the song's lyrics %d off", got)
+	}
+	store.Use("", store.Report{})
 
 	a.settings.ChannelAsked = true
 	a.settings.LastVersion = "1.5.0-preview.3"

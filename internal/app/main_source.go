@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"strconv"
 	"sync/atomic"
+	"time"
 
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/plugin"
@@ -90,6 +91,7 @@ func (a *app) mainSourceChanged(old string) {
 			a.forgetPluginAccount(p)
 		}
 	}
+	a.featured, a.charts, a.homeAt = nil, nil, time.Time{} // old's, which open nothing here
 	a.signedIn(nil)
 	a.plugins.mainSwitching = true
 	a.boot()

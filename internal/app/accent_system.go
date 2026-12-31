@@ -12,10 +12,16 @@ const accentSystem = "system"
 // chosenAccent returns the accent the listener chose as #RRGGBB, the
 // desktop's where they follow it, or "" for the app's red.
 func (a *app) chosenAccent() string {
-	if a.settings.Accent == accentSystem {
-		return a.sysAccent
+	accent := a.settings.Accent
+	if accent == accentSystem {
+		accent = a.sysAccent
 	}
-	return a.settings.Accent
+	// One this version doesn't know, as a later one may save, is left in the
+	// settings and not drawn with: s.Hex panics on it.
+	if _, err := s.ParseHex(accent); err != nil {
+		return ""
+	}
+	return accent
 }
 
 // readSysAccent notes the desktop's accent, as the app opens and as the

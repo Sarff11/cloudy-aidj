@@ -58,6 +58,7 @@ func isRadar(id string) bool {
 type radarState struct {
 	lists   map[string]music.Playlist
 	loading bool
+	missed  bool // none came, and they are asked for again (freshenHome)
 	open    bool
 }
 
@@ -108,7 +109,12 @@ func (a *app) loadRadars() {
 			if gen != a.accountGen {
 				return
 			}
-			a.radar.loading, a.radar.lists = false, lists
+			a.radar.loading = false
+			if a.radar.missed = len(lists) == 0; a.radar.missed {
+				a.homeLater()
+				return
+			}
+			a.radar.lists = lists
 		})
 	}()
 }

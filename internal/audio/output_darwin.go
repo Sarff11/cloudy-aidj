@@ -105,7 +105,7 @@ type aqDevice struct {
 	checked time.Time
 }
 
-var errOutputMoved = errors.New("audio: the output moved")
+var errNoOutput = errors.New("audio: no output device")
 
 // hogFault is why a queue on a device the output had to itself failed:
 // the output plays shared until exclusive is asked for again, not to take
@@ -141,7 +141,10 @@ func openDevice(ahead time.Duration) (device, int, error) {
 	}
 	if h == nil {
 		takeKept(0) // gives back one kept
-		dev = defaultOutput()
+		if dev = defaultOutput(); dev == 0 {
+			// A queue for none is made, and fails only as it starts.
+			return nil, 0, errNoOutput
+		}
 		f = sharedFormat(dev)
 		f.Shared = shared
 	}
@@ -238,7 +241,7 @@ func (d *aqDevice) write(samples []float32) error {
 	}
 	// SetExclusive or SetRate asked for the device otherwise.
 	if moved.Load() {
-		return errOutputMoved
+		return errMoved
 	}
 	// The default output changing moves a shared queue with it. The device
 	// the output has to itself is never the default: it plays on until
@@ -246,7 +249,7 @@ func (d *aqDevice) write(samples []float32) error {
 	if d.hog != nil && time.Since(d.checked) > 500*time.Millisecond {
 		d.checked = time.Now()
 		if !deviceAlive(d.dev) {
-			return errOutputMoved
+			return errMoved
 		}
 		if d.hog.away == 0 {
 			// Where the system moved the default, to move it back from

@@ -27,7 +27,7 @@ func saveTrackCover(song music.Track, parent *mygo.Window) (bool, error) {
 	if song.Album.ImageURL == "" {
 		return false, fmt.Errorf("这首歌没有封面")
 	}
-	b, err := fetchCover(song.Album.ImageURL)
+	b, err := fetchCover(music.FullImage(song.Album.ImageURL))
 	if err != nil {
 		return false, fmt.Errorf("无法获取封面：%w", err)
 	}

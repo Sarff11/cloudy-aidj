@@ -3,9 +3,9 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +30,7 @@ var (
 	}
 	createdPodcasts = func(uid int64) ([]music.Show, error) {
 		return accountPodcasts(func(ctx context.Context, p music.Podcasts) ([]music.Show, error) {
-			return p.Created(ctx, strconv.FormatInt(uid, 10))
+			return p.Created(ctx, accountUser(uid))
 		})
 	}
 )
@@ -487,11 +487,46 @@ type podcastTab struct {
 	hotAt   int // how far into NetEase's list the next page starts
 	loading bool
 	err     string
+	// missing says the rest loaded and mine or subs did not: they are asked
+	// for again as the tab next opens.
+	missing bool
+}
+
+// ownPodcasts are the podcasts the listener made and subscribes to, and
+// whether the source answered for each.
+type ownPodcasts struct {
+	mine, subs       []music.Show
+	hasMine, hasSubs bool
+}
+
+// ask asks for those there is no answer for yet.
+func (o *ownPodcasts) ask(uid int64) {
+	answered := func(err error) bool { return err == nil || errors.Is(err, music.ErrUnsupported) }
+	var err error
+	if !o.hasSubs {
+		o.subs, err = subscribedPodcasts()
+		o.hasSubs = answered(err)
+	}
+	if !o.hasMine {
+		o.mine, err = createdPodcasts(uid)
+		o.hasMine = answered(err)
+	}
+}
+
+// own lists o, keeping what was listed where there is no answer.
+func (t *podcastTab) own(o ownPodcasts) {
+	if o.hasSubs {
+		t.subs = o.subs
+	}
+	if o.hasMine {
+		t.mine = o.mine
+	}
+	t.missing = !o.hasSubs || !o.hasMine
 }
 
 func (a *app) loadPodcastTab() {
 	t := a.podcastTab
-	if t.hotPage.loaded || t.loading {
+	if t.hotPage.loaded && !t.missing || t.loading {
 		return
 	}
 	t.loading, t.err = true, ""
@@ -500,21 +535,34 @@ func (a *app) loadPodcastTab() {
 	if signedIn {
 		uid = a.uid()
 	}
+	own := ownPodcasts{hasMine: !signedIn, hasSubs: !signedIn}
+	if t.hotPage.loaded {
+		go func() {
+			own.ask(uid)
+			a.post(func() {
+				t.loading = false
+				t.own(own)
+			})
+		}()
+		return
+	}
 	go func() {
-		var subs, mine []music.Show
-		if signedIn {
-			subs, _ = subscribedPodcasts()
-			mine, _ = createdPodcasts(uid)
-		}
+		own.ask(uid)
 		picks, err1 := recommendedPodcasts()
 		hot, more, err2 := hotPodcasts(programsPage, 0)
+		if err1 == nil || err2 == nil {
+			// The source answers by now: they were asked first, maybe as
+			// the network came back.
+			own.ask(uid)
+		}
 		a.post(func() {
 			t.loading = false
 			if err1 != nil && err2 != nil {
 				t.err = "无法连接" + accountSourceName() + "，请检查网络"
 				return
 			}
-			t.subs, t.picks, t.mine = subs, picks, mine
+			t.own(own)
+			t.picks = picks
 			t.addHot(hot)
 			t.hotPage = paged{loaded: true, more: more && len(hot) > 0}
 			if err2 != nil {

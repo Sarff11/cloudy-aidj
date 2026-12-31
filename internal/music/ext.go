@@ -233,6 +233,10 @@ type Radio interface {
 	// HeartMode is more like song, of the playlist of liked songs,
 	// starting from start.
 	HeartMode(ctx context.Context, song, start, playlist string) ([]Track, error)
+	// Style is a few songs of a style and a language to roam, by the names
+	// docs/plugins.md has for them, either "" for any: different ones each
+	// time, or none. ErrUnsupported is a style the source can't tell.
+	Style(ctx context.Context, style, language string, limit int) ([]Track, error)
 }
 
 // Library is more of the listener's music than every source has.

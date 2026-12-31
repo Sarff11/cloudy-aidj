@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -66,8 +65,8 @@ func (a *app) loadResume() {
 	if err != nil {
 		return
 	}
-	b, err := os.ReadFile(store.Path(path))
-	if err != nil {
+	var b json.RawMessage
+	if store.ReadJSON(store.Path(path), &b) != nil {
 		return
 	}
 	if store.Path(path) == path {
@@ -115,9 +114,13 @@ func (a *app) saveResume() {
 	if err != nil || string(b) == r.saved {
 		return
 	}
-	if store.Save(path, json.RawMessage(b), old) == nil {
-		r.saved = string(b)
-	}
+	was := r.saved
+	r.saved = string(b)
+	recordWrites.save(path, func() {
+		if store.Save(path, json.RawMessage(b), old) != nil {
+			a.notSaved(&r.saved, string(b), was)
+		}
+	})
 }
 
 // pruneSpots drops the places too old to go back to, and those beyond the

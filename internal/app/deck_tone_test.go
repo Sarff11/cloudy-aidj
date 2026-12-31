@@ -197,7 +197,7 @@ func oklabGap(a, b mygostyle.Color) float64 {
 	return math.Sqrt((al-bl)*(al-bl) + (ax-bx)*(ax-bx) + (ay-by)*(ay-by))
 }
 
-// With every page on, the bookmarks, the one that edits too, stay beside
+// With every page on, the bookmarks stay beside
 // the front page: at rest the pages under it no longer reach down past
 // the last (it hung below the card's foot).
 func TestDeckTabsFitThePage(t *testing.T) {
@@ -215,21 +215,78 @@ func TestDeckTabsFitThePage(t *testing.T) {
 	if !ok {
 		t.Fatal("no bookmarks")
 	}
-	edit, ok := tt.Find("编辑台历")
-	if !ok {
-		t.Fatal("no bookmark that edits")
-	}
-	n := 0
+	n, last := 0, first
 	for _, name := range []string{"每日推荐", "风格推荐", "私人 FM", "私人雷达", "听歌周报"} {
-		if _, ok := tt.Find("翻到" + name); ok {
+		if r, ok := tt.Find("翻到" + name); ok {
 			n++
+			if r.Y > last.Y {
+				last = r
+			}
 		}
 	}
 	if n < 5 {
 		t.Fatalf("only %d pages on", n)
 	}
 	foot := first.Y - deckTabTop + dailyHeight
-	if bottom := edit.Y + edit.H; bottom > foot+0.5 {
-		t.Errorf("%d pages: the bookmark that edits ends at %.0f, the page at %.0f", n, bottom, foot)
+	if bottom := last.Y + last.H; bottom > foot+0.5 {
+		t.Errorf("%d pages: the last bookmark ends at %.0f, the page at %.0f", n, bottom, foot)
+	}
+}
+
+// At rest the bookmarks are behind the front page, the margin beside it
+// bare; they come out as the pointer comes over the calendar, stay as it
+// goes over to them, and go back as it leaves.
+func TestDeckTabsComeWithThePointer(t *testing.T) {
+	for _, motion := range []string{"full", "lite", "off"} {
+		t.Run(motion, func(t *testing.T) {
+			a := newTestApp()
+			accentHome(a)
+			a.settings.Motion = motion
+			a.profile = &music.Account{ID: "1", Name: "听众"}
+			tt := ui.NewTester(a.view, 1500, 760)
+			tt.Advance(time.Second)
+			away := ui.Point{X: 5, Y: 5}
+			tt.MoveTo(away)
+			tt.Advance(time.Second)
+			var tab ui.Rect
+			for _, pg := range a.deckPages() {
+				if r, ok := tt.Find("翻到" + deckName(pg)); ok {
+					tab = r
+				}
+			}
+			if tab.W == 0 {
+				t.Fatal("no bookmarks")
+			}
+			// How dark the last bookmark is, out past the page, against the
+			// page beside it.
+			shows := func() bool {
+				img := tt.Image()
+				k := float32(img.Bounds().Dx()) / 1500
+				at := func(x, y float32) int {
+					r, g, b, _ := img.At(int(x*k), int(y*k)).RGBA()
+					return int(r+g+b) / 3 >> 8
+				}
+				x := tab.X + tab.W - deckTabOut - 4
+				return at(x, tab.Y+tab.H+30)-at(x, tab.Y+tab.H/2) > 12
+			}
+			if shows() {
+				t.Fatal("the bookmarks show at rest")
+			}
+			tt.MoveTo(ui.Point{X: tab.X - 200, Y: tab.Y})
+			tt.Advance(time.Second)
+			if !shows() {
+				t.Fatal("the pointer over the calendar brings no bookmarks")
+			}
+			tt.MoveTo(ui.Point{X: tab.X + tab.W - deckTabW/2, Y: tab.Y - deckTabGap/2})
+			tt.Advance(time.Second)
+			if !shows() {
+				t.Error("the pointer between the bookmarks sends them back")
+			}
+			tt.MoveTo(away)
+			tt.Advance(time.Second)
+			if shows() {
+				t.Error("the bookmarks stay out after the pointer left")
+			}
+		})
 	}
 }

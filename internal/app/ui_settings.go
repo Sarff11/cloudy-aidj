@@ -1072,11 +1072,14 @@ func (a *app) themeRows(k *settingsKit) {
 	// The app's icon as it runs: a preview of each, the one chosen
 	// ringed. The listener's own asks for a picture, and for another
 	// once it is the one chosen.
-	where := "任务栏"
-	if runtime.GOOS == "darwin" {
-		where = "程序坞"
+	where := "任务栏和托盘里的图标，跟着浅色、深色换配色"
+	switch {
+	case runtime.GOOS == "darwin":
+		where = "Cloudy 开着时程序坞里的图标，跟着浅色、深色换配色"
+	case canSetShortcutIcon:
+		where = "任务栏、托盘和快捷方式的图标，跟着浅色、深色换配色"
 	}
-	k.row("应用图标", "Cloudy 开着时"+where+"里的图标，跟着浅色、深色换配色；桌面和开始菜单里的快捷方式不变", func() {
+	k.row("应用图标", where, func() {
 		by(func() string { return fmt.Sprint(a.pal.dark, s.IconLook == "custom", a.customIconAt) }, func(string) {
 			dark := a.pal.dark
 			ui.Row().Style(style.Gap(4)).Style(style.Align(style.Center)).Children(func() {

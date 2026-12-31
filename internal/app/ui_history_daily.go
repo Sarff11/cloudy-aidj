@@ -16,8 +16,9 @@ import (
 // historyDaily is what the page has of them: the days, the one picked, and
 // the songs of the days fetched while the page was open.
 type historyDaily struct {
-	forUser int64 // the account the days are of
-	asked   bool  // the days were asked for
+	forUser int64     // the account the days are of
+	asked   bool      // the days were asked for
+	at      time.Time // when they were
 
 	days    []string // newest first, YYYY-MM-DD
 	note    string   // NetEase's words: how many it keeps, or why there are none
@@ -57,17 +58,22 @@ var (
 )
 
 // loadHistoryDays asks for the days NetEase keeps of the listener's daily
-// recommendations, and then for the newest of them, once per account.
+// recommendations, and then for the newest of them: once per account, and
+// again as another day's are out, with Cloudy open overnight.
 func (a *app) loadHistoryDays() {
 	if a.profile == nil {
 		a.hist = historyDaily{}
 		return
 	}
-	if a.hist.asked && a.hist.forUser == a.uid() {
+	h, now := &a.hist, time.Now()
+	same := h.asked && h.forUser == a.uid()
+	if same && !dailyRenewed(h.at, now) {
 		return
 	}
-	h := &a.hist
-	*h = historyDaily{forUser: a.uid(), asked: true}
+	if !same {
+		*h = historyDaily{}
+	}
+	h.forUser, h.asked, h.at = a.uid(), true, now
 	gen := a.accountGen
 	go func() {
 		days, err := historyDates()
@@ -76,12 +82,17 @@ func (a *app) loadHistoryDays() {
 				return
 			}
 			if err != nil {
-				h.daysErr = "历史日推加载失败"
+				if len(h.days) == 0 {
+					h.daysErr = "历史日推加载失败"
+				} else {
+					h.at = time.Time{} // these stay, and are asked for again
+				}
 				return
 			}
+			newest := h.date == "" || len(h.days) > 0 && h.date == h.days[0]
 			h.days = days.Dates
 			h.note = days.Note
-			if h.date == "" && len(h.days) > 0 {
+			if newest && len(h.days) > 0 && h.date != h.days[0] {
 				a.pickHistoryDay(h.days[0])
 			}
 		})

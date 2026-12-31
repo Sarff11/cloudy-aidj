@@ -129,3 +129,15 @@ func TestAccentFrames(t *testing.T) {
 		}
 	}
 }
+
+// An accent this version cannot read is the app's own red.
+func TestUnknownAccent(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	accentHome(a)
+	a.settings.Accent = "auto"
+	ui.NewTester(a.view, 1200, 800).Frame()
+	if got := a.chosenAccent(); got != "" || a.settings.Accent != "auto" {
+		t.Errorf("drawn with %q, kept as %q", got, a.settings.Accent)
+	}
+}

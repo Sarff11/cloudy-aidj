@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,15 +17,17 @@ import (
 )
 
 // Roaming a style plays on through songs of one kind, as the app's radios do,
-// as "style:<label>". NetEase's own scene modes aren't open beyond a few, and
-// need the listener signed in: this goes by the public playlists of the style,
-// best played first, which works for anyone, though not to their taste.
+// as "style:<label>". The account's source gives the songs, by the tags it has
+// for them; for a style it has none for, or a source that does no such thing,
+// they come out of the playlists its search finds.
 
-// A roamStyle is a style to roam: what it is called, what shows on its tile,
-// its verified NetEase SCENE_RCMD subMode (when available for signed-in
-// personalized roaming), and what finds its fallback playlists.
+// A roamStyle is a style to roam: what it is called, what the source knows it
+// as (docs/plugins.md), what shows on its tile, its verified NetEase
+// SCENE_RCMD subMode (when available for signed-in personalized roaming), and
+// what finds its fallback playlists.
 type roamStyle struct {
 	label   string
+	id      string
 	icon    *ui.SVG
 	glyph   string // in place of an icon, for a language
 	words   string
@@ -37,54 +41,54 @@ var roamGroups = []struct {
 	// Languages lead: they are the one group that pairs with every other,
 	// so the style chosen below can be read against them at once.
 	{"语种", []roamStyle{
-		{label: "华语", glyph: "中", words: "华语", subMode: "CHINESE"},
-		{label: "欧美", glyph: "En", words: "欧美", subMode: "ENGLISH"},
-		{label: "粤语", glyph: "粤", words: "粤语", subMode: "YUEYU"},
-		{label: "日语", glyph: "あ", words: "日语", subMode: "JAPANESE"},
-		{label: "K-Pop", glyph: "한", words: "K-Pop", subMode: "K_POP"},
-		{label: "法语", glyph: "Fr", words: "法语"},
-		{label: "全球", icon: iconGlobe, words: "世界音乐", subMode: "GLOBAL"},
+		{label: "华语", id: "chinese", glyph: "中", words: "华语", subMode: "CHINESE"},
+		{label: "欧美", id: "western", glyph: "En", words: "欧美", subMode: "ENGLISH"},
+		{label: "粤语", id: "cantonese", glyph: "粤", words: "粤语", subMode: "YUEYU"},
+		{label: "日语", id: "japanese", glyph: "あ", words: "日语", subMode: "JAPANESE"},
+		{label: "K-Pop", id: "kpop", glyph: "한", words: "K-Pop", subMode: "K_POP"},
+		{label: "法语", id: "french", glyph: "Fr", words: "法语"},
+		{label: "全球", id: "world", icon: iconGlobe, words: "世界音乐", subMode: "GLOBAL"},
 	}},
 	{"心情", []roamStyle{
-		{label: "伤感", icon: iconHeartCrack, words: "伤感", subMode: "NIGHT_EMO"},
-		{label: "放松", icon: iconFlower, words: "放松", subMode: "RELAX"},
-		{label: "欢快", icon: iconParty, words: "欢快", subMode: "CHEERFUL"},
-		{label: "抒情", icon: iconFeather2, words: "抒情", subMode: "LYRICAL"},
-		{label: "治愈", icon: iconSprout, words: "治愈", subMode: "CURE"},
-		{label: "情歌", icon: iconHeart2, words: "情歌", subMode: "ROMANTIC"},
-		{label: "励志", icon: iconFlame, words: "励志", subMode: "INSPIRATIONAL"},
-		{label: "经典", icon: iconTape, words: "经典 老歌", subMode: "JINGDIAN"},
+		{label: "伤感", id: "sad", icon: iconHeartCrack, words: "伤感", subMode: "NIGHT_EMO"},
+		{label: "放松", id: "relax", icon: iconFlower, words: "放松", subMode: "RELAX"},
+		{label: "欢快", id: "happy", icon: iconParty, words: "欢快", subMode: "CHEERFUL"},
+		{label: "抒情", id: "lyrical", icon: iconFeather2, words: "抒情", subMode: "LYRICAL"},
+		{label: "治愈", id: "healing", icon: iconSprout, words: "治愈", subMode: "CURE"},
+		{label: "情歌", id: "love", icon: iconHeart2, words: "情歌", subMode: "ROMANTIC"},
+		{label: "励志", id: "uplifting", icon: iconFlame, words: "励志", subMode: "INSPIRATIONAL"},
+		{label: "经典", id: "classic", icon: iconTape, words: "经典 老歌", subMode: "JINGDIAN"},
 	}},
 	{"场景", []roamStyle{
-		{label: "运动", icon: iconDumbbell, words: "运动 跑步", subMode: "EXERCISE"},
-		{label: "助眠", icon: iconMoonStar, words: "助眠", subMode: "SLEEP_HELP"},
-		{label: "专注", icon: iconBook, words: "专注 学习", subMode: "FOCUS"},
-		{label: "下雨天", icon: iconUmbrella, words: "下雨天", subMode: "RAINY"},
-		{label: "打游戏", icon: iconGamepad, words: "打游戏", subMode: "GAMES"},
-		{label: "出行", icon: iconCar, words: "出行 自驾", subMode: "COMMUTE"},
-		{label: "洗澡", icon: iconBath, words: "洗澡"},
-		{label: "咖啡馆", icon: iconCoffee, words: "咖啡馆", subMode: "COFFEE_SHOP"},
-		{label: "舞蹈", icon: iconSteps, words: "舞蹈", subMode: "DANCE"},
-		{label: "影视", icon: iconClapper, words: "影视金曲", subMode: "YINGSHI"},
+		{label: "运动", id: "sport", icon: iconDumbbell, words: "运动 跑步", subMode: "EXERCISE"},
+		{label: "助眠", id: "sleep", icon: iconMoonStar, words: "助眠", subMode: "SLEEP_HELP"},
+		{label: "专注", id: "focus", icon: iconBook, words: "专注 学习", subMode: "FOCUS"},
+		{label: "下雨天", id: "rainy", icon: iconUmbrella, words: "下雨天", subMode: "RAINY"},
+		{label: "打游戏", id: "gaming", icon: iconGamepad, words: "打游戏", subMode: "GAMES"},
+		{label: "出行", id: "travel", icon: iconCar, words: "出行 自驾", subMode: "COMMUTE"},
+		{label: "洗澡", id: "shower", icon: iconBath, words: "洗澡"},
+		{label: "咖啡馆", id: "cafe", icon: iconCoffee, words: "咖啡馆", subMode: "COFFEE_SHOP"},
+		{label: "舞蹈", id: "dance", icon: iconSteps, words: "舞蹈", subMode: "DANCE"},
+		{label: "影视", id: "screen", icon: iconClapper, words: "影视金曲", subMode: "YINGSHI"},
 	}},
 	{"曲风", []roamStyle{
-		{label: "R&B", icon: iconMicVocal, words: "R&B", subMode: "RHYTHM_BLUES"},
-		{label: "说唱", icon: iconMic, words: "说唱", subMode: "RAP"},
-		{label: "电音", icon: iconWave, words: "电音", subMode: "ELECTRONIC"},
-		{label: "摇滚", icon: iconZap, words: "摇滚", subMode: "ROCK"},
-		{label: "民谣", icon: iconGuitar, words: "民谣", subMode: "FOLK"},
-		{label: "国风", icon: iconFan, words: "国风", subMode: "GUOFENG"},
-		{label: "轻音乐", icon: iconLeaf, words: "轻音乐", subMode: "LIGHT"},
-		{label: "古典", icon: iconPiano, words: "古典"},
-		{label: "爵士", icon: iconWine, words: "爵士", subMode: "JAZZ"},
-		{label: "蓝调", icon: iconCloudMoon, words: "蓝调", subMode: "BLUE"},
-		{label: "慢摇 DJ", icon: iconDisc, words: "慢摇 DJ"},
-		{label: "二次元", icon: iconWand, words: "二次元", subMode: "ACG"},
-		{label: "拉丁", icon: iconSun, words: "拉丁", subMode: "LATIN"},
-		{label: "放克", icon: iconRadioOld, words: "放克 Funk"},
-		{label: "乡村乐", icon: iconWheat, words: "乡村", subMode: "COUNTRY"},
-		{label: "音乐剧", icon: iconDrama, words: "音乐剧", subMode: "MUSICAL"},
-		{label: "宝藏原创", icon: iconGem, words: "宝藏 原创"},
+		{label: "R&B", id: "rnb", icon: iconMicVocal, words: "R&B", subMode: "RHYTHM_BLUES"},
+		{label: "说唱", id: "rap", icon: iconMic, words: "说唱", subMode: "RAP"},
+		{label: "电音", id: "electronic", icon: iconWave, words: "电音", subMode: "ELECTRONIC"},
+		{label: "摇滚", id: "rock", icon: iconZap, words: "摇滚", subMode: "ROCK"},
+		{label: "民谣", id: "folk", icon: iconGuitar, words: "民谣", subMode: "FOLK"},
+		{label: "国风", id: "guofeng", icon: iconFan, words: "国风", subMode: "GUOFENG"},
+		{label: "轻音乐", id: "light", icon: iconLeaf, words: "轻音乐", subMode: "LIGHT"},
+		{label: "古典", id: "classical", icon: iconPiano, words: "古典"},
+		{label: "爵士", id: "jazz", icon: iconWine, words: "爵士", subMode: "JAZZ"},
+		{label: "蓝调", id: "blues", icon: iconCloudMoon, words: "蓝调", subMode: "BLUE"},
+		{label: "慢摇 DJ", id: "dj", icon: iconDisc, words: "慢摇 DJ"},
+		{label: "二次元", id: "anime", icon: iconWand, words: "二次元", subMode: "ACG"},
+		{label: "拉丁", id: "latin", icon: iconSun, words: "拉丁", subMode: "LATIN"},
+		{label: "放克", id: "funk", icon: iconRadioOld, words: "放克 Funk"},
+		{label: "乡村乐", id: "country", icon: iconWheat, words: "乡村", subMode: "COUNTRY"},
+		{label: "音乐剧", id: "musical", icon: iconDrama, words: "音乐剧", subMode: "MUSICAL"},
+		{label: "宝藏原创", id: "original", icon: iconGem, words: "宝藏 原创"},
 	}},
 }
 
@@ -131,42 +135,67 @@ func styleWords(label string) string {
 	return label
 }
 
-// How a style goes on: from one playlist at a time, a few songs at a time, of
-// the best played it finds.
+// How a style goes on: a few songs at a time, out of what the source gave, or
+// out of a few playlists at once, some songs of each.
 const (
-	roamPlaylists = 12
+	roamPlaylists = 30
 	roamBatch     = 8
+	roamMix       = 3
 )
 
 // roamer deals the songs of styles out of their playlists, on the goroutines
 // radios load on.
 type roamer struct {
 	mu      sync.Mutex
+	turns   map[string]*sync.Mutex      // held while a style is dealt from
 	pools   map[string][]music.Playlist // the playlists found for a style
-	dealing map[string][]music.Track    // what is left of the one it is on
+	dealing map[string][]music.Track    // what is left of the songs it has
 	played  map[music.Ref]bool          // songs dealt, none twice
+	listed  map[string]bool             // styles the source can't tell, by source and label
 }
 
-// next returns a few songs of a style that haven't played.
-func (r *roamer) next(label string) ([]music.Track, error) {
+// turn is what is held while label is dealt from, network and all: mu is
+// not, for a style chosen next not to wait for one already left.
+func (r *roamer) turn(label string) *sync.Mutex {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.pools == nil {
 		r.pools, r.dealing, r.played = map[string][]music.Playlist{}, map[string][]music.Track{}, map[music.Ref]bool{}
 	}
-	for tries := 0; tries < 4; tries++ {
-		var out []music.Track
-		left := r.dealing[label]
-		for len(left) > 0 && len(out) < roamBatch {
-			tr := left[0]
-			left = left[1:]
-			if !r.played[tr.Ref()] && !tr.Unavailable {
-				r.played[tr.Ref()] = true
-				out = append(out, tr)
-			}
+	if r.turns == nil {
+		r.turns = map[string]*sync.Mutex{}
+	}
+	if r.turns[label] == nil {
+		r.turns[label] = &sync.Mutex{}
+	}
+	return r.turns[label]
+}
+
+// deal takes a few songs of label out of those it has.
+func (r *roamer) deal(label string) []music.Track {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []music.Track
+	left := r.dealing[label]
+	for len(left) > 0 && len(out) < roamBatch {
+		tr := left[0]
+		left = left[1:]
+		if !r.played[tr.Ref()] && !tr.Unavailable {
+			r.played[tr.Ref()] = true
+			out = append(out, tr)
 		}
-		r.dealing[label] = left
-		if len(out) > 0 {
+	}
+	r.dealing[label] = left
+	return out
+}
+
+// next returns a few songs of a style that haven't played.
+func (r *roamer) next(label string) ([]music.Track, error) {
+	turn := r.turn(label)
+	turn.Lock()
+	defer turn.Unlock()
+	for tries := 0; tries < 4; tries++ {
+		if out := r.deal(label); len(out) > 0 {
 			return out, nil
 		}
 		if err := r.refill(label); err != nil {
@@ -176,30 +205,158 @@ func (r *roamer) next(label string) ([]music.Track, error) {
 	return nil, errors.New("style: no songs left")
 }
 
-// refill opens another of the style's playlists, shuffled: more often one of
-// the best played.
+// refill gets more songs of a style: from the source, or from playlists when
+// it finds none that haven't played. It is asked again the next time, unless
+// it can't tell the style at all.
 func (r *roamer) refill(label string) error {
+	from := accountSource() + ":" + label
+	r.mu.Lock()
+	listed := r.listed[from]
+	r.mu.Unlock()
+	if !listed {
+		songs, err := styleSongs(styleIDs(label))
+		r.mu.Lock()
+		songs = slices.DeleteFunc(songs, func(t music.Track) bool { return r.played[t.Ref()] || t.Unavailable })
+		if len(songs) > 0 {
+			r.dealing[label] = songs
+		} else if errors.Is(err, music.ErrUnsupported) {
+			if r.listed == nil {
+				r.listed = map[string]bool{}
+			}
+			r.listed[from] = true
+		}
+		r.mu.Unlock()
+		if len(songs) > 0 {
+			return nil
+		}
+	}
+	return r.refillFromPlaylists(label)
+}
+
+// refillFromPlaylists opens a few of the style's playlists, more often of the
+// best played, and mixes some songs of each: one playlist that isn't of the
+// style, whatever its name says, is then a few songs and not hours of them.
+func (r *roamer) refillFromPlaylists(label string) error {
+	r.mu.Lock()
 	pool := r.pools[label]
+	r.mu.Unlock()
+	remixes := roamsRemixes(label)
 	if len(pool) == 0 {
 		res, err := searchStylePlaylists(styleWords(label))
 		if err != nil {
 			return err
 		}
-		if pool = res.Playlists; len(pool) == 0 {
+		pool = slices.DeleteFunc(slices.Clone(res.Playlists), func(p music.Playlist) bool { return offStyle(p.Name, remixes) })
+		if len(pool) == 0 {
 			return errors.New("style: no playlists")
 		}
 	}
-	at := min(rand.IntN(len(pool)), rand.IntN(len(pool)))
-	pl := pool[at]
-	r.pools[label] = append(pool[:at:at], pool[at+1:]...)
-	detail, err := fetchPlaylist(listRef(&pl))
-	if err != nil {
-		return err
+	var picked []music.Playlist
+	for len(pool) > 0 && len(picked) < roamMix {
+		at := min(rand.IntN(len(pool)), rand.IntN(len(pool)))
+		picked = append(picked, pool[at])
+		pool = append(pool[:at:at], pool[at+1:]...)
 	}
-	songs := slices.Clone(detail.Tracks)
+	r.mu.Lock()
+	r.pools[label] = pool
+	r.mu.Unlock()
+	mixed, errs := make([][]music.Track, len(picked)), make([]error, len(picked))
+	var wg sync.WaitGroup
+	for i := range picked {
+		wg.Go(func() {
+			detail, err := fetchPlaylist(listRef(&picked[i]))
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			mixed[i] = r.some(detail.Tracks, remixes)
+		})
+	}
+	wg.Wait()
+	// Playlists of a kind share songs, one singer's or another's.
+	names := map[string]bool{}
+	songs := slices.DeleteFunc(slices.Concat(mixed...), func(t music.Track) bool {
+		had := names[t.Name]
+		names[t.Name] = true
+		return had
+	})
+	if len(songs) == 0 {
+		return errors.Join(errs...)
+	}
 	rand.Shuffle(len(songs), func(i, j int) { songs[i], songs[j] = songs[j], songs[i] })
+	r.mu.Lock()
 	r.dealing[label] = songs
+	r.mu.Unlock()
 	return nil
+}
+
+// some is a few songs of a playlist that haven't played, at random, or none
+// when many of its songs are remixes and the style isn't: the rest are then
+// likely to be too, without saying so.
+func (r *roamer) some(tracks []music.Track, remixes bool) []music.Track {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var songs []music.Track
+	off := 0
+	for _, t := range tracks {
+		if offStyle(t.Name, remixes) {
+			off++
+		} else if !r.played[t.Ref()] && !t.Unavailable {
+			songs = append(songs, t)
+		}
+	}
+	if off*5 > len(tracks) {
+		return nil
+	}
+	rand.Shuffle(len(songs), func(i, j int) { songs[i], songs[j] = songs[j], songs[i] })
+	return songs[:min(len(songs), roamBatch)]
+}
+
+var (
+	remixName   = regexp.MustCompile(`(?i)\bdj\b|dj版|\p{Han}dj|dj\p{Han}|remix|慢摇|车载|重低音|弹鼓|鼓版|phonk|hardstyle|加速版|降调|0\.\d+x|slowed|sped up|nightcore`)
+	backingName = regexp.MustCompile(`(?i)伴奏|\bbeats?\b|儿歌|宝宝|铃声|asmr`)
+)
+
+// offStyle reports whether the name of a song or a playlist says that it
+// isn't what a style is roamed for: a remix, but for the styles of them, or
+// something that only goes with singing, or with children.
+func offStyle(name string, remixes bool) bool {
+	return backingName.MatchString(name) || !remixes && remixName.MatchString(name)
+}
+
+// roamsRemixes reports whether remixes are of the style.
+func roamsRemixes(label string) bool {
+	style, _ := styleIDs(label)
+	return slices.Contains([]string{"dj", "electronic", "dance"}, style)
+}
+
+// styleIDs is what the source knows the style and the language of a radio as.
+func styleIDs(label string) (style, language string) {
+	for _, part := range strings.Split(label, "|") {
+		for _, g := range roamGroups {
+			for _, s := range g.styles {
+				if s.label != part {
+					continue
+				}
+				if isRoamLanguage(part) {
+					language = s.id
+				} else {
+					style = s.id
+				}
+			}
+		}
+	}
+	return
+}
+
+// styleSongs asks the account's source for songs of a style and a language;
+// tests replace it.
+var styleSongs = func(style, language string) (ts []music.Track, err error) {
+	err = accountRadio(func(ctx context.Context, r music.Radio) (err error) {
+		ts, err = r.Style(ctx, style, language, roamBatch)
+		return err
+	})
+	return ts, err
 }
 
 // searchStylePlaylists finds the playlists of a style's words, at the

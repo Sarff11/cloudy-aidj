@@ -939,7 +939,7 @@ func (a *app) weekFacts(r *weekReport, now time.Time) {
 	a.weekGrid("facts", 220, 4, func() {
 		if r.late != nil {
 			t := r.late.at().In(time.Local)
-			a.weekFact("late", iconMoonStar, "最晚的一次", fmt.Sprintf("周%s %02d:%02d", weekdays[weekdayOf(t)], t.Hour(), t.Minute()), "还在听《"+r.late.Track.Name+"》")
+			a.weekFact("late", iconMoonStar, "最晚的一次", fmt.Sprintf("周%s %02d:%02d", weekdays[t.Weekday()], t.Hour(), t.Minute()), "还在听《"+r.late.Track.Name+"》")
 		}
 		if r.loop.Plays >= 2 {
 			a.weekFact("loop", iconRepeat, "一天里循环最多", r.loop.Track.Name, fmt.Sprintf("周%s听了 %d 次", weekdays[weekdayOf(r.loopDay)], r.loop.Plays))
@@ -1000,7 +1000,7 @@ func (a *app) allListenPage() {
 	type data struct {
 		gen, songs, days, ranked int
 		first                    string
-		loading                  bool
+		loading, failed          bool
 		today                    time.Time
 	}
 	a.toolRows(tracks, true, func() {
@@ -1008,7 +1008,7 @@ func (a *app) allListenPage() {
 		by(func() data {
 			a.loadAllListening()
 			l := a.ledger()
-			k := data{gen: l.gen, songs: l.total.Songs, days: l.total.Days, ranked: len(l.all), loading: l.allLoading, today: dayStartOf(time.Now())}
+			k := data{gen: l.gen, songs: l.total.Songs, days: l.total.Days, ranked: len(l.all), loading: l.allLoading, failed: l.allFailed, today: dayStartOf(time.Now())}
 			if len(l.all) > 0 {
 				k.first = l.all[0].Track.ID
 			}
@@ -1031,15 +1031,16 @@ func (a *app) allListenPage() {
 // allFigures is NetEase's total, with the next round number, and the
 // ledger's figures.
 func (a *app) allFigures(l *listenState, days map[int64]int, now time.Time) {
-	secs, songs := 0, map[string]bool{}
+	secs, songs, weeks := 0, map[string]bool{}, map[int64]int{}
 	for i := range l.plays {
 		secs += l.plays[i].Secs
+		weeks[weekStartOf(l.plays[i].at()).Unix()] += l.plays[i].Secs
 		songs[playKey(&l.plays[i].Track.Track)] = true
 	}
 	var best time.Time
 	bestSecs := 0
 	for _, w := range listenWeeks(l.plays, now) {
-		if n := a.report(w).secs; n > bestSecs {
+		if n := weeks[w.Unix()]; n > bestSecs {
 			best, bestSecs = w, n
 		}
 	}
@@ -1052,8 +1053,12 @@ func (a *app) allFigures(l *listenState, days map[int64]int, now time.Time) {
 		ui.Column().Key("hero").Style(s.Padding(22, 24), s.Radius(20), s.Gap(10), s.Background(pal.accent), s.TextColor(pal.onAccent), s.Justify(s.Center)).Children(func() {
 			ui.Text("这个账号在"+accountSourceName()+"累计听过").Style(s.FontSize(13), s.Opacity(0.85))
 			total := l.total.Songs
-			if total == 0 {
-				ui.Text("正在读取…").Style(s.FontSize(28), s.FontWeight(700))
+			if total == 0 && (l.allLoading || l.allFailed) {
+				word := "正在读取…"
+				if !l.allLoading {
+					word = "没有读到"
+				}
+				ui.Text(word).Style(s.FontSize(28), s.FontWeight(700))
 				return
 			}
 			ui.Row().Style(s.Gap(6), s.Align(s.End)).Children(func() {

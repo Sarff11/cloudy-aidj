@@ -24,6 +24,8 @@ jobs:
   build:
     name: macOS (Intel runner)
     runs-on: macos-15-intel
+    # Holds the signing key, and waits for the owner to approve the run.
+    environment: release
     timeout-minutes: 30
     env:
       TAG: ${{ inputs.tag || github.ref_name }}

@@ -45,7 +45,7 @@ func mp4Atoms(r io.ReaderAt, off, end int64) []mp4Atom {
 			}
 			size, head = int64(binary.BigEndian.Uint64(h[8:16])), 16
 		}
-		if size < head || off+size > end {
+		if size < head || size > end-off {
 			break
 		}
 		out = append(out, mp4Atom{typ: string(h[4:8]), body: off + head, size: size - head})
@@ -224,9 +224,12 @@ func readDFF(r io.ReaderAt, size int64, s *Song) {
 		}
 		id, n := string(ch[:4]), int64(binary.BigEndian.Uint64(ch[4:12]))
 		body := off + 12
+		if n < 0 {
+			break // more than a file can hold
+		}
 		switch id {
 		case "PROP":
-			for p := body + 4; p+12 <= body+n; {
+			for p, end := body+4, body+min(n, size-body); p+12 <= end; {
 				var sub [16]byte
 				if _, err := r.ReadAt(sub[:], p); err != nil {
 					break
@@ -238,10 +241,16 @@ func readDFF(r io.ReaderAt, size int64, s *Song) {
 				case "CHNL":
 					channels = int(binary.BigEndian.Uint16(sub[12:14]))
 				}
+				if sn < 0 || sn > end-p {
+					break
+				}
 				p += 12 + sn + sn&1
 			}
 		case "DSD ":
 			data = n
+		}
+		if n > size-body {
+			break
 		}
 		off = body + n + n&1
 	}

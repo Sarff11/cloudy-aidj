@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/player"
 )
 
 // The details of what plays open the effects; a preset turns them on with
@@ -87,5 +88,21 @@ func TestEffectsFrames(t *testing.T) {
 			f.Close()
 		}
 		_ = i
+	}
+}
+
+// A preset chosen is the whole of its sound, as it is chosen by itself: no
+// knob stays where it was. The room and where the sound comes from do.
+func TestPresetSetsEveryKnob(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	for _, p := range effectPresets {
+		a.settings.Effects = player.Effects{Treble: 0.6, Depth: 0.5, Bass: 0.4, Room: "room", Spatial: player.Spatial8D, Orbit: 0.3}
+		a.usePreset(p)
+		want := presetEffects(p)
+		want.Room, want.Spatial, want.Orbit = "room", player.Spatial8D, 0.3
+		if a.settings.Effects != want {
+			t.Errorf("%s: %+v, want %+v", p.id, a.settings.Effects, want)
+		}
 	}
 }

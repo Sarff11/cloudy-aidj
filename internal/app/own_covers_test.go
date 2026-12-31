@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/nya-owo/cloudy/internal/download"
 	"github.com/nya-owo/cloudy/internal/music"
@@ -84,5 +85,85 @@ func TestOwnCoverForPlaylist(t *testing.T) {
 	a.resetOwnCover(ownPlaylistKey(neteaseRef(42)), "")
 	if a.playlistCover(neteaseRef(42), pl) != "https://p1.music.126.net/x.jpg" {
 		t.Fatal("not back to NetEase's")
+	}
+}
+
+// The picture a cover had goes only once the files that named it are written:
+// a crash in between left covers with no picture.
+func TestOwnCoverGoesAfterItsRecord(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	dir := t.TempDir()
+	a.settings.path = filepath.Join(dir, "settings.json")
+	key := ownPlaylistKey(neteaseRef(42))
+	if err := a.setOwnCover(key, "", testPNG(t), ".png"); err != nil {
+		t.Fatal(err)
+	}
+	was := a.ownCoverMap()[key].Path
+	recordWrites.now = false
+	defer func() { recordWrites.now = true }()
+	held := make(chan struct{})
+	recordWrites.save("slow", func() { <-held })
+	if err := a.setOwnCover(key, "", testPNG(t), ".png"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(was); err != nil {
+		t.Error("the picture went before the record naming the new one was written:", err)
+	}
+	close(held)
+	recordWrites.finish(time.Minute)
+	if _, err := os.Stat(was); err == nil {
+		t.Error("the picture stayed")
+	}
+	if _, err := os.Stat(a.ownCoverMap()[key].Path); err != nil {
+		t.Error(err)
+	}
+}
+
+// A cover changed for the song playing shows there, in the queue and among
+// the songs played too, none left with one that is gone.
+func TestOwnCoverWhileItPlays(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	dir := t.TempDir()
+	useRecords(t, dir)
+	defer swapPath(&listenDir, filepath.Join(dir, "listening"))()
+	a.settings.path = filepath.Join(dir, "settings.json")
+	path := filepath.Join(dir, "a.mp3")
+	os.WriteFile(path, []byte("audio"), 0o644)
+	song := fixtureTrack(-1, music.Track{Name: "A", LocalPath: path, Album: music.Album{ImageURL: "C:/embedded.jpg"}})
+	other := fixtureTrack(-2, music.Track{Name: "B", LocalPath: filepath.Join(dir, "b.mp3"), Album: music.Album{ImageURL: "C:/b.jpg"}})
+	a.dl.items = []download.Item{{Path: path, Track: song}}
+	a.pl.Cue([]music.Track{song, other})
+	a.recent.loaded = true
+	a.recent.played = []playedSong{{Track: saved(song)}, {Track: saved(other)}}
+	a.keepPlay(listenEntry{Track: saved(song), At: time.Now().UnixMilli(), Secs: 50})
+	key := ownSongKey(path)
+	check := func(step string) {
+		t.Helper()
+		want := a.dl.items[0].Track.Album.ImageURL
+		if kept, _ := readLedger(a.listenAccount()); len(kept) != 1 || kept[0].Track.Album.ImageURL != want {
+			t.Errorf("%s: the listening ledger has %+v, want %q", step, kept, want)
+		}
+		if got := []string{a.pl.Current().Album.ImageURL, a.pl.Queue()[0].Album.ImageURL, a.recent.played[0].Track.Album.ImageURL}; got[0] != want || got[1] != want || got[2] != want {
+			t.Errorf("%s: shows %q, want %q", step, got, want)
+		}
+		if a.pl.Queue()[1].Album.ImageURL != "C:/b.jpg" || a.recent.played[1].Track.Album.ImageURL != "C:/b.jpg" {
+			t.Errorf("%s: the other song's cover changed", step)
+		}
+	}
+	for _, step := range []string{"changed", "changed again"} {
+		if err := a.setOwnCover(key, path, testPNG(t), ".png"); err != nil {
+			t.Fatal(err)
+		}
+		check(step)
+		if _, err := os.Stat(a.pl.Current().Album.ImageURL); err != nil {
+			t.Errorf("%s: %v", step, err)
+		}
+	}
+	a.resetOwnCover(key, path)
+	check("reset")
+	if left, _ := os.ReadDir(a.ownCoversDir()); len(left) > 0 {
+		t.Errorf("%d pictures left", len(left))
 	}
 }

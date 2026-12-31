@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/player"
 	"github.com/nya-owo/cloudy/internal/plugin"
 	"github.com/nya-owo/cloudy/internal/testmusic"
 )
@@ -238,5 +241,28 @@ func TestLoginWindowAccount(t *testing.T) {
 	settle(tt)
 	if a.login.leaving {
 		t.Error("cancel didn't")
+	}
+}
+
+// The cover for the media controls is asked of a plugin's source at the size
+// it is shown at, or as it is there: the size's place never goes out as it is.
+func TestPluginCoverSize(t *testing.T) {
+	freshStates(t)
+	a := newTestApp()
+	loadPlugin(t, a, `{"id":"covers","name":"封面","version":"1.0.0"}`, `export const search = () => ({tracks: []});`)
+	asked := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked <- r.URL.RequestURI() }))
+	defer srv.Close()
+	size := player.CoverSize.Load()
+	defer player.CoverSize.Store(size)
+	song := music.Track{Source: "covers", ID: "1", Album: music.Album{ImageURL: srv.URL + "/a.jpg?param={size}y{size}"}}
+	for px, want := range map[int32]string{600: "/a.jpg?param=600y600", 0: "/a.jpg"} {
+		player.CoverSize.Store(px)
+		if _, err, ok := pluginCover(song); err != nil || !ok {
+			t.Fatal(err, ok)
+		}
+		if got := <-asked; got != want {
+			t.Errorf("at %d asked for %s, want %s", px, got, want)
+		}
 	}
 }

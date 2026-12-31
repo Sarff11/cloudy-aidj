@@ -2,6 +2,8 @@ module github.com/nya-owo/cloudy
 
 go 1.27.3
 
+toolchain go1.27.5
+
 tool github.com/egoist/mygo/cmd/mygo
 
 require (
@@ -39,6 +41,6 @@ require (
 	golang.org/x/net v0.59.0 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/nya-owo/mygo v0.7.5-0.20261228203554-3afb8f89deca
+replace github.com/egoist/mygo => github.com/nya-owo/mygo v0.7.5-0.20261230213603-321d51013de6
 
 replace github.com/egoist/mygo/drive => ./drive

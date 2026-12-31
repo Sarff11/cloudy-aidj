@@ -113,6 +113,14 @@ func readImageBytes(r io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+// Local reports whether raw names a file of the listener's, read without the
+// network.
+func Local(raw string) bool {
+	raw, _ = LocalSize(raw)
+	_, ok := localPath(raw)
+	return ok
+}
+
 // localPath returns the file raw names, if it names one rather than a
 // picture on the image CDN.
 func localPath(raw string) (string, bool) {

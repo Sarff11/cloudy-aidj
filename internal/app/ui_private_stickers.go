@@ -421,8 +421,10 @@ func (a *app) sendPrivateSticker(chat *privateChat, sticker music.Sticker, at ti
 		return
 	}
 	d.stickers.open, chat.sending = false, true
-	account, epoch, ctx, client := a.accountGen, d.epoch, d.ctx, d.client
+	account, epoch, client := a.accountGen, d.epoch, d.client
+	ctx, cancel := d.sendContext()
 	go func() {
+		defer cancel()
 		err := client.Send(ctx, id, music.Outgoing{Kind: "sticker", Sticker: &sticker})
 		a.post(func() { a.privateStickerAnswered(account, epoch, id, err) })
 	}()
@@ -430,6 +432,7 @@ func (a *app) sendPrivateSticker(chat *privateChat, sticker music.Sticker, at ti
 
 func (a *app) privateStickerAnswered(account, epoch int, id string, err error) {
 	if !a.privateRequestCurrent(account, epoch) {
+		a.privateSentClosed(account, id, err)
 		return
 	}
 	chat := a.dm.chats[id]

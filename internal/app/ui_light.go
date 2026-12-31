@@ -1,7 +1,6 @@
 package app
 
 import (
-	"math"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -13,15 +12,16 @@ import (
 // Now Playing's glow (settings.NpLight), kept as faint as iOS keeps its
 // light: what is lit reads by the dark around it, and little more is added.
 // The line sung has a soft aura as far as it has been sung, a word held for
-// a second or more swells and settles as Apple Music's do, and a bar has a
+// a second or more lights as its letters move (lyric_held.go), and a bar has a
 // haze around what fills it.
 
 // How strongly a line sung and a bar glow, in the alpha of their light.
 const (
-	lineAura  = 0.62 // a line
-	barHaze   = 0.16 // what fills a bar
-	barHead   = 0.22 // a bar's head
-	wordSwell = 0.45 // a word held, at the height of it
+	lineAura = 0.62 // a line
+	barHaze  = 0.16 // what fills a bar
+	barHead  = 0.22 // a bar's head
+	heldNear = 0.48 // a letter held, close about it
+	heldWide = 1.0  // and further out
 )
 
 // wordLit returns how much of word wd has been sung at pos, from 0 to 1.
@@ -29,50 +29,15 @@ func wordLit(wd lyrics.Word, pos time.Duration) float32 {
 	return clamp01(float32((pos - wd.Start).Seconds() / max(0.05, (wd.End-wd.Start).Seconds())))
 }
 
-// wordHeld returns how much word wd swells at pos, from 0: as AMLL, which
-// follows Apple Music's lyrics, has it. Only a word held a second or more
-// does, the more the longer it is held, and the last of a line the most: up
-// as it begins, and back to nothing by its end, so that a line at rest and
-// the many short words of one have no swell at all.
-func wordHeld(wd lyrics.Word, last bool, pos time.Duration) float32 {
-	held := (wd.End - wd.Start).Seconds()
-	if held < 1 {
-		return 0
-	}
-	v := held / 3
-	if v > 1 {
-		v = math.Sqrt(v)
-	} else {
-		v = v * v * v
-	}
-	v *= 0.5
-	span := held
-	if last {
-		v *= 1.5
-		span *= 1.2
-	}
-	t := (pos - wd.Start).Seconds() / span
-	if t <= 0 || t >= 1 {
-		return 0
-	}
-	// Quickly up to the middle, and slowly down.
-	if t < 0.5 {
-		u := 1 - t*2
-		return float32(min(v, 0.8) * (1 - u*u))
-	}
-	u := (t - 0.5) * 2
-	return float32(min(v, 0.8) * (1 - u*u*(3-2*u)))
-}
-
 // lineGlow is the line sung again in light, blurred around it, as far as it
 // has been sung where it has words, lit as the line is (paintLineSung) and
-// none of it past the singing, for nothing to glow ahead of the singer; a
-// word held swells in it (wordHeld).
+// none of it past the singing, for nothing to glow ahead of the singer; the
+// letters of a word held light more.
 // lineGlowWide is the widest blur of a line's glow, in sizes of its type:
 // that of a line with no word times, wider than either light of one with.
 const lineGlowWide = 0.22
 
-func (a *app) lineGlow(l lyrics.Line, st linesStyle) {
+func (a *app) lineGlow(l lyrics.Line, next time.Duration, st linesStyle) {
 	gain := a.glowGain()
 	aura := lineAura * gain
 	if len(l.Words) == 0 {
@@ -90,22 +55,21 @@ func (a *app) lineGlow(l lyrics.Line, st linesStyle) {
 	// only, gone a word or so behind it. Both fade once the line is sung.
 	// A wide light lingering behind lit the words sung as a slab, a
 	// rectangle of light cut off where the singing was (test.42).
-	a.glowLayer(l, st, glowLayer{blur: 0.08, alpha: aura * 0.85, trail: 1.6, rest: 0.22, swell: gain})
-	a.glowLayer(l, st, glowLayer{blur: 0.18, alpha: aura * 0.35, trail: 0.9, rest: 0, swell: gain * 0.6})
+	a.glowLayer(l, next, st, glowLayer{blur: 0.08, alpha: aura * 0.85, trail: 1.6, rest: 0.22, held: heldNear * gain})
+	a.glowLayer(l, next, st, glowLayer{blur: 0.18, alpha: aura * 0.35, trail: 0.9, rest: 0, held: heldWide * gain})
 }
 
 // A glowLayer is one light of a line's glow: blurred blur sizes, alpha at
 // the singing, fading behind it to rest of that over about trail sizes,
-// and a word held swelling it by swell.
+// and the letters of a word held as much as held more.
 type glowLayer struct {
-	blur, alpha, trail, rest, swell float32
+	blur, alpha, trail, rest, held float32
 }
 
 // lineAfter is how long a line's glow takes to fade once it is sung.
 const lineAfter = 900 * time.Millisecond
 
-func (a *app) glowLayer(l lyrics.Line, st linesStyle, g glowLayer) {
-
+func (a *app) glowLayer(l lyrics.Line, next time.Duration, st linesStyle, g glowLayer) {
 	ui.Box().Style(fills).Blur(st.size * g.blur).PassThrough(true).Draw(func(p *ui.Painter, r ui.Rect) {
 		lay, row, x, pos, i := a.sweepLaidIn(p, r, l, st)
 		if i < 0 {
@@ -123,28 +87,19 @@ func (a *app) glowLayer(l lyrics.Line, st linesStyle, g glowLayer) {
 				alpha *= 1 - smoothstep(0, 1, float32(past)/float32(lineAfter))
 			}
 		}
-		if alpha <= 0.002 {
-			return
-		}
 		glow := a.glowColor
-		sp := sweepPaint{dim: glow.Alpha(0), bright: glow.Alpha(min(alpha, 1)), swellRow: -1, feather: feather,
-			trail: g.trail * st.size, rest: g.rest}
-		if l.Timed {
-			if v := wordSwell * g.swell * wordHeld(l.Words[i], i == len(l.Words)-1, pos); v > 0 && len(lay.words[i]) > 0 {
-				segs := lay.words[i]
-				sp.swellRow, sp.swellX0, sp.swellX1, sp.swell = segs[0].row, segs[0].x0, segs[0].x1, v
-				for _, s := range segs[1:] {
-					if s.row == segs[0].row {
-						sp.swellX0, sp.swellX1 = min(sp.swellX0, s.x0), max(sp.swellX1, s.x1)
-					}
-				}
-			}
-		}
+		sp := sweepPaint{dim: glow.Alpha(0), bright: glow.Alpha(min(alpha, 1)), feather: feather, trail: g.trail * st.size, rest: g.rest,
+			held: lay.heldPoses(l, next, pos, st.size, a.heldMotion(p))}
 		at := ui.Point{X: r.X, Y: r.Y}
 		if st.center {
 			at.X -= 0.25
 		}
 		paintSweep(p, lay, at, row, x, sp)
+		for k := range sp.held {
+			if hp := &sp.held[k]; hp.light > 0.004 {
+				paintSweep(p, lay, at, row, x, sweepPaint{dim: glow.Alpha(0), bright: glow.Alpha(min(g.held*hp.light, 1)), feather: feather, only: hp})
+			}
+		}
 	})
 }
 

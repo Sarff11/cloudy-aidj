@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/picture"
 )
@@ -275,4 +276,36 @@ func solidBitmap(col style.Color) *ui.Bitmap {
 		}
 	}
 	return ui.NewBitmap(img)
+}
+
+// The wall's lines are those the other lyrics show, moved on as they are.
+func TestWallLinesAsElsewhere(t *testing.T) {
+	a, tt := wallApp(t, 4, 0)
+	show := func(lines []lyrics.Line) {
+		a.pl.SetLyrics(lines)
+		a.redraw()
+		tt.Frame()
+		tt.Frame()
+	}
+	a.settings.HideCredits = true
+	show(lyrics.Build("[00:00.00]作词：某人\n[00:10.00]第一句\n[00:20.00]第二句\n[00:30.00]第三句", "", ""))
+	if tt.HasText("作词：某人") || !tt.HasText("第一句") {
+		t.Errorf("credits hidden: %q", tt.Texts())
+	}
+	a.pl.Seek(15 * time.Second)
+	a.settings.LyricShift = map[music.Ref]int{a.pl.Current().Ref(): 10000}
+	a.redraw()
+	tt.Frame()
+	lines, _ := a.shownLyrics()
+	if want, _, _ := a.lyricPair(lines); !tt.HasText(want) || tt.HasText("第一句") {
+		t.Errorf("moved on 10 s: %q, elsewhere %q", tt.Texts(), want)
+	}
+	show(lyrics.Build("[00:00.00]纯音乐，请欣赏", "", ""))
+	if tt.HasText("纯音乐，请欣赏") {
+		t.Error("a piece without words shows a line sung")
+	}
+	show(lyrics.FromText("没有时间的一句\n又一句"))
+	if tt.HasText("没有时间的一句") {
+		t.Error("lyrics without times show as sung")
+	}
 }

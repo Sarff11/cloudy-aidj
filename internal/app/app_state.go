@@ -18,12 +18,14 @@ import (
 type downloadState struct {
 	items     []download.Item
 	loaded    bool
+	away      bool // the folder could not be read: again once it can
 	err       string
 	queue     jobQueue[music.Track, songKey]
-	fixed     bool   // the downloads without tags were looked at
-	artDir    string // where covers found in the folder are kept
-	index     string // where the index of downloaded songs is kept
-	pathDraft string // the folder path being typed in the settings
+	left      *leftDownloads // the queue left at the last quit, until it is picked up
+	fixed     bool           // the downloads without tags were looked at
+	artDir    string         // where covers found in the folder are kept
+	index     string         // where the index of downloaded songs is kept
+	pathDraft string         // the folder path being typed in the settings
 	view      queueWindow
 	deletion  downloadDelete
 	confirm   downloadConfirm
@@ -33,7 +35,7 @@ type downloadState struct {
 	scanned           *scanCount
 	// files is the file of each song in items, by the song, for the player,
 	// which reads it off the window's goroutine; noteDownloads keeps it.
-	files atomic.Value // map[music.Ref]string
+	files atomic.Value // map[music.Ref][]string
 	// rev counts the changes to items; tracks are they as the player
 	// queues them, made once for tracksRev, not each frame.
 	rev, tracksRev int
@@ -67,6 +69,7 @@ type shortcutState struct {
 	holder string            // who holds them, as said to the listener, or "" when it is not known
 	setup  shortcutEditor
 	paused bool             // the global keys and menu keys are let go, for a recording
+	typing bool             // the window's focus takes text, which has the caret's keys
 	items  []*mygo.MenuItem // the menu items with keys of their own
 }
 
@@ -98,6 +101,7 @@ type settingsView struct {
 	materialOpen bool                   // the parts of the material show, to set each
 	latentOpen   bool                   // the rows that set 隐现 out show
 	thumbs       map[string]*sceneThumb // the backdrops' pictures on their cards
+	madeCover    madeCover              // what the settings show for a cover with no song
 	thumbAt      time.Time              // the frame one of them first drew in
 	preview      npPreview              // Now Playing in small, at the head of its page
 	viewTop      float32                // the top of the page's view, as last laid out

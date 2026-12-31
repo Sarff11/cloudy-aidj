@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/image/vector"
 )
 
 func init() {
@@ -16,10 +17,7 @@ func init() {
 	sceneDraw[setClip] = (*sceneG).drawClip
 }
 
-type (
-	sceneStrandsKey   float64
-	sceneNewsprintKey struct{}
-)
+type sceneStrandsKey float64
 
 func (g *sceneG) doodle(kind int, x, y, size, q float64, c style.Color) {
 	var p ui.Path
@@ -283,14 +281,21 @@ func (g *sceneG) drawStrands(si int) {
 	g.vignette(0.4, style.Hex("#3a2a14"))
 }
 
-// newsprint makes the columns and their rules once for the stage's size.
-func (g *sceneG) newsprint() *ui.Bitmap {
-	return sceneCached(g, sceneNewsprintKey{}, g.makeNewsprint)
+// newsprint is the columns and their rules of a w by h stage, or one a
+// little bigger, to be drawn as big as the stage.
+func (sp *sceneSprites) newsprint(w, h float64) *ui.Bitmap {
+	// In steps of 128: a window being resized does not make it again each
+	// frame.
+	of := [2]int{(int(math.Ceil(w)) + 127) / 128 * 128, (int(math.Ceil(h)) + 127) / 128 * 128}
+	if sp.news == nil || sp.newsOf != of {
+		sp.news, sp.newsOf = makeNewsprint(of[0], of[1]), of
+	}
+	return sp.news
 }
 
-func (g *sceneG) makeNewsprint() *ui.Bitmap {
-	W, H := g.W, g.H
-	img := image.NewNRGBA(image.Rect(0, 0, int(math.Ceil(W)), int(math.Ceil(H))))
+func makeNewsprint(w, h int) *ui.Bitmap {
+	W, H := float64(w), float64(h)
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(img, img.Bounds(), image.NewUniform(color.NRGBA{231, 227, 218, 255}), image.Point{}, draw.Src)
 	ink := image.NewUniform(color.NRGBA{A: 0x18})
 	rule := image.NewUniform(color.NRGBA{A: 0x2a})
@@ -332,41 +337,89 @@ func (g *sceneG) makeNewsprint() *ui.Bitmap {
 	return ui.NewBitmap(img)
 }
 
-type (
-	sceneTornKey  struct{ seed, w, h float64 }
-	sceneTornsKey struct{}
-)
+// sceneTorn is a scrap of paper torn out: white, for any colour to be laid
+// on as it is drawn. A path instead would be cut out anew at every size and
+// turn the scrap moves through, more than the GPU's masks have room for.
+type sceneTorn struct {
+	b    *ui.Bitmap
+	used float64 // the moment of the song it was last drawn at
+}
 
-func (g *sceneG) torn(w, h, seed float64) *ui.Path {
-	torn := sceneCached(g, sceneTornsKey{}, func() map[sceneTornKey]*ui.Path { return map[sceneTornKey]*ui.Path{} })
-	key := sceneTornKey{seed, w, h}
-	if p := torn[key]; p != nil {
-		return p
+// sceneTornKey names a scrap: how it is torn, and its size in pixels.
+type sceneTornKey struct {
+	seed float64
+	w, h int
+}
+
+// tornRoom is how many pixels of scraps are kept once out of sight: 32 MB.
+const tornRoom = 8 << 20
+
+// tornEdge is how far beyond the paper's middle its torn edges reach, for
+// its width and its height, as parts of them.
+var tornEdge = [2]float64{0.53, 0.54}
+
+// torn draws a w by h scrap of c, its middle at the origin.
+func (g *sceneG) torn(w, h, seed float64, c style.Color) {
+	if w <= 0 || h <= 0 {
+		return
 	}
-	const n = 10
-	p := new(ui.Path)
-	for i := range n {
-		x, y := -w/2+w*float64(i)/n, -h/2+(rnd(seed, float64(i))-0.5)*h*0.06
-		if i == 0 {
-			p.MoveTo(f32(x), f32(y))
-		} else {
-			p.LineTo(f32(x), f32(y))
+	// In steps of a power of two, at least as big as it shows.
+	side := func(d float64) int {
+		n := 64
+		for float64(n) < d*float64(g.p.Scale()) && n < 1024 {
+			n *= 2
 		}
+		return n
+	}
+	sp, key := g.sp, sceneTornKey{seed, side(w), side(h)}
+	t := sp.torn[key]
+	if t == nil {
+		if sp.tornSize > tornRoom {
+			for k, t := range sp.torn {
+				if math.Abs(t.used-g.t) > 1 {
+					delete(sp.torn, k)
+					sp.tornSize -= k.w * k.h
+				}
+			}
+		}
+		if sp.torn == nil {
+			sp.torn = map[sceneTornKey]*sceneTorn{}
+		}
+		t = &sceneTorn{b: tornBitmap(seed, key.w, key.h)}
+		sp.torn[key] = t
+		sp.tornSize += key.w * key.h
+	}
+	t.used = g.t
+	ew, eh := tornEdge[0]*w, tornEdge[1]*h
+	g.image(t.b, ui.Rect{}, -ew, -eh, 2*ew, 2*eh, false, c)
+}
+
+// tornBitmap is a scrap as torn by seed, w by h pixels with its edges.
+func tornBitmap(seed float64, w, h int) *ui.Bitmap {
+	const n = 10
+	r := vector.NewRasterizer(w, h)
+	// to takes a point of a scrap one by one, its middle at the origin.
+	to := func(x, y float64) (float32, float32) {
+		return f32((x/tornEdge[0]/2 + 0.5) * float64(w)), f32((y/tornEdge[1]/2 + 0.5) * float64(h))
+	}
+	off := func(i int, by float64) float64 { return (rnd(seed, float64(i)) - 0.5) * by }
+	r.MoveTo(to(-0.5, -0.5+off(0, 0.06)))
+	for i := 1; i < n; i++ {
+		r.LineTo(to(-0.5+float64(i)/n, -0.5+off(i, 0.06)))
 	}
 	for i := range n {
-		p.LineTo(f32(w/2+(rnd(seed, float64(i+20))-0.5)*w*0.04), f32(-h/2+h*float64(i)/n))
+		r.LineTo(to(0.5+off(i+20, 0.04), -0.5+float64(i)/n))
 	}
 	for i := range n {
-		p.LineTo(f32(w/2-w*float64(i)/n), f32(h/2+(rnd(seed, float64(i+40))-0.5)*h*0.06))
+		r.LineTo(to(0.5-float64(i)/n, 0.5+off(i+40, 0.06)))
 	}
 	for i := range n {
-		p.LineTo(f32(-w/2+(rnd(seed, float64(i+60))-0.5)*w*0.04), f32(h/2-h*float64(i)/n))
+		r.LineTo(to(-0.5+off(i+60, 0.04), 0.5-float64(i)/n))
 	}
-	if len(torn) >= 400 {
-		clear(torn)
-	}
-	torn[key] = p.Close()
-	return p
+	r.ClosePath()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	r.Draw(img, img.Bounds(), image.White, image.Point{})
+	return ui.NewBitmap(img)
 }
 
 func (g *sceneG) scraps(s *sceneShot, flow sim) {
@@ -390,11 +443,10 @@ func (g *sceneG) scraps(s *sceneShot, flow sim) {
 			y: H * (0.1 + r(4)*0.8 - lift*(0.28+r(6)*0.24) - ride*(0.045+r(7)*0.1)),
 			r: (r(5)-0.5)*0.5 + side*(lift*0.58+ride*0.12), s: 1 + 0.2*lift,
 		})
-		p := g.torn(w, h, s.seed+float64(i))
 		g.withAlpha(clamp(q*6, 0, 1), func() {
 			g.in(f, func() {
-				g.in(simT(4+lift*w*0.06, 6+lift*w*0.13), func() { g.p.FillPath(p, g.col(black.Alpha(f32(0.21-0.08*lift)))) })
-				g.p.FillPath(p, g.col(c))
+				g.in(simT(4+lift*w*0.06, 6+lift*w*0.13), func() { g.torn(w, h, s.seed+float64(i), black.Alpha(f32(0.21-0.08*lift))) })
+				g.torn(w, h, s.seed+float64(i), c)
 				switch i {
 				case 1:
 					// A ticket stub with a perforated counterfoil.
@@ -432,7 +484,7 @@ func (g *sceneG) drawClip(si int) {
 		scroll -= H
 	}
 
-	page := g.newsprint()
+	page := g.sp.newsprint(W, H)
 	for y := scroll; y < H; y += H {
 		g.image(page, ui.Rect{}, 0, y, W, H, false, white)
 	}
@@ -477,9 +529,9 @@ func (g *sceneG) drawClip(si int) {
 			y, a = L.bcy(), -0.1
 		}
 		f := flow.of(L.frame()).of(sim{x: x, y: y, r: a * s.lean, s: mix(1.2, 1, eoc(q*1.6))})
-		p := g.torn(w, h, s.seed+71+float64(kind))
-		g.in(simT(5, 7).of(f), func() { g.p.FillPath(p, g.col(black.Alpha(0.25))) })
-		g.in(f, func() { g.p.FillPath(p, g.col(ink)) })
+		seed := s.seed + 71 + float64(kind)
+		g.in(simT(5, 7).of(f), func() { g.torn(w, h, seed, black.Alpha(0.25)) })
+		g.in(f, func() { g.torn(w, h, seed, ink) })
 		return []scenePan{pan(f, -w*0.48, -h*0.47, w*0.96, h*0.94, 0)}
 	}, func(s *sceneShot, L *sceneLayout, inverse bool, par [2]float64) {
 		c, accent := ink, g.pal.b

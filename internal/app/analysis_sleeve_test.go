@@ -100,3 +100,22 @@ func TestAnalysisSleeveFadesToNext(t *testing.T) {
 		t.Errorf("after: red %d, blue %d, want the second song's cover alone", r, b)
 	}
 }
+
+// The tempo of the last song is not shown as the next one's.
+func TestAnalysisForgetsTheTempo(t *testing.T) {
+	a := newTestApp()
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一"}), fixtureTrack(2, music.Track{Name: "二"})})
+	v := &anView{}
+	now := time.Now()
+	v.step(now, a.pl)
+	v.bpm, v.bpmConf = 128, 0.8
+	v.step(now.Add(16*time.Millisecond), a.pl)
+	if v.bpm != 128 {
+		t.Fatal("the song's own tempo went")
+	}
+	a.pl.Jump(1)
+	v.step(now.Add(32*time.Millisecond), a.pl)
+	if v.bpm != 0 || v.bpmConf != 0 {
+		t.Fatalf("song 2 shows %v BPM of song 1", v.bpm)
+	}
+}

@@ -156,7 +156,7 @@ func TestRoamStyles(t *testing.T) {
 				t.Errorf("%s twice", s.label)
 			}
 			seen[s.label] = true
-			if s.words == "" || s.icon == nil && s.glyph == "" {
+			if s.id == "" || s.words == "" || s.icon == nil && s.glyph == "" {
 				t.Errorf("%s finds or shows nothing", s.label)
 			}
 			if isRoamLanguage(s.label) != (g.title == "语种") {

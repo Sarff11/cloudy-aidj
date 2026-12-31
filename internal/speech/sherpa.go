@@ -214,14 +214,22 @@ func verifyLibs(dir string) error {
 }
 
 var loaded struct {
-	once sync.Once
-	err  error
+	sync.Mutex
+	ok bool
 }
 
-// load loads sherpa-onnx's libraries in dir once.
+// load loads sherpa-onnx's libraries in dir, unless they are loaded. One
+// that failed is tried again: the libraries may have been downloaded anew,
+// or been held by a virus scanner.
 func load(dir string) error {
-	loaded.once.Do(func() { loaded.err = loadLibs(dir) })
-	return loaded.err
+	loaded.Lock()
+	defer loaded.Unlock()
+	if loaded.ok {
+		return nil
+	}
+	err := loadLibs(dir)
+	loaded.ok = err == nil
+	return err
 }
 
 func loadLibs(dir string) error {

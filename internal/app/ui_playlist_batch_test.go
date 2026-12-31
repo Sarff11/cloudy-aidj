@@ -330,6 +330,7 @@ func TestBatchDownloadConfirmSkipsDownloaded(t *testing.T) {
 	a.dl.items = []download.Item{{Track: namedSong(2, "二"), Path: have}}
 	gone := filepath.Join(t.TempDir(), "四.mp3") // deleted by hand: not downloaded any more
 	a.dl.items = append(a.dl.items, download.Item{Track: namedSong(4, "四"), Path: gone})
+	a.noteDownloads()
 	a.dl.queue.add(namedSong(3, "三"))
 	a.batch = batchSelection{on: true, selected: map[music.TrackKey]bool{neteaseKey(1): true, neteaseKey(2): true, neteaseKey(3): true, neteaseKey(4): true, neteaseKey(5): true}}
 	tracks := []music.Track{
@@ -529,6 +530,7 @@ func TestRedownloadReplacesRecord(t *testing.T) {
 		{Track: namedSong(7, "七"), Path: gone},
 		{Track: namedSong(8, "八"), Path: kept},
 	}
+	a.noteDownloads()
 	again := filepath.Join(dir, "七.mp3")
 	if err := os.WriteFile(again, []byte("ID3"), 0o644); err != nil {
 		t.Fatal(err)
@@ -568,5 +570,22 @@ func TestMixedSourceBatch(t *testing.T) {
 	tt.Frame()
 	if q := a.pl.Queue(); len(q) != 2 || q[0].Ref() != songs[0].Ref() || q[1].Ref() != songs[1].Ref() {
 		t.Fatalf("queue %+v", q)
+	}
+}
+
+// A file of the listener's own goes into the queue, and what cannot is said.
+func TestQueueLocalSongs(t *testing.T) {
+	a := newTestApp()
+	file := fixtureTrack(-5, music.Track{LocalPath: `C:\5.mp3`})
+	gray := fixtureSong(6)
+	gray.Unavailable = true
+	for _, step := range []struct {
+		song music.Track
+		said string
+	}{{file, "已加入 1 首到播放队列"}, {file, "这些歌曲已经在播放队列里"}, {gray, "这些歌曲暂时不能播放"}} {
+		a.addAllToQueue([]music.Track{step.song})
+		if a.toast != step.said || len(a.pl.Queue()) != 1 {
+			t.Fatalf("%q, not %q, with %d queued", a.toast, step.said, len(a.pl.Queue()))
+		}
 	}
 }

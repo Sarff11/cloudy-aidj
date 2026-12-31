@@ -155,6 +155,25 @@ func TestLibrarySyncRejectsStaleReplies(t *testing.T) {
 	if a.liked[neteaseRef(1)] || !a.liked[neteaseRef(999)] || a.mine[0].TrackCount != 1 || a.playlists[neteaseRef(99)] != pl {
 		t.Fatal("current refresh did not update personal data without emptying the page")
 	}
+	// The same lists again are the ones there, for the sidebar to stay as it
+	// is; and none come while a playlist is dragged there.
+	was := &a.mine[0]
+	r.made = slices.Clone(r.made)
+	a.libraryAnswered(a.accountGen, 4, r)
+	if &a.mine[0] != was {
+		t.Error("the same lists replaced those there")
+	}
+	r.made[0].TrackCount = 2
+	a.mineSidebar.drag = "99"
+	a.libraryAnswered(a.accountGen, 4, r)
+	if a.mine[0].TrackCount != 1 {
+		t.Error("the lists changed under a playlist being dragged")
+	}
+	a.mineSidebar.drag = ""
+	a.libraryAnswered(a.accountGen, 4, r)
+	if a.mine[0].TrackCount != 2 {
+		t.Error("let go of, the lists stay old")
+	}
 }
 
 // Re-entering a stale cached playlist requests fresh data while retaining its old content during the request.

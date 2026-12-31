@@ -54,9 +54,15 @@ func unplayable(err error) bool {
 	return errors.Is(err, music.ErrUnavailable) || errors.Is(err, music.ErrNoStream) || errors.As(err, &format)
 }
 
+// noSource reports whether err says that no source gives the song, rather
+// than that its plugin starts again.
+func noSource(err error) bool {
+	return errors.Is(err, music.ErrNoSource) && !errors.Is(err, music.ErrRestarting)
+}
+
 func retryWait(err error, retries int) (time.Duration, bool) {
 	var format *UnsupportedError
-	if errors.Is(err, context.Canceled) || errors.Is(err, music.ErrUnavailable) || errors.Is(err, music.ErrNoSource) || errors.As(err, &format) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, music.ErrUnavailable) || noSource(err) || errors.As(err, &format) {
 		return 0, false
 	}
 	var network net.Error

@@ -26,9 +26,10 @@ import (
 // the same C in flat colours, the Siamese cat that was the icon before the
 // C (2026-12-13), or a picture of the listener's own; the C in a light and
 // a dark colouring that follow the app's theme. It goes on the
-// taskbar (the window's icon) and the Dock while the app runs, in the
-// about card and in the start; on Windows also on the shortcuts to the
-// app, whose icon the taskbar shows over the window's (app_icon_windows.go).
+// taskbar (the window's icon), in the notification area and on the Dock
+// while the app runs, in the about card and in the start; on Windows also on
+// the shortcuts to the app, whose icon the taskbar shows over the window's
+// (app_icon_windows.go).
 // Finder keeps the icon the app was built with (icon/main.go). A build that
 // is not the release ("Cloudy Test") has a warm icon on the taskbar and the Dock
 // instead of the gradient, to tell it from the release beside it; in the
@@ -137,36 +138,53 @@ func (a *app) iconBitmap(look string, dark bool) *ui.Bitmap {
 	return brandBitmap(look, dark)
 }
 
-// syncAppIcon gives the taskbar and the Dock the icon the settings choose,
-// in the theme's colouring, when that changed. The release's own icon, the
-// light gradient, is not given: the one the app was built with shows, as
-// macOS draws it.
-func (a *app) syncAppIcon(dark bool) {
+// iconChoice is what the app's icon goes by: the look chosen, the theme's
+// colouring, and when the listener's own picture was last chosen, another
+// one keeping the look.
+type iconChoice struct {
+	look     string
+	dark     bool
+	customAt time.Time
+}
+
+func (a *app) iconChoice() iconChoice {
+	return iconChoice{a.settings.IconLook, a.pal.dark, a.customIconAt}
+}
+
+// picture is the icon as a PNG for the taskbar, and the look it has: the
+// gradient's while the listener's own picture is not there.
+func (c iconChoice) picture() (data []byte, look string) {
+	look = c.look
+	if look == "custom" {
+		if data, _ = readCustomIcon(c.customAt); data != nil {
+			return data, look
+		}
+		look = ""
+	}
+	data, err := brandIcons.ReadFile(brandFile(look, c.dark, true))
+	if err != nil {
+		log.Printf("brand: %v", err)
+	}
+	return data, look
+}
+
+// syncAppIcon gives the taskbar, the notification area and the Dock the icon
+// chosen, as the choice changes. The release's own icon, the light gradient,
+// is not given to the window at the start: the one the app was built with
+// shows, as macOS draws it.
+func (a *app) syncAppIcon(c iconChoice) {
+	first := a.appIcon == nil
+	a.appIcon = &c
 	// A view built in a test has no window, nor the app's loop to set it on.
 	if a.win == nil {
 		return
 	}
-	look := a.settings.IconLook
-	custom := []byte(nil)
-	if look == "custom" {
-		if custom, _ = readCustomIcon(a.customIconAt); custom == nil {
-			look = ""
-		}
-	}
-	key := look + "/" + map[bool]string{false: "light", true: "dark"}[dark] + "/" + a.customIconAt.String()
-	if key == a.appIconKey {
+	data, look := c.picture()
+	if data == nil {
 		return
 	}
-	first := a.appIconKey == ""
-	a.appIconKey = key
-	built := look == "" && !dark && !testBuild() // the icon the app was built with
-	data := custom
-	if data == nil {
-		var err error
-		if data, err = brandIcons.ReadFile(brandFile(look, dark, true)); err != nil {
-			return
-		}
-	}
+	a.syncTrayIcon()
+	built := look == "" && !c.dark && !testBuild() // the icon the app was built with
 	if canSetShortcutIcon {
 		// From the start too: an install or an update writes the shortcuts
 		// anew, with the icon the app was built with.
@@ -328,23 +346,50 @@ func customIconFrom(path string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// The C alone for the notification area, in the taskbar's other colour,
-// and black for the menu bar of macOS, which tints it.
-var (
-	//go:embed tray/tray-light.png
-	trayOnLight []byte
-	//go:embed tray/tray-dark.png
-	trayOnDark []byte
-)
-
-// trayIcon is the tray's icon for a taskbar dark or not, and whether it
-// is a template (macOS).
-func trayIcon(dark bool) ([]byte, bool) {
-	switch {
-	case runtime.GOOS == "darwin":
+// trayIcon is the icon in the notification area, and whether it is a template
+// (macOS, whose menu bar tints the C alone): the taskbar's, which stands out
+// from a light and a dark taskbar alike (#782, #789), scaled to size pixels.
+// Windows would scale it without smoothing, its edges in steps.
+func (c iconChoice) trayIcon(size int) ([]byte, bool) {
+	if runtime.GOOS == "darwin" {
 		return trayTemplate, true
-	case dark:
-		return trayOnDark, false
 	}
-	return trayOnLight, false
+	data, _ := c.picture()
+	return scaledIcon(data, size), false
+}
+
+// trayIconSize is how many pixels across Windows draws the notification
+// area's icons on the main screen; Linux's panels take sizes of their own
+// from a larger picture.
+func trayIconSize() int {
+	if runtime.GOOS != "windows" {
+		return 64
+	}
+	return max(int(16*mygo.Screen.PrimaryDisplay().ScaleFactor+.5), 16)
+}
+
+// syncTrayIcon gives the notification area the icon chosen, at the size of
+// the screen it is on.
+func (a *app) syncTrayIcon() {
+	if a.tray == nil {
+		return
+	}
+	if err := a.tray.SetIcon(a.iconChoice().trayIcon(trayIconSize())); err != nil {
+		log.Println("tray icon:", err)
+	}
+}
+
+// scaledIcon is a square PNG scaled to size pixels.
+func scaledIcon(data []byte, size int) []byte {
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return data
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Src, nil)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return data
+	}
+	return buf.Bytes()
 }

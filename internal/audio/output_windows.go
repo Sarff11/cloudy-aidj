@@ -5,6 +5,7 @@ package audio
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
@@ -39,7 +40,7 @@ var (
 	procQueryPerfCounter      = kernel32.NewProc("QueryPerformanceCounter")
 	procQueryPerfFrequency    = kernel32.NewProc("QueryPerformanceFrequency")
 	comInitialized            bool
-	errDefaultDeviceChanged   = errors.New("audio: the default output changed")
+	errDefaultDeviceChanged   = fmt.Errorf("the default output changed: %w", errMoved)
 	errAudioClientUnresponded = errors.New("audio: the audio client stopped asking for frames")
 )
 
@@ -165,9 +166,12 @@ func openDevice(ahead time.Duration) (device, int, error) {
 	d := &wasapiDevice{want: want}
 	err := d.open(ahead, want)
 	if err != nil && want != "" {
+		awaited.note(want, d.enumerator != 0 && outputActive(d.enumerator, want), time.Now())
 		d.close()
 		d = &wasapiDevice{want: want, fellBack: true}
 		err = d.open(ahead, "")
+	} else {
+		awaited = refusal{}
 	}
 	if err != nil {
 		d.close()
@@ -182,32 +186,11 @@ func (d *wasapiDevice) open(ahead time.Duration, want string) error {
 		uintptr(unsafe.Pointer(&iidIMMDeviceEnumerator)), uintptr(unsafe.Pointer(&d.enumerator))); failed(hr) {
 		return hresult("CoCreateInstance(MMDeviceEnumerator)", hr)
 	}
-	var dev uintptr
-	if want != "" {
-		id, _ := syscall.UTF16PtrFromString(want)
-		if hr := comCall(d.enumerator, 5, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&dev))); failed(hr) {
-			return hresult("GetDevice", hr)
-		}
-		defer release(dev)
-		var state uint32
-		if hr := comCall(dev, 6, uintptr(unsafe.Pointer(&state))); failed(hr) || state != deviceStateActive {
-			return errors.New("audio: the output is not there")
-		}
-		d.id = want
-	} else {
-		if hr := comCall(d.enumerator, 4, eRender, eConsole, uintptr(unsafe.Pointer(&dev))); failed(hr) {
-			if uint32(hr) == 0x80070490 { // E_NOTFOUND
-				return errors.New("audio: no audio output")
-			}
-			return hresult("GetDefaultAudioEndpoint", hr)
-		}
-		defer release(dev)
-		id, err := defaultID(d.enumerator)
-		if err != nil {
-			return err
-		}
-		d.id = id
+	dev, err := d.find(want)
+	if err != nil {
+		return err
 	}
+	defer release(dev)
 	setOpenDevice(d.id)
 	if ex, rate := wanted(); ex {
 		err := d.initExclusive(dev, ahead, rate)
@@ -222,6 +205,53 @@ func (d *wasapiDevice) open(ahead time.Duration, want string) error {
 		release(d.client)
 		d.client = 0
 	}
+	if err := d.initShared(dev, ahead); err != nil {
+		return err
+	}
+	ev, _, err := procCreateEventW.Call(0, 0, 0, 0)
+	if ev == 0 {
+		return fmt.Errorf("audio: CreateEvent failed: %v", err)
+	}
+	d.event = ev
+	if hr := comCall(d.client, 13, d.event); failed(hr) {
+		return hresult("IAudioClient.SetEventHandle", hr)
+	}
+	d.rate, d.writeFrames = sampleRate, windowsFrames
+	return d.start()
+}
+
+// find finds the output of the endpoint ID want, or the default for "", for
+// the caller to release, and keeps its ID.
+func (d *wasapiDevice) find(want string) (dev uintptr, err error) {
+	if want != "" {
+		id, _ := syscall.UTF16PtrFromString(want)
+		if hr := comCall(d.enumerator, 5, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&dev))); failed(hr) {
+			return 0, hresult("GetDevice", hr)
+		}
+		var state uint32
+		if hr := comCall(dev, 6, uintptr(unsafe.Pointer(&state))); failed(hr) || state != deviceStateActive {
+			release(dev)
+			return 0, errors.New("audio: the output is not there")
+		}
+		d.id = want
+		return dev, nil
+	}
+	if hr := comCall(d.enumerator, 4, eRender, eConsole, uintptr(unsafe.Pointer(&dev))); failed(hr) {
+		if uint32(hr) == 0x80070490 { // E_NOTFOUND
+			return 0, errors.New("audio: no audio output")
+		}
+		return 0, hresult("GetDefaultAudioEndpoint", hr)
+	}
+	if d.id, err = defaultID(d.enumerator); err != nil {
+		release(dev)
+		return 0, err
+	}
+	return dev, nil
+}
+
+// initShared activates a client of dev and has it play through the system's
+// mixer, ahead in its buffer.
+func (d *wasapiDevice) initShared(dev uintptr, ahead time.Duration) error {
 	if err := d.activate(dev); err != nil {
 		return err
 	}
@@ -247,16 +277,83 @@ func (d *wasapiDevice) open(ahead time.Duration, want string) error {
 	if hr := comCall(d.client, 3, audclntShareModeShared, flags, duration, 0, uintptr(unsafe.Pointer(&f)), 0); failed(hr) {
 		return hresult("IAudioClient.Initialize", hr)
 	}
-	ev, _, err := procCreateEventW.Call(0, 0, 0, 0)
-	if ev == 0 {
-		return fmt.Errorf("audio: CreateEvent failed: %v", err)
+	return nil
+}
+
+// tryOutput sees whether the output of id opens, playing nothing through it,
+// on a thread of its own: it takes longer than the one playing has to spare.
+func tryOutput(id string) <-chan bool {
+	done := make(chan bool, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		hr, _, _ := procCoInitializeEx.Call(0, coinitMultithreaded)
+		if !failed(hr) {
+			defer procCoUninitialize.Call()
+		}
+		d := &wasapiDevice{}
+		defer d.close()
+		if hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)), 0, clsctxAll,
+			uintptr(unsafe.Pointer(&iidIMMDeviceEnumerator)), uintptr(unsafe.Pointer(&d.enumerator))); failed(hr) {
+			done <- false
+			return
+		}
+		dev, err := d.find(id)
+		if err == nil {
+			err = d.initShared(dev, 100*time.Millisecond)
+			release(dev)
+		}
+		done <- err == nil
+	}()
+	return done
+}
+
+// awaited is the output asked for while the default plays in its place: the
+// audio thread's alone.
+var awaited refusal
+
+// A refusal is an output that is there and does not open, as while another
+// program has it to itself. Going back to it stops what plays, so it is
+// tried apart first, less and less often.
+type refusal struct {
+	id    string // "" for an output that is gone, to open as soon as it is back
+	wait  time.Duration
+	at    time.Time
+	trial <-chan bool
+}
+
+// note notes that the output of id did not open at now, though it was there
+// or not.
+func (r *refusal) note(id string, there bool, now time.Time) {
+	switch {
+	case !there:
+		*r = refusal{}
+	case r.id != id:
+		*r = refusal{id: id, wait: 5 * time.Second, at: now}
+	default:
+		r.wait, r.at, r.trial = min(2*r.wait, 30*time.Second), now, nil
 	}
-	d.event = ev
-	if hr := comCall(d.client, 13, d.event); failed(hr) {
-		return hresult("IAudioClient.SetEventHandle", hr)
+}
+
+// over reports whether to go back to the output of id, there or not at now,
+// trying it with try where it was refused.
+func (r *refusal) over(id string, there bool, now time.Time, try func(string) <-chan bool) bool {
+	if !there || r.id != id {
+		r.id = ""
+		return there
 	}
-	d.rate, d.writeFrames = sampleRate, windowsFrames
-	return d.start()
+	select {
+	case ok := <-r.trial:
+		if ok {
+			return true
+		}
+		r.note(id, true, now)
+	default:
+	}
+	if r.trial == nil && now.Sub(r.at) >= r.wait {
+		r.trial = try(id)
+	}
+	return false
 }
 
 // activate activates an audio client of dev.
@@ -377,18 +474,17 @@ func (d *wasapiDevice) write(samples []float32) error {
 	}
 	// The default output changing (headphones plugged in, a choice in
 	// Settings) moves a shared stream nowhere: open the new one. An output
-	// asked for stays, and one that was gone opens again once it is back.
-	if time.Since(d.checked) > 500*time.Millisecond {
-		d.checked = time.Now()
-		switch {
-		case d.want == "":
+	// asked for stays, and one that was gone, or another program's, opens
+	// again once it is back.
+	if now := time.Now(); now.Sub(d.checked) > 500*time.Millisecond {
+		d.checked = now
+		if d.want == "" || d.fellBack {
 			if id, err := defaultID(d.enumerator); err != nil || id != d.id {
 				return errDefaultDeviceChanged
 			}
-		case d.fellBack:
-			if outputActive(d.enumerator, d.want) {
-				return errDefaultDeviceChanged
-			}
+		}
+		if d.fellBack && awaited.over(d.want, outputActive(d.enumerator, d.want), now, tryOutput) {
+			return errDefaultDeviceChanged
 		}
 	}
 	return nil

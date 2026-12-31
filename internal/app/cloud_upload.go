@@ -202,6 +202,9 @@ func (a *app) uploadProgressShown() bool {
 func (a *app) finishUpload(err error) {
 	q := &a.up.queue
 	u := q.finish()
+	if err == nil {
+		q.went(u)
+	}
 	switch {
 	case err == nil:
 		a.toast = "已上传到云盘：" + u.name()
@@ -217,6 +220,13 @@ func (a *app) finishUpload(err error) {
 	case errors.Is(err, music.ErrCloudFull):
 		a.toast = "云盘空间不足"
 		q.fail(u, "云盘空间不足")
+	case networkFailed(err) && q.hold(u, func() { a.post(a.pumpUpload) }):
+		if q.held == 1 {
+			a.toast = "网络不通，稍后接着上传"
+		}
+		a.saveUploadQueue()
+		a.redraw()
+		return
 	default:
 		a.toast = "上传失败：" + u.name()
 		q.fail(u, uploadReason(err))
@@ -226,9 +236,13 @@ func (a *app) finishUpload(err error) {
 	a.redraw()
 }
 
-// uploadReason is why an upload failed, short enough for its row.
+// uploadReason is why an upload failed, short enough for its row: what the
+// source said of it, without the kind of error it is.
 func uploadReason(err error) string {
-	msg := err.Error()
+	msg := refusal(err)
+	if msg == "" {
+		msg = err.Error()
+	}
 	msg = strings.TrimPrefix(msg, "netease: ")
 	if r := []rune(msg); len(r) > 60 {
 		msg = string(r[:60]) + "…"

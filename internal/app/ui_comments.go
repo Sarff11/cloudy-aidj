@@ -50,6 +50,7 @@ type commentState struct {
 	thread  string         // whose comments they are, as their source names it
 	hot     []music.Comment
 	latest  []music.Comment
+	next    int // where the next page starts, as the source counts them
 	total   int
 	more    bool
 	loaded  bool
@@ -100,7 +101,7 @@ func (a *app) loadComments(cs *commentState) {
 	if cs.loading || !installedSource(cs.source) {
 		return
 	}
-	source, thread, offset := cs.source, cs.thread, len(cs.latest)
+	source, thread, offset := cs.source, cs.thread, cs.next
 	cs.loading, cs.err = true, ""
 	go func() {
 		page, err := threadComments(source, thread, offset, commentPage)
@@ -113,23 +114,31 @@ func (a *app) loadComments(cs *commentState) {
 				cs.err = "评论加载失败"
 				return
 			}
-			cs.loaded = true
-			if offset == 0 {
-				cs.hot = page.Hot
-			}
-			// New comments shift the pages: those already shown come again.
-			seen := make(map[string]bool, len(cs.latest))
-			for _, cm := range cs.latest {
-				seen[cm.ID] = true
-			}
-			for _, cm := range page.Comments {
-				if !seen[cm.ID] {
-					cs.latest = append(cs.latest, cm)
-				}
-			}
-			cs.total, cs.more = page.Total, page.More && len(page.Comments) > 0
+			cs.came(offset, page)
 		})
 	}()
+}
+
+// came adds the page of comments from offset on.
+func (cs *commentState) came(offset int, page *music.CommentPage) {
+	cs.loaded = true
+	if offset == 0 {
+		cs.hot = page.Hot
+	}
+	// New comments shift the pages: those already shown come again.
+	seen := make(map[string]bool, len(cs.latest))
+	for _, cm := range cs.latest {
+		seen[cm.ID] = true
+	}
+	for _, cm := range page.Comments {
+		if !seen[cm.ID] {
+			cs.latest = append(cs.latest, cm)
+		}
+	}
+	// On past all that came, for a page of none but those shown not to be
+	// asked for again.
+	cs.next = offset + len(page.Comments)
+	cs.total, cs.more = page.Total, page.More && len(page.Comments) > 0
 }
 
 // commentsTab names the comments' pane, with how many there are.
@@ -615,8 +624,15 @@ func (a *app) latestComments(cs *commentState) {
 	})
 	// The next page, once the foot is within a screen of coming into view.
 	near := foot.InView(ui.InViewOptions{Margin: s.Pad(ui.Current().Size().Peek().Height)})
-	ui.Watch(now(func() bool { return near.Get() && cs.more && !cs.loading && cs.err == "" }), func(ask, _ bool) {
-		if ask {
+	// Which page to ask for, from 1, and not whether to: one that came in
+	// with too little to push the foot away has the next asked for too.
+	ui.Watch(now(func() int {
+		if near.Get() && cs.more && !cs.loading && cs.err == "" {
+			return cs.next + 1
+		}
+		return 0
+	}), func(ask, _ int) {
+		if ask > 0 {
 			a.loadComments(cs)
 		}
 	})

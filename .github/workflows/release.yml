@@ -45,6 +45,8 @@ jobs:
     needs: draft-release
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # Holds the signing key, and waits for the owner to approve the run.
+    environment: release
     strategy:
       fail-fast: false
       matrix:

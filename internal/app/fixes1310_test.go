@@ -107,7 +107,9 @@ func TestCoversKeptOnDisk(t *testing.T) {
 	png.Encode(&buf, img)
 	url := "https://p1.music.126.net/never-fetched.jpg?param=96y96"
 	d.write(url, buf.Bytes())
-	a, err := loadArtVia(d, url, false, false, false)
+	c := newArtCache(nil)
+	c.disk = d
+	a, err := c.load(url, false, false, false)
 	if err != nil || a == nil || a.bmp == nil {
 		t.Fatalf("not read back from disk: %v", err)
 	}

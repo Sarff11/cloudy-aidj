@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"reflect"
 	"strconv"
@@ -35,7 +36,7 @@ func newTestApp() *app {
 	songChoruses = func([]music.Ref) (map[music.Ref]songChorus, error) { return nil, os.ErrNotExist }
 	a.pl = player.New(func(func()) {})
 	a.pl.SetVolume(0.5)
-	tagDownload = func(download.Item) bool { return true }
+	tagDownload = func(context.Context, download.Item) bool { return true }
 	a.dl.fixed = true
 	// The songs played on this computer are none, not the developer's.
 	a.recent.loaded = true

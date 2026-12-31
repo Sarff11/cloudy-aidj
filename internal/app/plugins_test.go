@@ -205,7 +205,7 @@ func TestPluginPendingIdentityAndTrash(t *testing.T) {
 func TestPluginMissingDownload(t *testing.T) {
 	a := newTestApp()
 	ref := neteaseRef(42)
-	a.dl.files.Store(map[music.Ref]string{ref: "song.flac"})
+	a.dl.files.Store(map[music.Ref][]string{ref: {"song.flac"}})
 	if a.localFileFor(music.Track{Source: ref.Source, ID: ref.ID}) != "song.flac" || a.localFileFor(music.Track{Source: "other", ID: ref.ID}) != "" {
 		t.Fatal("wrong local match")
 	}

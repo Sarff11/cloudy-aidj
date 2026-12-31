@@ -7,10 +7,10 @@
 //   - icon/AppIcon.icon/Assets/cloudy.png, the art full bleed, for the Icon
 //     Composer document of macOS 26;
 //   - internal/app/brand: icon-<look>.png for every look the settings offer
-//     and the warm ones (the about card, the start, the window's icon);
-//   - internal/app/tray: the C alone, black and white for the notification
-//     area as the taskbar is light or dark, and black as the menu bar's
-//     template on macOS;
+//     and the warm ones (the about card, the start, the window's icon, the
+//     notification area's);
+//   - internal/app/tray: the C alone, black as the menu bar's template on
+//     macOS;
 //   - website/public: icon.png and favicon.png.
 //
 // Every size is the same drawing scaled: the small ones too (24 px looks
@@ -125,9 +125,6 @@ func main() {
 		save("internal/app/brand/icon-"+name+".png", icon(l, 512, cloudmark.OnGrid(512, 472), false))
 	}
 
-	black, white := color.NRGBA{0x1b, 0x1b, 0x1f, 255}, color.NRGBA{255, 255, 255, 255}
-	save("internal/app/tray/tray-light.png", glyph(64, 3, black))
-	save("internal/app/tray/tray-dark.png", glyph(64, 3, white))
 	save("internal/app/tray/tray-template.png", glyph(36, 2, color.NRGBA{0, 0, 0, 255}))
 
 }

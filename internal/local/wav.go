@@ -46,7 +46,7 @@ func readWAV(r io.ReaderAt, size int64, s *Song) {
 			if n == 0xffffffff && big > 0 {
 				n = big
 			}
-			if n == 0 || body+n > size {
+			if n == 0 || n > size-body {
 				n = size - body
 			}
 			if byteRate > 0 {

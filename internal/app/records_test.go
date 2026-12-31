@@ -178,7 +178,6 @@ func TestNewWeekRecords(t *testing.T) {
 		{Track: keptTrack(music.Track{Source: "demo", ID: "7"}), At: now.UnixMilli(), Secs: 60},
 	}
 	writeLedgerWeeks(42, plays, weeksOf(plays))
-	ledgerWrites.pending.Wait()
 	path := filepath.Join(dir, "listening", "42", weekFile(weekStartOf(now)))
 	var old []legacy.ListenEntry
 	if err := store.ReadJSON(path, &old); err != nil || len(old) != 1 || old[0].Track.ID != 7 {

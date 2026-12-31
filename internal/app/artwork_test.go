@@ -2,10 +2,15 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -121,4 +126,34 @@ func TestArtCacheKeepsHeldCovers(t *testing.T) {
 		t.Error("loaded again a cover something still held")
 	}
 	runtime.KeepAlive(held)
+}
+
+// A cover kept on the disk, and a local song's, show while a server that does
+// not answer holds up those being fetched.
+func TestCoversOnDiskPassThoseFetched(t *testing.T) {
+	done := make(chan struct{})
+	stuck := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-done }))
+	defer stuck.Close()
+	defer close(done)
+	var b bytes.Buffer
+	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	posts := make(chan func(), 40)
+	c := newArtCache(func(f func()) { posts <- f })
+	c.disk = &artDisk{dir: t.TempDir(), limit: 1 << 20}
+	kept, own := "https://p1.music.126.net/kept.png", filepath.Join(t.TempDir(), "own.png")
+	c.disk.write(kept, b.Bytes())
+	os.WriteFile(own, b.Bytes(), 0o600)
+	for i := range 20 {
+		c.get(fmt.Sprintf("%s/%d.png", stuck.URL, i), false)
+	}
+	for len(c.sem) < cap(c.sem) {
+		time.Sleep(time.Millisecond)
+	}
+	for _, url := range []string{kept, own} {
+		c.get(url, false)
+		wait(t, posts, url)()
+		if a := c.get(url, false); a == nil || a.failed {
+			t.Errorf("%s did not show", url)
+		}
+	}
 }

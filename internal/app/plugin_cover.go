@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/player"
 	"github.com/nya-owo/cloudy/internal/plugin"
 )
 
@@ -17,7 +18,11 @@ func pluginCover(t music.Track) ([]byte, error, bool) {
 	if !ok || t.LocalPath != "" {
 		return nil, nil, false
 	}
-	req, err := http.NewRequest("GET", t.Album.ImageURL, nil)
+	u := music.FullImage(t.Album.ImageURL)
+	if n := int(player.CoverSize.Load()); n > 0 {
+		u = music.SizedImage(t.Album.ImageURL, n)
+	}
+	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return nil, err, true
 	}

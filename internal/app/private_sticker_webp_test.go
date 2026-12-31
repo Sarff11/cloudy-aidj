@@ -267,7 +267,7 @@ func TestPrivateStickerWebPLoadLimit(t *testing.T) {
 		t.Fatalf("creating oversized fixture: %v / %v", err, closeErr)
 	}
 	for _, animate := range []bool{false, true} {
-		if art, err := loadArt(file.Name(), false, true, animate); art != nil || err == nil || !strings.Contains(err.Error(), "byte limit") {
+		if art, err := newArtCache(nil).load(file.Name(), false, true, animate); art != nil || err == nil || !strings.Contains(err.Error(), "byte limit") {
 			t.Fatalf("sticker load (animate=%t) did not reject the input size: %v", animate, err)
 		}
 	}

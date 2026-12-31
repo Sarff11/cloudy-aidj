@@ -1,9 +1,9 @@
 # Every push to main and every pull request is checked on Windows, where the
 # app runs: the code is gofmt'd, go vet finds nothing, and the tests pass.
 # internal/app, most of the suite's time, runs in shards side by side. The
-# code is also built and vetted, tests included, for macOS and Linux, which
-# would show in a release otherwise. The "test" job is the result
-# of all the others.
+# tests run on Linux too, some of which are its own. The code is also built
+# and vetted, tests included, for macOS and Linux, which would show in a
+# release otherwise. The "test" job is the result of all the others.
 name: Test
 
 on:
@@ -75,6 +75,28 @@ jobs:
       - name: go test internal/app
         run: go run ./scripts/testshard -n ${{ strategy.job-total }} -i ${{ matrix.shard }} -times
 
+  linux:
+    name: linux ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      # The tests that look at text look at Chinese.
+      - name: Chinese font
+        run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: go test internal/app
+        run: go run ./scripts/testshard -n ${{ strategy.job-total }} -i ${{ matrix.shard }}
+      - name: go test, but for internal/app
+        if: matrix.shard == 1
+        run: go test $(go list ./internal/... ./scripts/... | grep -v '/internal/app$')
+
   # Built on Linux for them both: neither needs cgo.
   platforms:
     name: build ${{ matrix.os }}
@@ -100,7 +122,7 @@ jobs:
         run: GOARCH=amd64 go vet ./internal/... ./scripts/...
 
   test:
-    needs: [check, app, platforms]
+    needs: [check, app, linux, platforms]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

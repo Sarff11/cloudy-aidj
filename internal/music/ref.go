@@ -185,6 +185,9 @@ var (
 	ErrUnsupported = errors.New("not supported by this source")
 	// ErrNoSource says the source a thing is of isn't installed, or is off.
 	ErrNoSource = errors.New("the source isn't installed")
+	// ErrRestarting is the ErrNoSource of a source whose plugin stopped as it
+	// was asked, to start again or as a newer one: asked anew, it may answer.
+	ErrRestarting = fmt.Errorf("%w: its plugin stopped", ErrNoSource)
 	// ErrWrongSource says a thing went to a source it isn't of.
 	ErrWrongSource = errors.New("not of this source")
 	// ErrInPlaylist says every track added is in the playlist already.

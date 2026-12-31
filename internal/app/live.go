@@ -158,17 +158,33 @@ func inkTo(to func() s.Color, anim ui.Animation) *ui.AnimatedColor {
 	return ui.AnimateColorTo(now(to), anim)
 }
 
-// ticking counts up every d while on holds, for what reads the clock.
+// ticking counts up every d while on holds, for what reads the clock. A wait
+// begun goes on as the state is read again, unless d says another by then:
+// begun anew each time, one of 30 s never ended while a song played, whose
+// time has the state read again each second.
 func ticking(d func() time.Duration, on func() bool) func() int {
+	type wait struct {
+		n  int
+		on bool
+		d  time.Duration
+	}
 	l, c, n := here(), ui.Current(), ui.NewSignal(0)
+	var begun wait
 	stop := func() {}
 	ui.Effect(func() {
 		l.rev.Get()
-		n.Get()
+		w := wait{n: n.Get(), on: on()}
+		if w.on {
+			w.d = d()
+		}
+		if w == begun {
+			return
+		}
+		begun = w
 		stop()
 		stop = func() {}
-		if on() {
-			stop = c.After(d(), func() { n.Set(n.Peek() + 1) })
+		if w.on {
+			stop = c.After(w.d, func() { n.Set(n.Peek() + 1) })
 		}
 	})
 	return n.Get

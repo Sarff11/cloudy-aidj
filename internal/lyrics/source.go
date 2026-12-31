@@ -13,7 +13,8 @@ func FromSource(l *music.Lyrics) []Line {
 	if l == nil {
 		return nil
 	}
-	ms := func(n int64) time.Duration { return time.Duration(n) * time.Millisecond }
+	// A plugin that shifts a song's lyrics may put the first before its start.
+	ms := func(n int64) time.Duration { return time.Duration(max(n, 0)) * time.Millisecond }
 	var lines []Line
 	for _, s := range l.Lines {
 		line := Line{At: ms(s.Start), End: ms(s.End), Text: s.Text, Translation: s.Translation}

@@ -88,7 +88,9 @@ func (a *app) pageThumbOf(path string) *pageThumb {
 	}
 	g.thumbBusy[path] = true
 	go func() {
+		pageThumbSlots <- struct{}{}
 		t := readPageThumb(path)
+		<-pageThumbSlots
 		a.post(func() {
 			delete(g.thumbBusy, path)
 			g.thumbs[path], g.thumbSeen[path] = t, time.Now()
@@ -96,6 +98,10 @@ func (a *app) pageThumbOf(path string) *pageThumb {
 	}()
 	return nil
 }
+
+// pageThumbSlots are how many pictures are read at once: each is decoded
+// whole, a 4K one 30 MB, and the gallery asks for all of them as it opens.
+var pageThumbSlots = make(chan struct{}, 2)
 
 // readPageThumb reads the picture at path small, as it is and blurred.
 func readPageThumb(path string) *pageThumb {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -590,3 +591,38 @@ func TestMigratedQueuesImported(t *testing.T) {
 		t.Fatalf("upload queue %+v, %v", up, err)
 	}
 }
+
+// While a record is saved for the first time, one of its two files is there
+// and not marked yet: what is prepared then for the save after it goes by
+// Path, and must be told v2 all along.
+func TestPathDuringTheFirstSave(t *testing.T) {
+	dir := t.TempDir()
+	Use(dir, Migrate(dir, Dir(dir)))
+	t.Cleanup(func() { Use("", Report{}) })
+	path := filepath.Join(dir, "session.json")
+	dest := filepath.Join(Dir(dir), "session.json")
+	var during []string
+	seen := marshals(func() { during = append(during, Path(path)) })
+	if err := Save(path, seen, seen); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{dest, dest}; !slices.Equal(during, want) || Path(path) != dest {
+		t.Errorf("told %q while saving, %q after, want %q", during, Path(path), dest)
+	}
+	// One that cannot be saved there stays 1.5's.
+	path = filepath.Join(dir, "history.json")
+	dest = filepath.Join(Dir(dir), "history.json")
+	if err := os.MkdirAll(filepath.Join(dest+".part", "held"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(path, 1, 2); err == nil {
+		t.Fatal("saved where a folder is in the way")
+	}
+	if got := Path(path); got != path {
+		t.Errorf("kept at %q after its first save failed, want %q", got, path)
+	}
+}
+
+type marshals func()
+
+func (m marshals) MarshalJSON() ([]byte, error) { m(); return []byte("{}"), nil }

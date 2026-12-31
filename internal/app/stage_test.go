@@ -184,3 +184,32 @@ func TestTiltSplitsAtPunctuation(t *testing.T) {
 		t.Errorf("split at %d, not after 星，", parts[0].to)
 	}
 }
+
+// Every style draws a line whatever time it starts at: below 0, as a plugin
+// or an edited file may say, and where a random number rounds up to 1.
+func TestStageAnyStart(t *testing.T) {
+	for ms := range 20 * 60 * 1000 {
+		if r := lineRandom(float64(ms), 200); r < 0 || r >= 1 {
+			t.Fatalf("lineRandom at %d ms = %v", ms, r)
+		}
+	}
+	for _, s := range stageStyles {
+		for _, start := range []time.Duration{-1700, -800, -400, 656084, 825730} {
+			a := newTestApp()
+			a.settings = defaultSettings()
+			a.settings.StageStyle = s.id
+			at := start * time.Millisecond
+			text := "I never show weakness first, 我从不主动示弱"
+			a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "n", Duration: 1200000})})
+			a.pl.SetLyrics([]lyrics.Line{{At: at, End: at + 5*time.Second, Text: text, Words: lyrics.SpreadWords(text, at, at+5*time.Second)}})
+			a.nowPlaying, a.npPane = true, paneStage
+			tt := ui.NewTester(a.view, 1200, 800)
+			for _, into := range []time.Duration{2 * time.Second, 3 * time.Second} {
+				a.pl.Seek(max(at+into, 0))
+				a.redraw()
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+			}
+		}
+	}
+}

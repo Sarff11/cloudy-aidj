@@ -1,6 +1,7 @@
 package lyrics
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -120,5 +121,36 @@ func TestBuildKeepsSameTimeLines(t *testing.T) {
 	}
 	if lines[0].Translation != "one" && lines[1].Translation != "one" {
 		t.Errorf("translation lost: %+v", lines)
+	}
+}
+
+// Every word's time in the brackets of a line's, as LDDC and others write it,
+// also with a translation under each line, which says when it ends.
+func TestWordLRCInBrackets(t *testing.T) {
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+	lines := FromText("[00:12.00]故[00:12.40]事 [00:12.80]里[00:13.00]\n[00:12.00]In the story[00:13.00]\n" +
+		"[00:15.00]Why [00:15.40]do\n[00:15.00]为什么[00:16.00]\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines: %+v", len(lines), lines)
+	}
+	l := lines[0]
+	want := []Word{{"故", ms(12000), ms(12400)}, {"事 ", ms(12400), ms(12800)}, {"里", ms(12800), ms(13000)}}
+	if !l.Timed || l.Text != "故事 里" || l.Translation != "In the story" || !slices.Equal(l.Words, want) {
+		t.Errorf("line 1: %+v", l)
+	}
+	if l := lines[1]; !l.Timed || l.Text != "Why do" || l.Translation != "为什么" || l.Words[1].End != ms(21000) {
+		t.Errorf("line 2, its end not given: %+v", l)
+	}
+
+	// Times that all come before the text are when the line is sung again.
+	lines = FromText("[00:01.00][00:09.00]副歌\n[00:05.00] [00:07.00]又一句\n")
+	if len(lines) != 4 || lines[0].Text != "副歌" || lines[3].Text != "副歌" || lines[0].Timed || lines[1].Text != "又一句" {
+		t.Errorf("sung again: %+v", lines)
+	}
+
+	// One text and its end is a line, not a word.
+	lines = FromText("[00:01.00]整句一起[00:03.00]\n[00:08.00]下一句[00:20.00]\n")
+	if len(lines) != 2 || lines[0].Timed || lines[0].End != ms(3000) || lines[1].End != ms(20000) || len(lines[0].Words) != 4 {
+		t.Errorf("with its end: %+v", lines)
 	}
 }

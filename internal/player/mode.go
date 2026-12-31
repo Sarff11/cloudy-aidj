@@ -51,6 +51,7 @@ func (p *Player) SetMode(m PlayMode) {
 	default:
 		p.repeat = RepeatAll
 	}
+	p.stayOnSong()
 }
 
 // CycleMode goes on to the next mode: in order, round and round, the one

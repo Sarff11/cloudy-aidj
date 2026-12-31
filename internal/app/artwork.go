@@ -33,6 +33,8 @@ type artwork struct {
 	// palette is what the cover is made of, its ground first
 	// (coverPalette), for Now Playing's covers, which have a backdrop.
 	palette []style.Color
+	// tones are its still backdrop's, for a cover with one.
+	tones coverTones
 	// hues are its two main hues, for the logo (coverHues), for a cover
 	// with a backdrop; none for one of no color.
 	hues []coverHue
@@ -56,9 +58,12 @@ type artCache struct {
 	// gone are the covers dropped, for as long as something else holds
 	// them: Now Playing keeps the cover it shows, which comes back as it
 	// was rather than loading again.
-	gone  map[string]weak.Pointer[artwork]
-	busy  map[string]bool
+	gone map[string]weak.Pointer[artwork]
+	busy map[string]bool
+	// sem are the places to fetch covers, and reads those to read and decode
+	// them: what is on the disk does not wait for a server that is slow.
 	sem   chan struct{}
+	reads chan struct{}
 	post  func(func())
 	now   func() time.Time
 	size  int // the bytes the covers in art keep
@@ -78,7 +83,7 @@ type artCache struct {
 const artLimit = 32 << 20
 
 func newArtCache(post func(func())) *artCache {
-	return &artCache{art: map[string]*artwork{}, gone: map[string]weak.Pointer[artwork]{}, busy: map[string]bool{}, sem: make(chan struct{}, 8), post: post, now: time.Now, limit: artLimit}
+	return &artCache{art: map[string]*artwork{}, gone: map[string]weak.Pointer[artwork]{}, busy: map[string]bool{}, sem: make(chan struct{}, 8), reads: make(chan struct{}, 8), post: post, now: time.Now, limit: artLimit}
 }
 
 // add keeps a cover, and drops those asked for least recently once the
@@ -192,9 +197,7 @@ func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artw
 	}
 	c.busy[key] = true
 	go func() {
-		c.sem <- struct{}{}
-		a, err := loadArtVia(c.disk, url, backdrop, sticker, animate)
-		<-c.sem
+		a, err := c.load(url, backdrop, sticker, animate)
 		c.post(func() {
 			delete(c.busy, key)
 			if err != nil {
@@ -223,27 +226,34 @@ const artRelease = time.Second
 // until restart or making a new request on every frame while offline.
 const artRetry = 30 * time.Second
 
-func loadArt(url string, backdrop, sticker, animate bool) (*artwork, error) {
-	return loadArtVia(nil, url, backdrop, sticker, animate)
-}
-
-// loadArtVia is loadArt, reading the bytes from disk if it keeps them,
-// and keeping those it fetches.
-func loadArtVia(disk *artDisk, url string, backdrop, sticker, animate bool) (*artwork, error) {
+// load makes the artwork of url, from the disk if that keeps its bytes, and
+// keeping there those it fetches.
+func (c *artCache) load(url string, backdrop, sticker, animate bool) (*artwork, error) {
 	var limit int64
 	if sticker {
 		limit = stickerInputLimit
 	}
-	b, kept := disk.read(url)
+	c.reads <- struct{}{}
+	defer func() { <-c.reads }()
+	b, kept := c.disk.read(url)
 	if !kept {
 		var err error
-		if b, err = fetchPictureLimited(url, limit); err != nil {
+		if picture.Local(url) {
+			b, err = fetchPictureLimited(url, limit)
+		} else {
+			<-c.reads
+			c.sem <- struct{}{}
+			b, err = fetchPictureLimited(url, limit)
+			<-c.sem
+			c.reads <- struct{}{}
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
 	a, err := artOf(b, url, backdrop, sticker, animate)
 	if err == nil && !kept {
-		disk.write(url, b)
+		c.disk.write(url, b)
 	}
 	return a, err
 }
@@ -269,7 +279,7 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 		blurred := blurImage(img)
 		a.backdrop = ui.NewBitmap(blurred)
 		a.size += len(blurred.Pix)
-		a.palette = coverPalette(img)
+		a.palette, a.tones = coverPalette(img), tonesOfCover(img)
 		a.hues, a.corner = coverHues(img), cornerLight(img)
 		a.light = meanLight(img)
 		a.scene = scene.CoverOf(img)

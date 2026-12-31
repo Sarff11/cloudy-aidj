@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -38,6 +39,15 @@ var amllBases = []string{
 	"https://gh-proxy.com/https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/ncm-lyrics/",
 	"https://ghfast.top/https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/ncm-lyrics/",
 }
+
+// amllWait is how long one of them may take, for the next, and Kugou, to be
+// asked too in the time a lookup has. amllFirst is the one that answered
+// last, asked first from then on: where GitHub is blocked it would keep
+// every song waiting.
+var (
+	amllWait  = 2500 * time.Millisecond
+	amllFirst atomic.Int32
+)
 
 // kugouBase is Kugou's lyrics server; tests replace it.
 var kugouBase = "http://lyrics.kugou.com"
@@ -80,14 +90,19 @@ func get(ctx context.Context, u string) ([]byte, int, error) {
 // amll reads song id's lyrics from the AMLL TTML database. A 404 from one
 // base is the answer: the others mirror it.
 func amll(ctx context.Context, id int64) ([]lyrics.Line, error) {
-	for _, base := range amllBases {
-		b, code, err := get(ctx, fmt.Sprintf("%s%d.ttml", base, id))
+	first := int(amllFirst.Load())
+	for i := range amllBases {
+		at := (first + i) % len(amllBases)
+		one, cancel := context.WithTimeout(ctx, amllWait)
+		b, code, err := get(one, fmt.Sprintf("%s%d.ttml", amllBases[at], id))
+		cancel()
 		if err != nil || code >= 500 || code == 403 || code == 429 {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
 			continue
 		}
+		amllFirst.Store(int32(at))
 		if code != http.StatusOK {
 			return nil, errNone
 		}

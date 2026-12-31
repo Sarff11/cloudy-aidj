@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/nya-owo/cloudy/internal/download"
@@ -244,7 +245,8 @@ func TestLegacyKeyedFiles(t *testing.T) {
 	if c, ok := covers[ownPlaylistKey(neteaseRef(581200111))]; !ok || c.Path == "" {
 		t.Errorf("playlist cover missing from %v", covers)
 	}
-	if c, ok := covers[ownSongKey(`D:\Music\Someone - 自己的歌.flac`)]; !ok || c.Orig == "" {
+	// Kept on Windows: elsewhere its paths are not such as a file has.
+	if c, ok := covers[ownSongKey(`D:\Music\Someone - 自己的歌.flac`)]; runtime.GOOS == "windows" && (!ok || c.Orig == "") {
 		t.Errorf("file cover missing from %v", covers)
 	}
 

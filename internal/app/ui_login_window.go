@@ -183,9 +183,7 @@ func (a *app) loginDialog() {
 						if src.id == l.pick {
 							key.source = src
 							key.step = a.loginSceneOf(&src)
-							if src.p != nil {
-								key.leaving = a.pluginAccountOf(src.p).leaving
-							}
+							key.leaving = src.main && a.signOutBusy || src.p != nil && a.pluginAccountOf(src.p).leaving
 							break
 						}
 					}
@@ -362,7 +360,7 @@ func (a *app) loginAccount(ink paneInk, s loginSource) {
 	if !canLeave && !canMain {
 		return
 	}
-	leaving := s.p != nil && a.pluginAccountOf(s.p).leaving
+	leaving := s.main && a.signOutBusy || s.p != nil && a.pluginAccountOf(s.p).leaving
 	ui.Row().Style(style.Gap(10), style.Margin(20, 0, 0, 0)).Children(func() {
 		if canMain && !l.leaving && !leaving {
 			b := pillButton(nil, "设为主平台", a.sourceColor(s.id), white).Key("login-main")

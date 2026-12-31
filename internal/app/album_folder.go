@@ -74,7 +74,6 @@ func folderAlbumLead(tracks []music.Track, songs []int) string {
 	type place struct{ disc, no int }
 	seen := map[place]bool{}
 	count := map[string]int{}
-	var first *music.Track
 	for _, i := range songs {
 		t := &tracks[i]
 		p := place{t.Disc, t.No}
@@ -83,20 +82,26 @@ func folderAlbumLead(tracks []music.Track, songs []int) string {
 		}
 		seen[p] = true
 		count[albumLead(t)]++
-		if first == nil || albumOrder(t, first) < 0 {
-			first = t
-		}
 	}
 	if len(count) < 2 {
 		return ""
 	}
-	lead, most := albumLead(first), 0
-	for a, n := range count {
-		if n > most || n == most && a == albumLead(first) {
-			lead, most = a, n
+	// Of those with the most, the one who leads the earliest song: a map's
+	// order, another each time, gave the album another artist each time, and
+	// its page was not found.
+	var lead *music.Track
+	for _, i := range songs {
+		t := &tracks[i]
+		if lead == nil {
+			lead = t
+			continue
+		}
+		n, most := count[albumLead(t)], count[albumLead(lead)]
+		if n > most || n == most && albumOrder(t, lead) < 0 {
+			lead = t
 		}
 	}
-	return lead
+	return albumLead(lead)
 }
 
 // fileFolder is the folder of a file at path, with either slash, in any

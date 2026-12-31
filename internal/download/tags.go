@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/store"
 )
 
 // Tags are what a downloaded song's file says of it, so that it shows as
@@ -64,12 +66,16 @@ func WriteTags(path string, t Tags) error {
 	} else if out, err = tagFLAC(head, t); err != nil {
 		return err
 	}
-	tmp := path + ".tagging"
-	w, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	// Named as a download under way is: DropParts takes away one the power
+	// was cut on.
+	w, err := os.CreateTemp(filepath.Dir(path), partName)
 	if err != nil {
 		return err
 	}
-	_, err = w.Write(out)
+	tmp := w.Name()
+	if err = w.Chmod(info.Mode().Perm()); err == nil || runtime.GOOS == "windows" {
+		_, err = w.Write(out)
+	}
 	if err == nil {
 		_, err = io.Copy(w, io.NewSectionReader(f, int64(len(head)), info.Size()-int64(len(head))))
 	}
@@ -78,7 +84,7 @@ func WriteTags(path string, t Tags) error {
 	}
 	f.Close()
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = store.RenameRetrying(tmp, path)
 	}
 	if err != nil {
 		os.Remove(tmp)

@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"testing"
 	"time"
+
+	"github.com/nya-owo/cloudy/internal/music"
 )
 
 func TestParseTTML(t *testing.T) {
@@ -83,5 +85,17 @@ func TestKeepTranslations(t *testing.T) {
 	own := KeepTranslations([]Line{{At: 0, Translation: "自带"}}, []Line{{At: 0}})
 	if own[0].Translation != "自带" {
 		t.Fatal("a source's own translation dropped though NetEase has none")
+	}
+}
+
+// No line starts before its song.
+func TestNoTimeBelowZero(t *testing.T) {
+	src := FromSource(&music.Lyrics{Lines: []music.LyricLine{{Start: -400, End: 900, Text: "你好",
+		Words: []music.LyricWord{{Text: "你", Start: -400, End: -100}, {Text: "好", Start: -100, End: 900}}}}})
+	ttml := ParseTTML([]byte(`<tt><p begin="-0.4" end="0.9"><span begin="-0.4" end="-0.1">你</span><span begin="-0.1" end="0.9">好</span></p></tt>`))
+	for _, lines := range [][]Line{src, ttml} {
+		if len(lines) != 1 || lines[0].Text != "你好" || lines[0].At != 0 || lines[0].End != 900*time.Millisecond || lines[0].Words[0].End != 0 {
+			t.Errorf("got %+v", lines)
+		}
 	}
 }

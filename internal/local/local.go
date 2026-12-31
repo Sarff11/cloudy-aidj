@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -155,34 +157,47 @@ func Read(path string) (*Song, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Song{Path: path}
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".mp3":
-		readMP3(f, info.Size(), s)
-	case ".flac":
-		readFLAC(f, info.Size(), s)
-	case ".wav":
-		readWAV(f, info.Size(), s)
-	case ".m4a", ".m4b":
-		readMP4(f, info.Size(), s)
-	case ".aac":
-		readADTS(f, info.Size(), s)
-	case ".dsf":
-		readDSF(f, info.Size(), s)
-	case ".dff":
-		readDFF(f, info.Size(), s)
-	case ".aif", ".aiff", ".aifc":
-		readAIFF(f, info.Size(), s)
-	case ".wma":
-		readWMA(f, info.Size(), s)
-	case ".ogg", ".oga":
-		readOGG(f, info.Size(), s)
-	default:
+	if !Playable(filepath.Ext(path)) {
 		return nil, fmt.Errorf("local: %s is not a song the player plays", path)
 	}
+	s := &Song{Path: path}
+	readTags(f, info.Size(), s)
 	s.identify()
 	infer(s)
 	return s, nil
+}
+
+// readTags reads what the file of s says of it. The files are anyone's: one
+// broken in a way its reader does not know keeps what was read so far, and
+// does not end the app, again at each launch, as the library is scanned.
+func readTags(r io.ReaderAt, size int64, s *Song) {
+	defer func() {
+		if e := recover(); e != nil {
+			log.Printf("local: tags of %s: %v\n%s", s.Path, e, debug.Stack())
+		}
+	}()
+	switch strings.ToLower(filepath.Ext(s.Path)) {
+	case ".mp3":
+		readMP3(r, size, s)
+	case ".flac":
+		readFLAC(r, size, s)
+	case ".wav":
+		readWAV(r, size, s)
+	case ".m4a", ".m4b":
+		readMP4(r, size, s)
+	case ".aac":
+		readADTS(r, size, s)
+	case ".dsf":
+		readDSF(r, size, s)
+	case ".dff":
+		readDFF(r, size, s)
+	case ".aif", ".aiff", ".aifc":
+		readAIFF(r, size, s)
+	case ".wma":
+		readWMA(r, size, s)
+	case ".ogg", ".oga":
+		readOGG(r, size, s)
+	}
 }
 
 // infer fills what the tags left empty from the file's name.
@@ -267,7 +282,9 @@ func readID3v2(b []byte, s *Song) {
 		return
 	}
 	version, flags := b[3], b[5]
-	b = b[10 : 10+syncsafe(b[6:10])]
+	// A WAV or an AIFF holds the tag in a chunk, which a broken one says it
+	// is longer than.
+	b = b[10:min(10+syncsafe(b[6:10]), int64(len(b)))]
 	if flags&0x80 != 0 {
 		b = deunsynchronize(b)
 	}
