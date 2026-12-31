@@ -16,6 +16,17 @@ func (r tbRect) h() int32 { return r.B - r.T }
 
 func tbPx(dip float32, dpi int) int32 { return int32(dip*float32(dpi)/96 + 0.5) }
 
+// tbBarOnScreen reports whether at least half of bar lies inside monitor mon
+// (auto-hidden taskbars slide mostly off-screen when collapsed).
+func tbBarOnScreen(bar, mon tbRect) bool {
+	if bar.w() <= 0 || bar.h() <= 0 || mon.w() <= 0 || mon.h() <= 0 {
+		return false
+	}
+	visW := min(bar.R, mon.R) - max(bar.L, mon.L)
+	visH := min(bar.B, mon.B) - max(bar.T, mon.T)
+	return visW >= bar.w()/2 && visH >= bar.h()/2
+}
+
 // tbPart is a part of the taskbar UI Automation tells of.
 type tbPart struct {
 	id, class string
@@ -27,6 +38,7 @@ type tbPart struct {
 // and its free room.
 type tbLayout struct {
 	ok      bool
+	xaml    bool    // Windows 11 XAML taskbar (StartButton / TaskbarFrame / XAML host)
 	taskbar uintptr // Shell_TrayWnd
 	bar     tbRect
 	dpi     int
@@ -41,7 +53,7 @@ type tbLayout struct {
 
 // same reports whether nothing changed since the look that found o.
 func (l tbLayout) same(o tbLayout) bool {
-	return l.ok == o.ok && l.taskbar == o.taskbar && l.bar == o.bar && l.dpi == o.dpi &&
+	return l.ok == o.ok && l.xaml == o.xaml && l.taskbar == o.taskbar && l.bar == o.bar && l.dpi == o.dpi &&
 		l.left == o.left && l.right == o.right && slices.Equal(l.gaps, o.gaps)
 }
 
@@ -136,7 +148,9 @@ func (l tbLayout) dragged(pointer, grab, w int32) tbSpot {
 // the tray's window.
 func (l *tbLayout) find(tray tbRect, parts []tbPart, others []tbRect) {
 	bar, pad, least := l.bar, tbPx(8, l.dpi), tbPx(tbMinW, l.dpi)
-	inBar := func(r tbRect) bool { return r.w() > 0 && r.h() > 0 && r.R > bar.L && r.L < bar.R }
+	inBar := func(r tbRect) bool {
+		return r.w() > 0 && r.h() > 0 && r.R > bar.L && r.L < bar.R && r.B > bar.T && r.T < bar.B
+	}
 	var taken []tbRect
 	if inBar(tray) {
 		taken = append(taken, tray) // whole: what is between its icons is its own
@@ -147,31 +161,62 @@ func (l *tbLayout) find(tray tbRect, parts []tbPart, others []tbRect) {
 			taken = append(taken, r)
 		}
 	}
-	var start, apps int32 = -1, -1 // where Start is, and the first app's button
+	var start int32 = -1 // where Start is
+	var taskBtns []tbRect
+	xaml := l.xaml
 	for _, p := range parts {
+		if !p.own && (p.id == "StartButton" || p.id == "TaskbarFrame" ||
+			p.class == "Windows.UI.Input.InputSite.WindowClass" ||
+			strings.HasPrefix(p.class, "Taskbar.") ||
+			strings.HasPrefix(p.class, "SystemTray.")) {
+			xaml = true
+		}
 		button := strings.Contains(p.class, "Button") || p.id == "SystemTrayIcon"
-		if !button || p.own || !inBar(p.r) {
+		if !button || p.own || !inBar(p.r) || p.r.w() >= bar.w()*3/4 {
 			continue
 		}
 		taken = append(taken, p.r)
 		if p.id == "StartButton" {
 			start = p.r.L
-		} else if strings.Contains(p.class, "TaskListButton") && (apps < 0 || p.r.L < apps) {
-			apps = p.r.L
+		} else if strings.Contains(p.class, "TaskListButton") {
+			taskBtns = append(taskBtns, p.r)
 		}
 	}
-	if start < 0 {
+	l.xaml = xaml
+	var apps int32 = -1 // where the first app's button is
+	if start >= 0 {
+		// Prefer task buttons at or right of Start so a transient animating
+		// button reported near bar.L cannot pull apps to 0 and empty l.left.
+		for _, r := range taskBtns {
+			if r.L >= start && (apps < 0 || r.L < apps) {
+				apps = r.L
+			}
+		}
+		if apps < 0 {
+			for _, r := range taskBtns {
+				if apps < 0 || r.L < apps {
+					apps = r.L
+				}
+			}
+		}
+	} else {
+		// On a Windows 11 XAML taskbar, missing StartButton means UI Automation
+		// returned an incomplete tree; do not fall into the Windows 10 branch,
+		// which would clear l.left and move left-pinned lyrics to the right.
+		if xaml || tray.w() <= 0 {
+			return
+		}
 		// Not Windows 11's taskbar (Windows 10's names its parts
 		// otherwise): by the tray alone, after whatever small part is
 		// before it, the apps' buttons among them.
-		if tray.w() <= 0 {
-			return
-		}
 		before := bar.L
 		for _, p := range parts {
-			if r := p.r; !p.own && r.w() > 0 && r.w() < bar.w()/4 && r.h() > 0 && r.R <= tray.L {
+			if r := p.r; !p.own && inBar(r) && r.w() < bar.w()/4 && r.R <= tray.L {
 				before = max(before, r.R)
 			}
+		}
+		if before == bar.L {
+			return
 		}
 		taken, apps = append(taken, tbRect{L: bar.L, T: bar.T, R: before, B: bar.B}), before
 	}

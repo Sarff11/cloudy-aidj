@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -22,11 +23,12 @@ import (
 
 // tbState is the taskbar lyrics' window and what places it.
 type tbState struct {
-	win    *mygo.Window
-	scan   *tbScanner
-	layout tbLayout // what the scanner last found
-	want   float32  // how wide the content would be, in DIPs
-	placed tbRect   // where the window was put, in the taskbar's pixels
+	win     *mygo.Window
+	scan    *tbScanner
+	layout  tbLayout // what the scanner last found
+	want    float32  // how wide the content would be, in DIPs
+	placed  tbRect   // where the window was put, in screen pixels
+	blocked bool     // hidden because taskbar is hidden or covered by full screen
 	// shows is where the lyrics are along the taskbar, or are gliding to, and
 	// reach the part of the window that takes the mouse (tbReach).
 	shows, reach tbSpan
@@ -66,6 +68,33 @@ func (v tbSpan) and(o tbSpan) tbSpan {
 		return o
 	}
 	return tbSpan{min(v.L, o.L), max(v.R, o.R)}
+}
+
+// clip returns the part of v inside o, empty if they do not overlap.
+func (v tbSpan) clip(o tbSpan) tbSpan {
+	if v.R <= v.L || o.R <= o.L {
+		return tbSpan{}
+	}
+	l, r := max(v.L, o.L), min(v.R, o.R)
+	if r <= l {
+		return tbSpan{}
+	}
+	return tbSpan{l, r}
+}
+
+// tbReachSpan computes the window clip span for the taskbar lyrics: during a
+// drag it spans the whole taskbar so pointer moves keep arriving; otherwise
+// it covers the lyrics' target span plus any part of the previous span that
+// remains inside the current free room (so song-width glides never clip, while
+// side jumps or narrowed rooms never cover taskbar app icons).
+func tbReachSpan(prev, shows, room tbSpan, dragging bool, barW int32) tbSpan {
+	if dragging {
+		return tbSpan{R: barW}
+	}
+	if room.R > room.L {
+		return prev.clip(room).and(shows)
+	}
+	return shows
 }
 
 // tbDragFrom is how far a press goes before it drags, in DIPs.
@@ -198,12 +227,18 @@ func (a *app) applyTaskbarLyrics() {
 	if !a.settings.TaskbarLyrics {
 		t.scan.stop()
 		t.scan, t.layout = nil, tbLayout{}
-		t.placed = tbRect{}
+		t.placed, t.shows, t.reach = tbRect{}, tbSpan{}, tbSpan{}
+		t.blocked = false
+		if t.settle != nil {
+			t.settle.Stop()
+			t.settle = nil
+		}
 		a.tbLetGo()
 		a.dropFloat(&t.win)
 		return
 	}
 	if t.scan == nil {
+		var syncPending atomic.Bool
 		t.scan = startTaskbarScan(func(l tbLayout) {
 			a.post(func() {
 				a.tb.layout = l
@@ -211,9 +246,42 @@ func (a *app) applyTaskbarLyrics() {
 				a.tb.live.changed()
 				a.placeTaskbarLyrics()
 			})
+		}, func() {
+			if syncPending.CompareAndSwap(false, true) {
+				a.post(func() {
+					syncPending.Store(false)
+					a.syncTaskbarHost()
+				})
+			}
 		})
 	}
 	a.placeTaskbarLyrics()
+}
+
+// syncTaskbarHost keeps the floating taskbar lyrics hidden while the taskbar
+// is hidden or covered by a full-screen window, and back directly above
+// Shell_TrayWnd whenever the taskbar rose over it.
+func (a *app) syncTaskbarHost() {
+	t := &a.tb
+	if !a.settings.TaskbarLyrics || a.quitting || !t.layout.ok {
+		return
+	}
+	var hwnd, mainHwnd uintptr
+	if t.win != nil {
+		hwnd = t.win.NativeHandle()
+	}
+	if a.win != nil {
+		mainHwnd = a.win.NativeHandle()
+	}
+	blocked := tbHostBlocked(t.layout.taskbar, hwnd, mainHwnd, a.npFull && a.win != nil && a.win.IsVisible())
+	if blocked != t.blocked {
+		t.blocked = blocked
+		a.placeTaskbarLyrics()
+		return
+	}
+	if !blocked && hwnd != 0 && t.win.IsVisible() {
+		tbKeepOver(hwnd, t.layout.taskbar)
+	}
 }
 
 // toggleTaskbarLyrics turns them on or off, from wherever that is offered.
@@ -233,8 +301,21 @@ func (a *app) placeTaskbarLyrics() {
 		return
 	}
 	room, _ := a.tbRoom()
-	if !l.ok || room.w() < tbPx(tbMinW, l.dpi) {
+	var hwnd, mainHwnd uintptr
+	if t.win != nil {
+		hwnd = t.win.NativeHandle()
+	}
+	if a.win != nil {
+		mainHwnd = a.win.NativeHandle()
+	}
+	t.blocked = l.ok && tbHostBlocked(l.taskbar, hwnd, mainHwnd, a.npFull && a.win != nil && a.win.IsVisible())
+	if !l.ok || t.blocked || room.w() < tbPx(tbMinW, l.dpi) {
 		a.tbLetGo() // gone from under the pointer: back where they were
+		t.reach = tbSpan{}
+		if t.settle != nil {
+			t.settle.Stop()
+			t.settle = nil
+		}
 		if t.win != nil && t.win.IsVisible() {
 			t.win.Hide()
 		}
@@ -245,57 +326,62 @@ func (a *app) placeTaskbarLyrics() {
 		if t.win == nil {
 			return
 		}
+		hwnd = t.win.NativeHandle()
 	}
-	hwnd := t.win.NativeHandle()
-	if tbParent(hwnd) != l.taskbar {
-		if !tbAttach(hwnd, l.taskbar) {
-			a.dropFloat(&t.win)
-			return
-		}
-		t.placed = tbRect{}
-	}
-	// Over all of the taskbar, and never moved in it: what a window shows
-	// comes a frame after its place, so lyrics moved with their window were
-	// off for a frame each time their place in it changed too. They move in
-	// it instead (tbView), and it takes the mouse on them alone (tbReach).
-	if r := (tbRect{R: l.bar.w(), B: l.bar.h()}); r != t.placed {
+	// Over all of the taskbar in screen coordinates, never moving with the
+	// lyrics inside it: what a window shows comes a frame after its place, so
+	// they move inside it instead (tbView) and take the mouse on them alone
+	// (tbReach). Staying top-level avoids SetParent into Shell_TrayWnd.
+	if r := l.bar; r != t.placed {
 		t.placed, t.reach = r, tbSpan{} // no part of it, till the view says where
 		tbClip(hwnd, t.reach, r.h())
-		tbMove(hwnd, r.L, r.T, r.w(), r.h())
+		tbMove(hwnd, l.taskbar, r.L, r.T, r.w(), r.h())
 	}
 	a.tbReach()
 	if !t.win.IsVisible() {
 		t.win.ShowInactive()
 	}
+	tbKeepOver(hwnd, l.taskbar)
 }
 
 // tbReach has the window take the mouse, and show, where the lyrics are
 // alone: the rest of the taskbar under it stays the taskbar's. While they are
-// dragged that is anywhere, and while they glide all the way they go.
+// dragged that is anywhere, and while they glide within a room it covers the
+// glide without ever bridging across taskbar app icons.
 func (a *app) tbReach() {
 	t := &a.tb
 	if t.win == nil || t.placed == (tbRect{}) || t.shows.R <= t.shows.L {
 		return
 	}
-	reach := t.reach.and(t.shows)
-	if t.drag.on {
-		reach = tbSpan{R: t.placed.w()}
+	var roomSpan tbSpan
+	if room, _ := a.tbRoom(); room.w() > 0 && t.layout.ok {
+		roomSpan = tbSpan{room.L - t.layout.bar.L, room.R - t.layout.bar.L}
 	}
-	set := func(v tbSpan) {
-		if v != t.reach {
-			t.reach = v
-			tbClip(t.win.NativeHandle(), v, t.placed.h())
+	reach := tbReachSpan(t.reach, t.shows, roomSpan, t.drag.on, t.placed.w())
+	changed := reach != t.reach
+	if changed {
+		t.reach = reach
+		tbClip(t.win.NativeHandle(), reach, t.placed.h())
+	}
+	if reach == t.shows || t.drag.on {
+		if t.settle != nil {
+			t.settle.Stop()
+			t.settle = nil
 		}
+		return
 	}
-	set(reach)
-	if t.settle != nil {
-		t.settle.Stop()
-	}
-	if reach != t.shows && !t.drag.on {
+	if changed || t.settle == nil {
+		if t.settle != nil {
+			t.settle.Stop()
+		}
 		t.settle = time.AfterFunc(tbSettle, func() {
 			a.post(func() {
 				if t.win != nil && !t.drag.on && t.placed != (tbRect{}) {
-					set(t.shows)
+					t.settle = nil
+					if t.reach != t.shows {
+						t.reach = t.shows
+						tbClip(t.win.NativeHandle(), t.shows, t.placed.h())
+					}
 				}
 			})
 		})
@@ -314,6 +400,7 @@ func (a *app) openTaskbarLyrics() {
 		opts.Parent = a.win
 	}
 	win := mygo.NewFlyout(opts)
+	showAtOnce(win.NativeHandle())
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting {
 			e.PreventDefault() // an Escape: it stays

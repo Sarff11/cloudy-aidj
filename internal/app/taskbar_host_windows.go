@@ -8,26 +8,23 @@ import (
 	"unsafe"
 )
 
-// The taskbar lyrics' window lives in the taskbar (#377): a child of
-// Shell_TrayWnd, which no click on the taskbar, its tray or Start can put
-// under it, as it did the desktop lyrics dragged there (#360), and which
-// moves and hides with the taskbar. It is the app's own flyout, made a
-// child of the taskbar: drawn by the app on its main thread. The taskbar
-// keeps answering while that thread is busy (measured on 26300: a child's
-// thread held 6 s, the tray still opened).
+// The taskbar lyrics' window floats directly over the taskbar's free room
+// (#377): an unactivated topmost tool flyout positioned in screen coordinates,
+// clipped by its window region to the lyrics alone, and kept right above
+// Shell_TrayWnd (below Start, previews and popups). Keeping it top-level rather
+// than calling SetParent into Shell_TrayWnd avoids Win32's implicit
+// AttachThreadInput between Cloudy's main UI thread and explorer.exe's taskbar
+// thread, which otherwise interferes with clicking Cloudy's own taskbar button.
 //
 // Where it has room is UI Automation's to tell: the Start button, the apps'
 // buttons, the widgets and the tray icons, each with its rectangle. That is
-// asked on a thread of its own, never the main one: the window is in the
-// taskbar's tree, and a question from its own thread waits for itself.
-// An answer costs explorer some 60 ms, so it is asked again only as a
-// window comes or goes (an app's button with it), as the taskbar moves or
-// resizes, and every 10 s besides.
+// asked on a thread of its own, never the main one. An answer costs explorer
+// some 60 ms, so it is asked again only as a window comes or goes (an app's
+// button with it), as the taskbar moves or resizes, and every 10 s besides.
 
 const tbSupported = true
 
 var (
-	procSetParentTb        = user32.NewProc("SetParent")
 	procGetWindowLongPtrTb = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrTb = user32.NewProc("SetWindowLongPtrW")
 	procSetWindowPosTb     = user32.NewProc("SetWindowPos")
@@ -36,7 +33,6 @@ var (
 	procGetShellWindowTb   = user32.NewProc("GetShellWindow")
 	procFindWindowExTb     = user32.NewProc("FindWindowExW")
 	procGetDpiForWindowTb  = user32.NewProc("GetDpiForWindow")
-	procGetParentTb        = user32.NewProc("GetParent")
 	procGetWindowTb        = user32.NewProc("GetWindow")
 	procPostThreadMsgTb    = user32.NewProc("PostThreadMessageW")
 	procGetMessageTb       = user32.NewProc("GetMessageW")
@@ -49,46 +45,132 @@ var (
 	procSysFreeStringTb    = syscall.NewLazyDLL("oleaut32.dll").NewProc("SysFreeString")
 )
 
-// tbAttach makes the flyout hwnd a child of the taskbar: no longer a popup
-// over the others, but a part of the taskbar. Child coordinates are the
-// taskbar's own.
-func tbAttach(hwnd, taskbar uintptr) bool {
-	if hwnd == 0 || taskbar == 0 {
-		return false
+// tbInsertAboveTaskbar returns the HWND to insert the lyrics' window after so
+// it sits directly above taskbar while staying below Start, taskbar previews
+// and tray popups.
+func tbInsertAboveTaskbar(hwnd, taskbar uintptr) uintptr {
+	const (
+		gwHwndPrev  = 3
+		hwndTopmost = ^uintptr(0)
+		gwlExStyle  = ^uintptr(19)
+		wsExTopmost = 0x00000008
+	)
+	if taskbar == 0 {
+		return hwndTopmost
+	}
+	after, _, _ := procGetWindowTb.Call(taskbar, gwHwndPrev)
+	if after == 0 || after == hwnd {
+		return hwndTopmost
+	}
+	if ex, _, _ := procGetWindowLongPtrTb.Call(after, gwlExStyle); ex&wsExTopmost == 0 {
+		return hwndTopmost
+	}
+	return after
+}
+
+// tbMove puts the floating lyrics window hwnd over the taskbar at screen
+// coordinates (x, y, w, h), right above taskbar without taking activation.
+func tbMove(hwnd, taskbar uintptr, x, y, w, h int32) {
+	if hwnd == 0 {
+		return
 	}
 	const (
-		gwlStyle, gwlExStyle = ^uintptr(15), ^uintptr(19) // -16, -20
-		wsPopup              = 0x80000000
-		wsChild              = 0x40000000
-		wsClipSiblings       = 0x04000000
-		wsExTopmost          = 0x00000008
+		gwHwndPrev       = 3
+		swpNoZOrder      = 0x0004
+		swpNoActivate    = 0x0010
+		swpNoOwnerZOrder = 0x0200
 	)
-	style, _, _ := procGetWindowLongPtrTb.Call(hwnd, gwlStyle)
-	procSetWindowLongPtrTb.Call(hwnd, gwlStyle, style&^wsPopup|wsChild|wsClipSiblings)
-	ex, _, _ := procGetWindowLongPtrTb.Call(hwnd, gwlExStyle)
-	procSetWindowLongPtrTb.Call(hwnd, gwlExStyle, ex&^wsExTopmost)
-	procSetParentTb.Call(hwnd, taskbar)
-	p, _, _ := procGetParentTb.Call(hwnd)
-	return p == taskbar
+	flags := uintptr(swpNoActivate | swpNoOwnerZOrder)
+	var after uintptr
+	if prev, _, _ := procGetWindowTb.Call(taskbar, gwHwndPrev); taskbar != 0 && prev == hwnd {
+		flags |= swpNoZOrder
+	} else {
+		after = tbInsertAboveTaskbar(hwnd, taskbar)
+	}
+	procSetWindowPosTb.Call(hwnd, after, uintptr(x), uintptr(y), uintptr(w), uintptr(h), flags)
 }
 
-// tbParent returns the window hwnd is a child of.
-func tbParent(hwnd uintptr) uintptr {
-	p, _, _ := procGetParentTb.Call(hwnd)
-	return p
+// tbKeepOver places hwnd back right above taskbar whenever the taskbar rose
+// above it (e.g. clicked, Start opened, or a taskbar styling tool reordered
+// it), while staying below popups and thumbnail previews above the taskbar.
+func tbKeepOver(hwnd, taskbar uintptr) {
+	if hwnd == 0 || taskbar == 0 || !windowAbove(taskbar, hwnd) {
+		return
+	}
+	const (
+		swpNoSize        = 0x0001
+		swpNoMove        = 0x0002
+		swpNoActivate    = 0x0010
+		swpNoOwnerZOrder = 0x0200
+	)
+	after := tbInsertAboveTaskbar(hwnd, taskbar)
+	procSetWindowPosTb.Call(hwnd, after, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate|swpNoOwnerZOrder)
 }
 
-// tbMove puts the child hwnd at x, y of the taskbar, w by h, over the
-// taskbar's own parts.
-func tbMove(hwnd uintptr, x, y, w, h int32) {
-	const swpNoActivate = 0x0010
-	procSetWindowPosTb.Call(hwnd, 0 /* HWND_TOP */, uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoActivate)
+// tbHostBlocked reports whether the floating taskbar lyrics must stay hidden:
+// when the taskbar is missing, hidden, cloaked, auto-hidden off-screen, or
+// covered by a full-screen window on the same monitor.
+func tbHostBlocked(taskbar, hwnd, mainHwnd uintptr, mainFullScreen bool) bool {
+	if taskbar == 0 {
+		return true
+	}
+	if v, _, _ := procIsWindowVisible.Call(taskbar); v == 0 {
+		return true
+	}
+	var cloaked uint32
+	if r, _, _ := procDwmGetWindowAttrTray.Call(taskbar, 14 /* DWMWA_CLOAKED */, uintptr(unsafe.Pointer(&cloaked)), 4); r == 0 && cloaked != 0 {
+		return true
+	}
+	var bar tbRect
+	if ok, _, _ := procGetWindowRect.Call(taskbar, uintptr(unsafe.Pointer(&bar))); ok == 0 {
+		return true
+	}
+	mon, _, _ := procMonitorFromWindowDesk.Call(taskbar, 2 /* nearest */)
+	var mi struct {
+		size          uint32
+		monitor, work trayRect
+		flags         uint32
+	}
+	mi.size = uint32(unsafe.Sizeof(mi))
+	if r, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); r != 0 {
+		monRect := tbRect{L: mi.monitor.left, T: mi.monitor.top, R: mi.monitor.right, B: mi.monitor.bottom}
+		if !tbBarOnScreen(bar, monRect) {
+			return true
+		}
+	}
+	if mainFullScreen && mainHwnd != 0 && ownFullscreenInFront(mainHwnd, taskbar) {
+		return true
+	}
+	if fullscreenInFront(taskbar) {
+		return true
+	}
+	// Borderless full-screen windows (e.g. browser F11 video or borderless games)
+	// may not always flip SHQueryUserNotificationState, but they cover the
+	// monitor while sitting above Shell_TrayWnd.
+	if fg, _, _ := procGetForegroundWnd.Call(); fg != 0 && fg != taskbar && fg != hwnd {
+		var buf [64]uint16
+		procGetClassNameW.Call(fg, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if !shellWindowClass(syscall.UTF16ToString(buf[:])) {
+			if v, _, _ := procIsWindowVisible.Call(fg); v != 0 {
+				if ic, _, _ := procIsIconicDesk.Call(fg); ic == 0 {
+					var fr trayRect
+					if ok, _, _ := procGetWindowRect.Call(fg, uintptr(unsafe.Pointer(&fr))); ok != 0 {
+						fgMon, _, _ := procMonitorFromWindowDesk.Call(fg, 2 /* nearest */)
+						if fgMon == mon && coversMonitor(fr, mi.monitor) && windowAbove(fg, taskbar) {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
-// tbClip has the child hwnd, h high, show and take the mouse in v alone.
+// tbClip has the window hwnd, h high, show and take the mouse in v alone.
 func tbClip(hwnd uintptr, v tbSpan, h int32) {
 	if rgn, _, _ := procCreateRectRgnTb.Call(uintptr(v.L), 0, uintptr(v.R), uintptr(h)); rgn != 0 {
-		procSetWindowRgnTb.Call(hwnd, rgn, 0) // the window's from here on
+		procSetWindowRgnTb.Call(hwnd, rgn, 1) // the window's from here on
 	}
 }
 
@@ -107,9 +189,9 @@ const (
 	tbQuit = 0x0012      // WM_QUIT
 )
 
-func startTaskbarScan(got func(tbLayout)) *tbScanner {
+func startTaskbarScan(got func(tbLayout), onSync func()) *tbScanner {
 	s := &tbScanner{ready: make(chan struct{})}
-	go s.run(got)
+	go s.run(got, onSync)
 	<-s.ready
 	return s
 }
@@ -128,13 +210,14 @@ func (s *tbScanner) stop() {
 
 // tbEvents is the hook's callback, made once. Out of context, it runs on
 // the thread that set the hook, the scanner's, through its message loop:
-// tbDirty is that thread's alone.
+// tbDirty and tbSyncFn are that thread's alone.
 var (
 	tbEvents uintptr
 	tbDirty  time.Time // a window came or went: look again a little later
+	tbSyncFn func()    // notifies the main thread to sync visibility & Z-order
 )
 
-func (s *tbScanner) run(got func(tbLayout)) {
+func (s *tbScanner) run(got func(tbLayout), onSync func()) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	coInitializeEx.Call(0, 0) // COINIT_MULTITHREADED: UI Automation's clients' own
@@ -144,34 +227,74 @@ func (s *tbScanner) run(got func(tbLayout)) {
 	u := newTbAutomation()
 	defer u.close()
 
+	tbSyncFn = onSync
+	defer func() { tbSyncFn = nil }()
+
+	const (
+		eventSystemCaptureStart = 0x0008
+		eventSystemCaptureEnd   = 0x0009
+		wineventSkipOwn         = 0x0002
+	)
 	if tbEvents == 0 {
 		tbEvents = syscall.NewCallback(func(hook, event, hwnd, object, child, thread, at uintptr) uintptr {
-			if object == 0 && child == 0 && hwnd != 0 && tbDirty.IsZero() && tbButtonWindow(hwnd) {
-				tbDirty = time.Now()
+			switch uint32(event) {
+			case eventSystemForeground, eventSystemCaptureStart, eventSystemCaptureEnd:
+				if tbSyncFn != nil {
+					tbSyncFn()
+				}
+			case eventObjectShow, eventObjectHide:
+				if object == 0 && child == 0 && hwnd != 0 && tbButtonWindow(hwnd) {
+					if tbDirty.IsZero() {
+						tbDirty = time.Now()
+					}
+					if tbSyncFn != nil {
+						tbSyncFn()
+					}
+				}
 			}
 			return 0
 		})
 	}
-	// Windows shown or hidden anywhere, out of context: through this
-	// thread's message loop.
-	hook, _, _ := procSetWinEventHook.Call(eventObjectShow, eventObjectHide, 0, tbEvents, 0, 0, wineventOutOfContext|0x0002 /* SKIPOWNPROCESS */)
-	defer procUnhookWinEventTb.Call(hook)
-	tick, _, _ := procSetTimerTb.Call(0, 0, 400, 0)
+	// Windows shown/hidden, foreground switches, and taskbar clicks/captures:
+	// out of context, delivered through this thread's message loop.
+	hookObj, _, _ := procSetWinEventHook.Call(eventObjectShow, eventObjectHide, 0, tbEvents, 0, 0, wineventOutOfContext|wineventSkipOwn)
+	defer procUnhookWinEventTb.Call(hookObj)
+	hookFg, _, _ := procSetWinEventHook.Call(eventSystemForeground, eventSystemForeground, 0, tbEvents, 0, 0, wineventOutOfContext|wineventSkipOwn)
+	defer procUnhookWinEventTb.Call(hookFg)
+	hookCap, _, _ := procSetWinEventHook.Call(eventSystemCaptureStart, eventSystemCaptureEnd, 0, tbEvents, 0, 0, wineventOutOfContext|wineventSkipOwn)
+	defer procUnhookWinEventTb.Call(hookCap)
+	tick, _, _ := procSetTimerTb.Call(0, 0, 120, 0)
 	close(s.ready)
 
 	var last tbLayout
 	var lastBar tbRect
 	var lastTaskbar uintptr
 	var lastLook time.Time
+	var miss int
 	look := func() {
 		l := u.scan()
 		lastLook = time.Now()
+		// Ignore a transient incomplete UIA scan on the same unchanged taskbar
+		// (e.g. Windows 11's XAML taskbar mid-update) and retry shortly instead
+		// of clearing or flipping the lyrics' side.
+		if last.ok && l.taskbar != 0 && l.taskbar == last.taskbar && l.bar == last.bar && (!l.ok || last.xaml && !l.xaml) {
+			miss++
+			if miss < 3 {
+				if tbDirty.IsZero() {
+					tbDirty = time.Now()
+				}
+				return
+			}
+		} else {
+			miss = 0
+		}
 		if !l.same(last) {
 			last = l
 			got(l)
 		}
 	}
 	look()
+	lastBar, lastTaskbar = last.bar, last.taskbar
 	var m struct {
 		hwnd    uintptr
 		message uint32
@@ -190,7 +313,8 @@ func (s *tbScanner) run(got func(tbLayout)) {
 			look()
 		case m.message == 0x0113 /* WM_TIMER */ && m.hwnd == 0:
 			// The taskbar moved, came back as explorer restarted, or a
-			// window settled in: look again. Else now and then.
+			// window settled in: look again. Else keep Z-order / fullscreen
+			// visibility synced cheaply, and rescan UIA every 10 s.
 			bar, taskbar := tbBar()
 			switch {
 			case bar != lastBar || taskbar != lastTaskbar:
@@ -201,6 +325,9 @@ func (s *tbScanner) run(got func(tbLayout)) {
 				look()
 			case time.Since(lastLook) > 10*time.Second:
 				look()
+			}
+			if onSync != nil {
+				onSync()
 			}
 		default:
 			procDispatchMsgTb.Call(uintptr(unsafe.Pointer(&m)))
@@ -372,8 +499,20 @@ func (u *tbAutomation) scan() tbLayout {
 		parts = append(parts, tbPart{id: tbBSTR(id), class: tbBSTR(cls), r: r, own: pid == self})
 		e.release()
 	}
+	l.xaml = tbHasXamlHost(taskbar)
 	l.find(tbTray(taskbar), parts, tbOthers(taskbar))
 	return l
+}
+
+// tbHasXamlHost reports whether taskbar hosts a visible Windows 11 XAML
+// taskbar bridge window.
+func tbHasXamlHost(taskbar uintptr) bool {
+	h, _, _ := procFindWindowExTb.Call(taskbar, 0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Windows.UI.Composition.DesktopWindowContentBridge"))), 0)
+	if h == 0 {
+		return false
+	}
+	v, _, _ := procIsWindowVisible.Call(h)
+	return v != 0
 }
 
 // tbOthers returns where other apps have put windows of their own in the

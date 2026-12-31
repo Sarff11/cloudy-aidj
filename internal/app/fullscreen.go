@@ -26,9 +26,10 @@ func (a *app) setNpFull(v bool) {
 	if a.win != nil {
 		a.win.SetFullScreen(v)
 	}
-	// The desktop lyrics hide or come back on the next tick, not up to a
+	// The desktop and taskbar lyrics hide or come back right away, not up to a
 	// second later (#594).
 	a.desk.checked = time.Time{}
+	a.syncTaskbarHost()
 }
 
 // hideMain hides the main window, out of full screen first, so that it
