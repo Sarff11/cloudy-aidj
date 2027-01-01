@@ -292,9 +292,9 @@ func (a *app) pluginFileSetting(k *settingsKit, key string, p *plugin.Plugin, st
 		}
 	}
 	when(func() bool { return value() == "" }, func() {
-		k.button(key, "选择文件…", nil, func() bool { return !p.Can("setSetting") }, false).OnClick(pick)
+		k.button(key, "选择文件", nil, func() bool { return !p.Can("setSetting") }, false).OnClick(pick)
 	}, func() {
-		k.menu(key, st.Label, value, []string{"选择其他文件…", "移除"}, func(i int) {
+		k.menu(key, st.Label, value, []string{"选择其他文件", "移除"}, func(i int) {
 			if i == 0 {
 				pick()
 				return

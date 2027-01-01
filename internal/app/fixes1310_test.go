@@ -193,7 +193,7 @@ func TestSidebarAsChosen(t *testing.T) {
 	if err := tt.RightClick("为你推荐"); err != nil {
 		t.Fatal(err)
 	}
-	if err := chooseItem(tt, "编辑侧栏…"); err != nil {
+	if err := chooseItem(tt, "编辑侧栏"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.settingsView.open || a.settingsView.tab != settingsHome || !a.sideDrawer {

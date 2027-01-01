@@ -219,11 +219,11 @@ func (a *app) loginColumn(ink paneInk, list []loginSource) {
 			ui.Text("更多音源，敬请期待").Key("login-more").Style(style.FontSize(13), style.TextColor(ink.muted), style.Margin(0, 0, 8, 10))
 			return
 		}
-		add := ui.ButtonBase().Key("login-add").Style(style.Height(40), style.Padding(0, 10), style.Gap(10), style.Radius(14), style.Align(style.Center), style.Justify(style.Start)).FocusRing(false).Label("添加插件…")
+		add := ui.ButtonBase().Key("login-add").Style(style.Height(40), style.Padding(0, 10), style.Gap(10), style.Radius(14), style.Align(style.Center), style.Justify(style.Start)).FocusRing(false).Label("添加插件")
 		add.Style(style.Hover(style.Background(ink.hover.Alpha(.6))))
 		add.Style(style.TextColor(ink.text)).Children(func() {
 			ui.Icon(iconPuzzle).Style(style.Width(16), style.Height(16), style.TextColor(ink.muted))
-			ui.Text("添加插件…").Style(style.FontSize(13.5))
+			ui.Text("添加插件").Style(style.FontSize(13.5))
 		})
 		add.OnClick(func() {
 			a.login.open = false
@@ -387,7 +387,7 @@ func (a *app) loginAccount(ink paneInk, s loginSource) {
 				}
 			})
 		default:
-			settingButton(ink, "退出登录…", nil, false, true).Key("login-ask-leave").Style(style.Height(36)).OnClick(func() {
+			settingButton(ink, "退出登录", nil, false, true).Key("login-ask-leave").Style(style.Height(36)).OnClick(func() {
 				l.leaving = true
 			})
 		}

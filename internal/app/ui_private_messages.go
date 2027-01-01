@@ -206,7 +206,7 @@ func (a *app) privateChatBody() {
 		})
 		c := ui.Current()
 		draft := a.typed(func() *string { return &chat.draft })
-		composer := ui.TextAreaBase(draft).Placeholder("输入消息…")
+		composer := ui.TextAreaBase(draft).Placeholder("输入消息")
 		d.composer = composer
 		ui.OnCleanup(func() {
 			if d.composer == composer {

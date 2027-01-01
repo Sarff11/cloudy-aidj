@@ -478,7 +478,7 @@ func (a *app) addAllMenu(b ui.Element, onDark bool, tracks []music.Track) {
 	}
 	var groups [][]menuAction
 	if accountCan("createPlaylist") {
-		groups = append(groups, []menuAction{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylistOf(tracks) }}})
+		groups = append(groups, []menuAction{{label: "新建歌单", icon: iconPlus, do: func() { a.newPlaylistOf(tracks) }}})
 	}
 	if len(to) > 0 {
 		groups = append(groups, to)
@@ -583,7 +583,7 @@ func (a *app) playlistActions(t *music.Track, list music.Ref) []menuAction {
 	}
 	var sub [][]menuAction
 	if accountCan("createPlaylist") {
-		sub = append(sub, []menuAction{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylist(tr) }}})
+		sub = append(sub, []menuAction{{label: "新建歌单", icon: iconPlus, do: func() { a.newPlaylist(tr) }}})
 	}
 	if len(to) > 0 {
 		sub = append(sub, to)
@@ -773,11 +773,11 @@ func (a *app) deletePlaylistDialog() {
 // playlistMenu is what can be done with a playlist of the listener's; inSide
 // says that the menu is that of its row in the sidebar.
 func (a *app) playlistMenu(pl *music.Playlist, inSide bool) [][]menuAction {
-	look := append([]menuAction{{label: "重命名…", icon: iconRename, do: func() { a.startRename(pl, inSide) }}},
+	look := append([]menuAction{{label: "重命名", icon: iconRename, do: func() { a.startRename(pl, inSide) }}},
 		a.ownCoverActions(ownPlaylistKey(listRef(pl)), "")...)
 	return [][]menuAction{
 		look,
 		{a.shareAction(pl)},
-		{{label: "删除歌单…", icon: iconTrash, danger: true, do: func() { a.confirmDelete(pl) }}},
+		{{label: "删除歌单", icon: iconTrash, danger: true, do: func() { a.confirmDelete(pl) }}},
 	}
 }

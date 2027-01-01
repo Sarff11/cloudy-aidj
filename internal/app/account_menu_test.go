@@ -82,7 +82,7 @@ func TestAccountMenuMorphs(t *testing.T) {
 	}
 	tt.Advance(40 * time.Millisecond)
 	tt.Frame()
-	if !tt.HasText("退出登录…") {
+	if !tt.HasText("退出登录") {
 		t.Fatal("the menu went at once, without shrinking back")
 	}
 	if r, ok := tt.Find("我的主页"); ok {
@@ -96,7 +96,7 @@ func TestAccountMenuMorphs(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if tt.HasText("退出登录…") {
+	if tt.HasText("退出登录") {
 		t.Fatal("the menu stayed after shrinking back")
 	}
 }
@@ -112,13 +112,13 @@ func TestAccountMenuWithoutMotion(t *testing.T) {
 	tt.Click("小明")
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("退出登录…") {
+	if !tt.HasText("退出登录") {
 		t.Fatal("not open")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if tt.HasText("退出登录…") {
+	if tt.HasText("退出登录") {
 		t.Fatal("without motion the menu should go at once")
 	}
 }

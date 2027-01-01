@@ -155,9 +155,9 @@ func TestAddToPlaylistShowsCovers(t *testing.T) {
 		rows = append(rows, g...)
 	}
 	for _, r := range rows {
-		if r.label == "新建歌单…" {
+		if r.label == "新建歌单" {
 			if r.pictured {
-				t.Error("新建歌单… shows a cover")
+				t.Error("新建歌单 shows a cover")
 			}
 			continue
 		}

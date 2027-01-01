@@ -53,7 +53,7 @@ func feedbackIntro() string {
 	if feedbackBilibiliUID == 0 {
 		return "问题、想法或建议都可以写在这里，会连同图片和软件版本一起发给nya"
 	}
-	return "写下遇到的问题或想法…"
+	return "写下遇到的问题或想法"
 }
 
 // feedbackIssues is where issues are written.

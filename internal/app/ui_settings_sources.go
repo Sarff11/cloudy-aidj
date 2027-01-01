@@ -220,7 +220,7 @@ func (a *app) cartridgeButton(k *settingsKit, p installedPlugin, on func() bool)
 
 // addCartridge is the empty place, which adds a plugin.
 func (a *app) addCartridge(k *settingsKit) {
-	b := ui.ButtonBase().Key("add-plugin").Label("添加插件…").FocusRing(false)
+	b := ui.ButtonBase().Key("add-plugin").Label("添加插件").FocusRing(false)
 	b.Style(s.Cursor(s.CursorPointer), s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(62), s.Height(104), s.Radius(14), centered, s.TextColor(k.ink.text))
 	hot := hovering(b)
 	bg := inkTo(func() s.Color { return pick2(hot.Get(), k.ink.hover, k.ink.hover.Alpha(0)) }, motionHover)
@@ -231,7 +231,7 @@ func (a *app) addCartridge(k *settingsKit) {
 	b.Children(func() {
 		ui.Column().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Icon(iconPlus).Style(square(20))
-			ui.Text("添加插件…").Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true))
+			ui.Text("添加插件").Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true))
 		})
 	})
 	b.OnClick(func() {
@@ -452,7 +452,7 @@ func (a *app) settingsPluginsPage(k *settingsKit) {
 
 // addPluginRow adds a plugin.
 func (a *app) addPluginRow(k *settingsKit) {
-	k.addRow("add-plugin", "添加插件…", func() { a.pluginUI.adding, a.pluginUI.asked = true, false })
+	k.addRow("add-plugin", "添加插件", func() { a.pluginUI.adding, a.pluginUI.asked = true, false })
 }
 
 // pluginDetails is the plugin chosen: how it runs, its account, version and
@@ -532,7 +532,7 @@ func (a *app) pluginDetails(k *settingsKit, item installedPlugin) {
 		})
 	}
 	k.row("卸载插件", "", func() {
-		k.button(id+"-remove", "卸载…", nil, false, true).OnClick(func() {
+		k.button(id+"-remove", "卸载", nil, false, true).OnClick(func() {
 			a.pluginUI.removing, a.pluginUI.clearLogin, a.pluginUI.removeTarget = true, false, p
 		})
 	})

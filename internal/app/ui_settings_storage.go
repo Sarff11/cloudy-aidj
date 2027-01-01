@@ -198,7 +198,7 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 		settingsBy(k, func() string { return s.CacheFolder }, func(k *settingsKit) {
 			where := songCacheDir(s.CacheFolder)
 			k.row("缓存位置", "缓存文件夹："+where+"；换位置时原来的缓存会被清除", func() {
-				actions := []string{"在资源管理器中打开", "更改位置…"}
+				actions := []string{"在资源管理器中打开", "更改位置"}
 				if s.CacheFolder != "" {
 					actions = append(actions, "恢复默认位置")
 				}
@@ -252,7 +252,7 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 		settingsBy(k, a.downloadFolder, func(k *settingsKit) {
 			folder := a.downloadFolder()
 			k.row("存放位置", "下载文件夹："+folder+"\n歌名、歌手、封面和歌词会写进 MP3 和 FLAC；歌词另存一份同名的 .lrc", func() {
-				k.menu("download-folder", "下载文件夹", shortPath(folder), []string{"在资源管理器中打开", "更改位置…"}, func(i int) {
+				k.menu("download-folder", "下载文件夹", shortPath(folder), []string{"在资源管理器中打开", "更改位置"}, func(i int) {
 					if i == 0 {
 						a.openDownloadFolder()
 					} else {

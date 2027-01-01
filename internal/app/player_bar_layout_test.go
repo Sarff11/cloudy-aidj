@@ -178,7 +178,7 @@ func TestPlayerBarCompactActions(t *testing.T) {
 		tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 600)
 		tt.Frame()
 	}
-	if err := chooseItem(tt, "添加到歌单", "新建歌单…"); err != nil {
+	if err := chooseItem(tt, "添加到歌单", "新建歌单"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.naming.open || a.naming.add == nil || a.naming.add.ID != "7" {

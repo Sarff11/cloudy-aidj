@@ -105,8 +105,8 @@ func (a *app) trayMenu() *mygo.Menu {
 		{Label: "桌面歌词 锁定/解锁", Click: run(a.toggleDeskLock)},
 		{Label: "迷你窗口", Click: run(a.showMini)},
 		mygo.Separator(),
-		{Label: "设置…", Click: run(front(a.openSettings))},
-		{Label: "检查更新…", Click: run(front(a.checkForUpdates))},
+		{Label: "设置", Click: run(front(a.openSettings))},
+		{Label: "检查更新", Click: run(front(a.checkForUpdates))},
 		mygo.Separator(),
 		{Label: "退出" + name, Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	}

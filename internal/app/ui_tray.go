@@ -253,8 +253,8 @@ func (a *app) trayCommands() [][]trayCommand {
 			{icon: iconMiniWin, label: miniLabel, run: miniRun},
 		},
 		{
-			{icon: iconSettings, label: "设置…", run: front(a.openSettings)},
-			{icon: iconTrayUpdate, label: "检查更新…", run: front(a.checkForUpdates)},
+			{icon: iconSettings, label: "设置", run: front(a.openSettings)},
+			{icon: iconTrayUpdate, label: "检查更新", run: front(a.checkForUpdates)},
 			{icon: iconSignOut, label: "退出Cloudy", run: mygo.App.Quit},
 		},
 	}

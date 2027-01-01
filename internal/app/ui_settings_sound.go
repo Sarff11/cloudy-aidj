@@ -437,7 +437,7 @@ func (a *app) effectsRow(k *settingsKit) {
 		row, desc = k.stateRow, a.presetLabel()
 	}
 	row("音效", desc, func() {
-		b := k.button("effects-open", "打开均衡器…", nil, false, false)
+		b := k.button("effects-open", "打开均衡器", nil, false, false)
 		b.OnClick(func() {
 			a.growFrom("effects", b, 14)
 			a.openEffects()

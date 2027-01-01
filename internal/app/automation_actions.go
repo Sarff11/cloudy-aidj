@@ -52,7 +52,7 @@ var automationActions = []automationActionInfo{
 	{Name: "get_lyrics", About: "Read the current track's loaded lyrics in lyrics.lines, with absolute line and word times in milliseconds. Copy source and id from app_state.track and, for an episode, its episode_id into args.episode_id. Check lyrics_info for status and revision. Does not fetch lyrics or change playback"},
 	{Name: "set_liked", About: "When app_state.can_like, like or unlike the current song or episode on the signed-in account of its source. Pass source and id of app_state.track (with args.episode_id, its episode_id, for an episode) and enabled (true to like, false to unlike). app_state.liked updates immediately and reverts if the source refuses"},
 	{Name: "set_play_mode", About: "Set app_state.play_mode to args.mode: order, loop (repeat all), one (repeat current) or shuffle"},
-	{Name: "together_open", About: "Open the 一起听 panel on the current song, as the song menu's 一起听… row does: source and id of app_state.track (args.episode_id for an episode), signed in"},
+	{Name: "together_open", About: "Open the 一起听 panel on the current song, as the song menu's 一起听 row does: source and id of app_state.track (args.episode_id for an episode), signed in"},
 	{Name: "together_create", About: "Open a 一起听 room of source on the current song (source and id of app_state.track) and copy its invitation link: acts on the account and writes the clipboard"},
 	{Name: "together_join", About: "Join the 一起听 room of args.link at source (for NetEase a st.music.163.com link or its short one): acts on the account and replaces the queue with the room's"},
 	{Name: "together_leave", About: "Leave the 一起听 room (source and id of app_state.together.room), which ends it for the other member too: acts on the account"},

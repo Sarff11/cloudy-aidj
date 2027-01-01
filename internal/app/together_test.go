@@ -265,19 +265,19 @@ func (l togetherTestLoads) settle(t *testing.T, a *app, requests int) {
 	}
 }
 
-// 一起听… heads a song's menu, 下一首播放 under it (the user,
+// 一起听 heads a song's menu, 下一首播放 under it (the user,
 // 2026-12-03), and names the other member in a room.
 func TestTogetherInTheSongMenu(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	tr := privateSong("5", "五")
-	if a.songActions(&tr, music.Ref{})[0][0].label == "一起听…" {
+	if a.songActions(&tr, music.Ref{})[0][0].label == "一起听" {
 		t.Fatal("room offered while signed out")
 	}
 	a.profile = &music.Account{ID: "1"}
 	groups := a.songActions(&tr, music.Ref{})
-	if groups[0][0].label != "一起听…" || groups[0][0].icon != iconTogether {
-		t.Fatalf("first row %q, want 一起听…", groups[0][0].label)
+	if groups[0][0].label != "一起听" || groups[0][0].icon != iconTogether {
+		t.Fatalf("first row %q, want 一起听", groups[0][0].label)
 	}
 	if groups[0][1].label != "下一首播放" {
 		t.Fatalf("second row %q, want 下一首播放", groups[0][1].label)

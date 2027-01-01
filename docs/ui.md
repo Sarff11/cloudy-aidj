@@ -87,8 +87,10 @@ picture to a page, of what it sets, and calm rows after it.
 - **Practice**: weights are 400 (body), 600 (what is chosen, labels on
   buttons), 700 (titles), 800 (a page's largest title). 500 and 650 exist but
   aren't for new work.
-- Words in the interface are Simplified Chinese. An action that opens
-  something to finish it ends in "…" (调节…, 更改位置…).
+- Words in the interface are Simplified Chinese. "…" is for what is
+  under way (正在加载…) and for text cut short. An action has none, also one
+  that opens something (更改位置), and neither has a field's placeholder
+  (`TestActionsEndWithoutDots`).
 
 ## Space and size
 

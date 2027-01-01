@@ -157,7 +157,7 @@ func TestOrderLikedSongs(t *testing.T) {
 	for _, g := range a.playlistDetailsMenu(neteaseRef(10), pl) {
 		for _, act := range g {
 			found = found || act.label == "调整顺序"
-			if act.label == "重命名…" || act.label == "删除歌单…" {
+			if act.label == "重命名" || act.label == "删除歌单" {
 				t.Errorf("offers %s", act.label)
 			}
 		}

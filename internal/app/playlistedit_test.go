@@ -217,7 +217,7 @@ func TestCreatePlaylist(t *testing.T) {
 	}
 }
 
-// Choosing 新建歌单… from a song's menu makes the playlist, then adds the
+// Choosing 新建歌单 from a song's menu makes the playlist, then adds the
 // song to it.
 func TestCreatePlaylistForSong(t *testing.T) {
 	a := editTestApp()
@@ -226,7 +226,7 @@ func TestCreatePlaylistForSong(t *testing.T) {
 	if err := tt.RightClick("宝船"); err != nil {
 		t.Fatal(err)
 	}
-	if err := chooseItem(tt, "添加到歌单", "新建歌单…"); err != nil {
+	if err := chooseItem(tt, "添加到歌单", "新建歌单"); err != nil {
 		t.Fatalf("%v; the menu shows %q", err, tt.Texts())
 	}
 	tt.Frame()
@@ -254,7 +254,7 @@ func TestRenamePlaylist(t *testing.T) {
 	if err := tt.RightClick("睡前"); err != nil {
 		t.Fatal(err)
 	}
-	if err := chooseItem(tt, "重命名…"); err != nil {
+	if err := chooseItem(tt, "重命名"); err != nil {
 		t.Fatalf("%v; the menu shows %q", err, tt.Texts())
 	}
 	tt.Advance(300 * time.Millisecond)
@@ -284,7 +284,7 @@ func TestNoRenamingLikedSongs(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
 	tt.RightClick("小明喜欢的音乐")
-	if err := chooseItem(tt, "重命名…"); err == nil {
+	if err := chooseItem(tt, "重命名"); err == nil {
 		t.Error("offered to rename the liked songs")
 	}
 }
@@ -306,7 +306,7 @@ func TestDeletePlaylist(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := chooseItem(tt, "删除歌单…"); err != nil {
+	if err := chooseItem(tt, "删除歌单"); err != nil {
 		t.Fatalf("%v; the menu shows %q", err, tt.Texts())
 	}
 	tt.Advance(300 * time.Millisecond)
@@ -344,7 +344,7 @@ func TestCancelDeletingPlaylist(t *testing.T) {
 	if err := tt.RightClick("睡前"); err != nil {
 		t.Fatal(err)
 	}
-	if err := chooseItem(tt, "删除歌单…"); err != nil {
+	if err := chooseItem(tt, "删除歌单"); err != nil {
 		t.Fatalf("%v; the menu shows %q", err, tt.Texts())
 	}
 	tt.Advance(300 * time.Millisecond)

@@ -39,7 +39,7 @@ func TestAccountMenu(t *testing.T) {
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	if !tt.Focused("退出登录…") {
+	if !tt.Focused("退出登录") {
 		t.Fatal("Down did not move to signing out")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -101,14 +101,14 @@ func TestAccountMenuOpensLoginWindow(t *testing.T) {
 	settle(tt)
 	tt.Click("小明")
 	settle(tt)
-	if err := tt.Click("音源账号…"); err != nil {
+	if err := tt.Click("音源账号"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 	if a.accountOpen || !a.login.open || a.login.pick != accountSource() {
 		t.Fatalf("menu open %v, login window %+v", a.accountOpen, a.login)
 	}
-	for _, words := range []string{"添加插件…", "已登录网易云音乐账号", "退出登录…"} {
+	for _, words := range []string{"添加插件", "已登录网易云音乐账号", "退出登录"} {
 		if !tt.HasText(words) {
 			t.Errorf("no %q in the window", words)
 		}

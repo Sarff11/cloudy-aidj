@@ -652,16 +652,16 @@ func (a *app) accountItems() {
 	when(func() bool { return accountExtensions().Messages != nil }, func() {
 		item(a.menuItem(iconComment, "私信", ""), "private-messages", func() { a.openPrivateMessages(nil) })
 	})
-	item(a.menuItem(iconSettings, "设置…", shortcut), "settings", a.openSettings)
+	item(a.menuItem(iconSettings, "设置", shortcut), "settings", a.openSettings)
 	// There with one source too: its window is where others are added, and
 	// where the main one is chosen.
 	icon := iconPuzzle
 	if !a.showsPlugins() {
 		icon = iconUser
 	}
-	item(a.menuItem(icon, a.accountsTitle()+"…", ""), "login", func() { a.openLoginFor(accountSource()) })
+	item(a.menuItem(icon, a.accountsTitle(), ""), "login", func() { a.openLoginFor(accountSource()) })
 	ui.Box().Key("account-line").Style(s.Height(.5), s.Margin(4, 8), s.Background(now(func() s.Color { return popoverColors(a.pal.dark).edge })))
-	item(a.menuItem(iconSignOut, "退出登录…", ""), "sign-out", a.askSignOut)
+	item(a.menuItem(iconSignOut, "退出登录", ""), "sign-out", a.askSignOut)
 }
 
 // menuItem is an item of a dropdown: an icon, its label, and the shortcut

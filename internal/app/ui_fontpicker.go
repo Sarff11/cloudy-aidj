@@ -27,7 +27,7 @@ type fontPicker struct {
 }
 
 // moreFonts is the last choice of the font select, which opens the picker.
-const moreFonts = "更多字体…"
+const moreFonts = "更多字体"
 
 // fontPickerLimit is how many families the list shows at once: each is
 // drawn in its own font, which DirectWrite loads the first time.
@@ -131,7 +131,7 @@ func (a *app) fontPickerDialog() {
 				})
 			})
 			dialogFooter(func() {
-				settingButton(ink, "导入字体文件…", iconPlus, false, false).OnClick(a.importFont)
+				settingButton(ink, "导入字体文件", iconPlus, false, false).OnClick(a.importFont)
 				settingButton(ink, "恢复默认", iconReload, false, false).OnClick(func() { a.setFont("") })
 				ui.Spacer()
 				primaryButton("完成", iconCheck).OnClick(close)

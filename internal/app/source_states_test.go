@@ -198,7 +198,7 @@ func TestLoginWindow(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 760)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	settle(tt)
-	for _, words := range []string{"音源账号", "网易云音乐", "示例音源", "登录示例音源", "添加插件…"} {
+	for _, words := range []string{"音源账号", "网易云音乐", "示例音源", "登录示例音源", "添加插件"} {
 		if !tt.HasText(words) {
 			t.Errorf("no %q in the window", words)
 		}
@@ -228,7 +228,7 @@ func TestLoginWindowAccount(t *testing.T) {
 	if !tt.HasText("已登录示例音源账号") {
 		t.Fatal("no account on the right")
 	}
-	if err := tt.Click("退出登录…"); err != nil {
+	if err := tt.Click("退出登录"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)

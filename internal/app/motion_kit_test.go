@@ -405,7 +405,7 @@ func TestSettingsSelectsOpenDownwardUniformly(t *testing.T) {
 	a.motion = motionOff
 	longOpts := []string{"80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "160%", "170%", "180%", "190%", "200%"}
 	shortOpts := []string{"中文", "英文", "日文"}
-	fontOpts := []string{"默认", "字体一", "字体二", "字体三", "字体四", "字体五", "字体六", "更多字体…"}
+	fontOpts := []string{"默认", "字体一", "字体二", "字体三", "字体四", "字体五", "字体六", "更多字体"}
 	z, lang, uiFont := "100%", "中文", "默认"
 	tt := ui.NewTester(func() {
 		a.liveHere()

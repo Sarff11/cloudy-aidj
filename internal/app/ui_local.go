@@ -130,7 +130,7 @@ func (a *app) localHeader() {
 		buttons: a.localFoldersButton,
 		more: func() [][]menuAction {
 			return [][]menuAction{{
-				{label: "添加文件夹…", icon: iconPlus, do: a.pickLibraryFolder},
+				{label: "添加文件夹", icon: iconPlus, do: a.pickLibraryFolder},
 				{label: "重新扫描", icon: iconReload, do: func() {
 					a.scanLibraryLater(true)
 					a.toast = "正在重新读取本地音乐"
@@ -153,6 +153,6 @@ func (a *app) localFoldersButton(words func() bool) {
 					{label: "从本地音乐移除", icon: iconTrash, do: func() { a.removeLibraryFolder(dir) }},
 				}}})
 		}
-		a.menuBelow(b, false, [][]menuAction{acts, {{label: "添加文件夹…", icon: iconPlus, do: a.pickLibraryFolder}}}, nil)
+		a.menuBelow(b, false, [][]menuAction{acts, {{label: "添加文件夹", icon: iconPlus, do: a.pickLibraryFolder}}}, nil)
 	})
 }

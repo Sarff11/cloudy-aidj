@@ -77,7 +77,7 @@ func (a *app) togetherStartView(ink paneInk) {
 		})
 		by(func() bool { return t.pasting }, func(pasting bool) {
 			if !pasting {
-				a.menuRow(menuAction{label: "粘贴链接加入…", icon: iconClipboard}, false, true, ink).OnClick(func() { t.pasting = true })
+				a.menuRow(menuAction{label: "粘贴链接加入", icon: iconClipboard}, false, true, ink).OnClick(func() { t.pasting = true })
 				return
 			}
 			ui.Row().Style(s.Height(36), s.Margin(4, 0, 0, 0), s.Padding(0, 4, 0, 14), s.Gap(6), s.Radius(999),

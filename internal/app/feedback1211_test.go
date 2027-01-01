@@ -207,7 +207,7 @@ func TestMenuSearch(t *testing.T) {
 	for i := range 12 {
 		lists = append(lists, menuAction{label: fmt.Sprint("list ", i), title: fmt.Sprintf("歌单%d", i)})
 	}
-	m := paneMenu{groups: [][]menuAction{{{label: "新建歌单…"}}, lists}}
+	m := paneMenu{groups: [][]menuAction{{{label: "新建歌单"}}, lists}}
 	if !m.searchable() {
 		t.Fatal("13 rows and no search")
 	}

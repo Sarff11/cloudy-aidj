@@ -42,7 +42,7 @@ func TestAboutTalk(t *testing.T) {
 	if tt.HasText("已复制") {
 		t.Fatal("已复制 stays")
 	}
-	if err := tt.Click("写反馈…"); err != nil {
+	if err := tt.Click("写反馈"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
