@@ -83,6 +83,39 @@ func TestReadWithoutTags(t *testing.T) {
 	}
 }
 
+// A mono MP3 of variable bit rate plays as long as its Xing header counts.
+// The header was looked for a byte too early, and the length guessed from
+// the first frame's bit rate.
+func TestMonoXingDuration(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		frame [4]byte
+		side  int
+		want  time.Duration
+	}{
+		{"MPEG-1", [4]byte{0xff, 0xfb, 0x50, 0xc0}, 17, 5000 * 1152 * time.Second / 44100},
+		{"MPEG-2", [4]byte{0xff, 0xf3, 0x80, 0xc0}, 9, 5000 * 576 * time.Second / 22050},
+	} {
+		first := make([]byte, 208)
+		copy(first, c.frame[:])
+		tag := first[4+c.side:]
+		copy(tag, "Xing")
+		binary.BigEndian.PutUint32(tag[4:], 1)
+		binary.BigEndian.PutUint32(tag[8:], 5000)
+		next := make([]byte, 208)
+		copy(next, c.frame[:])
+		path := filepath.Join(t.TempDir(), "mono.mp3")
+		writeFile(t, path, append(first, next...))
+		s, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := s.Duration - c.want; d.Abs() > time.Millisecond {
+			t.Errorf("%s: plays %v, want %v", c.name, s.Duration, c.want)
+		}
+	}
+}
+
 func writeFile(t *testing.T, path string, b []byte) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -585,12 +585,11 @@ func parseMP3Header(b []byte) (mp3Header, bool) {
 // mp3HeaderDuration reads a Xing or VBRI count of frames from the first
 // frame, or falls back to its constant bit rate.
 func mp3HeaderDuration(h mp3Header, frame []byte, bytes int64) time.Duration {
-	side := 32
-	if !h.mpeg1 {
-		side = 17
-	}
-	if h.mono {
-		side /= 2
+	side := 17
+	if h.mpeg1 && !h.mono {
+		side = 32
+	} else if !h.mpeg1 && h.mono {
+		side = 9
 	}
 	if len(frame) >= 4+side+12 {
 		tag := frame[4+side:]
