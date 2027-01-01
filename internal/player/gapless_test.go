@@ -112,6 +112,64 @@ func TestCrossfadeOverlaps(t *testing.T) {
 	}
 }
 
+// In order, only a press of Next may go from the last song to the first.
+func TestCrossfadeStopsAtEndOfOrder(t *testing.T) {
+	p, ch := gaplessPlayer(t)
+	p.SetMode(ModeOrder)
+	p.Next()
+	finishNavigation(t, p, ch)
+	p.Crossfade = func() time.Duration { return 3 * time.Second }
+	p.nearEnd(10 * time.Second)
+	if p.pre != nil {
+		waitPreload(t, p, ch)
+	}
+	p.nearEnd(2 * time.Second)
+	if !p.Playing() || p.Current().ID != "2" || p.isArmed() {
+		t.Fatal("the last song did not play to its end")
+	}
+	p.ended()
+	if p.Playing() || p.Current().ID != "2" {
+		t.Fatal("playback did not stop on the last song")
+	}
+	p.Next()
+	finishNavigation(t, p, ch)
+	if !p.Playing() || p.Current().ID != "1" {
+		t.Fatal("Next did not play the first song")
+	}
+}
+
+// Stopping after the last song in order leaves it selected, without wrapping.
+func TestStopAfterLastSongInOrder(t *testing.T) {
+	p, ch := gaplessPlayer(t)
+	p.SetMode(ModeOrder)
+	p.Next()
+	finishNavigation(t, p, ch)
+	p.StopAfterSong = true
+	p.ended()
+	if p.Playing() || p.Current().ID != "2" || p.StopAfterSong {
+		t.Fatal("stopping after the last song wrapped the queue")
+	}
+}
+
+// Leaving loop mode before the first song comes in cancels its transition.
+func TestCrossfadeLeavingLoopAtEnd(t *testing.T) {
+	p, ch := gaplessPlayer(t)
+	p.Next()
+	finishNavigation(t, p, ch)
+	p.Crossfade = func() time.Duration { return 3 * time.Second }
+	p.SetMode(ModeLoop)
+	p.nearEnd(5 * time.Second)
+	waitPreload(t, p, ch)
+	if !p.isArmed() {
+		t.Fatal("the last song was not set to fade out in loop mode")
+	}
+	p.SetMode(ModeOrder)
+	p.nearEnd(2 * time.Second)
+	if p.Current().ID != "2" || p.isArmed() || p.pre != nil {
+		t.Fatal("leaving loop mode kept the transition to the first song")
+	}
+}
+
 // With crossfade on but the next song not in yet, this one fades out as it
 // ends, and seeking back brings it up again.
 func TestCrossfadeFallbackAndSeekBack(t *testing.T) {

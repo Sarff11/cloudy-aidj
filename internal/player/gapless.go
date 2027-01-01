@@ -489,6 +489,19 @@ func (p *Player) nearEnd(left time.Duration) {
 	if at < 0 || p.StopAfterSong || p.Again() {
 		return
 	}
+	// Pressing Next can wrap to the first song. In order, let the last
+	// song finish even if a fade was set up in loop mode.
+	if at == 0 && p.repeat == RepeatOff {
+		if p.isArmed() {
+			p.disarm()
+			p.endFade, p.fadeInNext = 0, 0
+		}
+		if n := p.pre; n != nil {
+			p.pre = nil
+			n.discard()
+		}
+		return
+	}
 	smart := p.smart() && !p.track.IsEpisode() && p.Duration() >= smartLeast
 	if p.repeat == RepeatOne {
 		if smart {

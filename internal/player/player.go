@@ -349,7 +349,7 @@ func (p *Player) ended() {
 			p.SongStopped()
 		}
 		// The next song waits, paused, for play to start it.
-		if at := p.nextPosition(); at >= 0 && p.repeat != RepeatOne {
+		if at := p.nextPosition(); at >= 0 && p.repeat != RepeatOne && !(at == 0 && p.repeat == RepeatOff) {
 			p.loadSkipping(at, 0, false, 0, 1)
 			return
 		}
