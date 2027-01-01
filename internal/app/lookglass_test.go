@@ -99,3 +99,43 @@ func TestGlassTune(t *testing.T) {
 		}
 	}
 }
+
+// Over a page that lets the window's material through, the glass shows the
+// page as it looks there: what little the page paints was taken for all of it,
+// and a dull teal page came out a glaring cyan under the bar.
+func TestOriginalGlassOverTranslucentPage(t *testing.T) {
+	const w, h = 800, 72
+	for i, look := range glassLooks {
+		if !look.original {
+			continue
+		}
+		for _, dark := range []bool{false, true} {
+			g := barGlass{dark: dark, style: glassStyle{i, defaultGlassTune()}}
+			middle := func(base bool) [3]int {
+				tt := ui.NewTester(func() {
+					ui.Current().Root().Style(style.Background(style.Transparent))
+					ui.Box().Style(style.Width(w), style.Height(h)).Draw(func(p *ui.Painter, box ui.Rect) {
+						if base {
+							p.Fill(box, micaFlat(dark), 0)
+						}
+						p.Fill(box, style.RGBA(10, 182, 213, 0.36), 0)
+						_, uniforms := g.originalUniforms(w, h, h/2)
+						originalGlassShader().Draw(p, box, shader.Options{Radius: h / 2, Uniforms: uniforms})
+					})
+				}, w, h)
+				tt.SetDark(dark)
+				tt.Frame()
+				img := tt.Image()
+				c := img.RGBAAt(img.Bounds().Dx()*2/5, img.Bounds().Dy()/2)
+				return [3]int{int(c.R), int(c.G), int(c.B)}
+			}
+			got, want := middle(false), middle(true)
+			for j := range got {
+				if d := got[j] - want[j]; d < -4 || d > 4 {
+					t.Errorf("%s, dark %v: %v over the material, %v over the same painted", look.id, dark, got, want)
+					break
+				}
+			}
+		}
+	}
+}
