@@ -22,6 +22,43 @@ func isolateSessionPath(t *testing.T) string {
 	return path
 }
 
+// Clearing the queue keeps the play mode for the next start, in both files
+// the session is kept in. The mode went with the songs, and a shuffled queue
+// came back in order.
+func TestClearedQueueKeepsMode(t *testing.T) {
+	for _, records := range []bool{false, true} {
+		path := isolateSessionPath(t)
+		if records {
+			useRecords(t, filepath.Dir(path))
+		}
+		start := func(chosen player.PlayMode) *app {
+			a := newTestApp()
+			a.pl.SetMode(chosen)
+			a.restoreSession()
+			a.pl.Changed = a.keepSession
+			return a
+		}
+		a := start(player.ModeOrder)
+		a.pl.Cue([]music.Track{fixtureTrack(-1, music.Track{Name: "第一首", Duration: 200000, LocalPath: filepath.Join(t.TempDir(), "a.mp3")})})
+		a.pl.SetMode(player.ModeShuffle)
+		a.saveSession()
+		a.pl.Clear()
+		b := start(player.ModeOrder)
+		if b.pl.Mode() != player.ModeShuffle || len(b.pl.Queue()) != 0 {
+			t.Errorf("records %v: started with %s and %d songs", records, b.pl.Mode().Name(), len(b.pl.Queue()))
+		}
+		if m := start(player.ModeOne).pl.Mode(); m != player.ModeOne {
+			t.Errorf("records %v: a mode chosen before gave way to %s", records, m.Name())
+		}
+		// Chosen with nothing queued, it is kept as the app quits.
+		b.pl.SetMode(player.ModeOrder)
+		b.saveSession()
+		if m := start(player.ModeOrder).pl.Mode(); m != player.ModeOrder {
+			t.Errorf("records %v: back in order, started with %s", records, m.Name())
+		}
+	}
+}
+
 // The session is kept a while after playback changes and every while as
 // it plays, and paused nothing more is due. It was kept by a ticker that
 // woke the app, and redrew its window, every half minute even at rest.
