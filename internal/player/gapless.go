@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -204,6 +205,19 @@ func lyricsRetryable(err error) bool {
 // lyricsRetry are the waits before a failed lyrics fetch is tried again.
 var lyricsRetry = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second}
 
+// setLyrics publishes a result on the main thread. Reloading identical
+// lines keeps their revision. Only words timed by the source count.
+func (p *Player) setLyrics(lines []lyrics.Line, failed bool) {
+	sameLine := func(a, b lyrics.Line) bool {
+		return a.At == b.At && a.End == b.End && a.Text == b.Text && a.Translation == b.Translation &&
+			a.Roman == b.Roman && a.Timed == b.Timed && (!a.Timed || slices.Equal(a.Words, b.Words))
+	}
+	if !p.lyricsLoaded || p.lyricsFailed != failed || !slices.EqualFunc(p.lyrics, lines, sameLine) {
+		p.lyricsRevision++
+	}
+	p.lyrics, p.lyricsLoaded, p.lyricsFailed = lines, true, failed
+}
+
 // showLyrics shows the lyrics of t, what plays, as from has them, then ones
 // sung word by word in their place if another source has them: unless t
 // plays no more, or its lyrics are asked for again meanwhile.
@@ -219,7 +233,7 @@ func (p *Player) showLyrics(t music.Track, from *lyricsLoad) {
 			if gen != p.gen || load != p.lyricsGen {
 				return
 			}
-			p.lyrics, p.lyricsLoaded, p.lyricsFailed = lines, true, failed
+			p.setLyrics(lines, failed)
 			if tell && p.Changed != nil {
 				p.Changed()
 			}
@@ -230,7 +244,8 @@ func (p *Player) showLyrics(t music.Track, from *lyricsLoad) {
 	select {
 	case <-from.done:
 		// What a preload has in already shows at once.
-		p.lyrics, p.lyricsLoaded, p.lyricsFailed, shown = from.lines, true, from.failed, true
+		p.setLyrics(from.lines, from.failed)
+		shown = true
 	default:
 	}
 	go func() {

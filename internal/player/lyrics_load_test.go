@@ -74,10 +74,11 @@ func TestLateLyricsKeepNewer(t *testing.T) {
 	newer.lines = words("newer")
 	close(newer.done)
 	run()
+	rev := p.LyricsRevision()
 	old.lines = words("older")
 	close(old.done)
 	run()
-	if p.lyrics[0].Text != "newer" {
+	if p.lyrics[0].Text != "newer" || p.LyricsRevision() != rev {
 		t.Fatalf("older lyrics replaced the newer: %+v", p.lyrics)
 	}
 }
@@ -139,13 +140,79 @@ func TestPreloadedLyricsLookForWords(t *testing.T) {
 	load := p.startLyrics(*p.track)
 	<-load.done
 	p.showLyrics(*p.track, load)
-	if !p.lyricsLoaded || len(p.lyrics) != 2 {
+	rev := p.LyricsRevision()
+	if !p.lyricsLoaded || len(p.lyrics) != 2 || rev == 0 {
 		t.Fatal("a preload's lyrics did not show at once")
 	}
 	run()
-	if p.lyrics[0].Text != "word by word" {
-		t.Fatalf("lines %+v", p.lyrics)
+	if p.lyrics[0].Text != "word by word" || p.LyricsRevision() <= rev {
+		t.Fatalf("lines %+v, revision %d -> %d", p.lyrics, rev, p.LyricsRevision())
 	}
+}
+
+// Reloading the same result leaves readers' caches valid, but an edit to
+// a translation or a change from a failed fetch to no lyrics does not.
+func TestLyricsRevisionOnReload(t *testing.T) {
+	p := new(Player)
+	p.setLyrics(lyrics.FromText("[00:01]first"), false)
+	first := p.LyricsRevision()
+	p.setLyrics(lyrics.FromText("[00:01]first"), false)
+	if p.LyricsRevision() != first {
+		t.Fatal("an identical reload changed the revision")
+	}
+	p.setLyrics(lyrics.FromText("[00:01]first\n[00:01]第一"), false)
+	if p.LyricsRevision() <= first {
+		t.Fatal("a translation did not change the revision")
+	}
+	p.setLyrics(nil, true)
+	failed := p.LyricsRevision()
+	p.setLyrics(nil, false)
+	if p.LyricsRevision() <= failed || p.LyricsFailed() {
+		t.Fatal("a successful empty load still reports the failure")
+	}
+}
+
+// A preload of the same lyrics used to change their revision on replay.
+func TestLyricsRevisionOnPreloadedReplay(t *testing.T) {
+	p, _ := lyricsFixture(t)
+	p.Cue([]music.Track{*p.track})
+	p.startPreload(0)
+	<-p.pre.words.done
+	<-p.pre.audio
+	<-p.pre.art
+	p.setLyrics(p.pre.words.lines, false)
+	rev := p.LyricsRevision()
+	p.load(0)
+	defer p.stop()
+	if !p.lyricsLoaded || p.LyricsRevision() != rev {
+		t.Fatalf("same lyrics on replay: revision %d -> %d", rev, p.LyricsRevision())
+	}
+}
+
+// Changing quality keeps the last result, but another episode with
+// the same audio must never inherit it.
+func TestRequalityKeepsLyricsRevision(t *testing.T) {
+	p, _ := lyricsFixture(t)
+	first, second := *p.track, *p.track
+	first.EpisodeID, second.EpisodeID = "one", "two"
+	p.Cue([]music.Track{first, second})
+	p.setLyrics(nil, true)
+	rev := p.LyricsRevision()
+	var let func()
+	OwnLyrics, let = later(func(music.Track) []lyrics.Line { return words("new") })
+	p.Requality()
+	if !p.LyricsFailed() || !p.lyricsLoaded || p.LyricsRevision() != rev {
+		t.Error("changing quality discarded the failure or changed its revision")
+	}
+	reload := p.lyricsWait
+	p.load(1)
+	if p.lyricsLoaded || p.LyricsFailed() {
+		t.Error("the next episode inherited the previous episode's lyrics")
+	}
+	let()
+	<-reload.done
+	<-p.lyricsWait.done
+	p.stop()
 }
 
 // A lyrics fetch that fails is tried again, and lyrics that come on a later

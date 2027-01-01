@@ -32,6 +32,17 @@ Cloudy 和 MCP 服务器之间使用自动化协议 5。每条连接的首包是
 
 实体引用 `{source,id}` 由两个字符串组成，直接写在请求里。例如，若 `demo` 支持搜索和播放，可先发 `{"action":"search","source":"demo","query":"海阔天空"}`，再将 `search_results` 中选中项的两个字段原样传回，如 `{"action":"play_song","source":"demo","id":"0007:曲"}`。数字类型的 `id` 会被拒绝。播放后轮询 `app_state` 查看 `ready` 和 `playback_error`。
 
+## 当前曲目的歌词
+
+在 `app.actions` 中检查是否有 `get_lyrics`。有当前曲目时，`app_state` 只返回 `lyrics_info` 摘要。等 `status` 为 `ready`，再通过 `app_action` 读取整首歌词。例如 `{"action":"get_lyrics","source":"demo","id":"0007:曲"}`。从 `track` 原样复制 `source` 和 `id`，播客单集还要传 `"args":{"episode_id":"单集 ID"}`。如果已切歌，命令会返回 `stale_target:`，此时重新读取状态即可。
+
+直接连接套接字时，先按协议 5 握手，再发 `{"action":"state"}` 读取 `state.track` 和 `state.lyrics_info`。上述 `get_lyrics` 请求返回的正文位于 `state.lyrics.lines`。MCP 的 `app_state` 和 `app_action` 已经取出了 `state` 这一层。
+
+- `lyrics_info.status` 分为 `loading`（加载中）、`ready`（可读）、`instrumental`（明确标为纯音乐）、`none`（没有歌词）和 `failed`（加载失败）。仅 `get_lyrics` 返回 `lyrics.lines`，未就绪时是空数组。它只读播放器已有的数据，不请求音乐源，不打开窗口，也不改变播放状态。
+- 按当前连接、曲目标识和 `lyrics_info.revision` 缓存歌词。逐字补全、替换自选歌词等会改变版本号，读取后以同一份响应里的版本号为准。`has_word_timing`、`has_translation`、`has_romanization` 表示是否包含逐字时间、翻译和罗马音。
+- 行的 `text` 是原文，`translation` 和 `roman` 有值时才返回。只有带真实逐字时间的行才有 `timed: true` 和 `words`。行和字的 `start_ms`、`end_ms` 都从曲目开头起算。纯文本歌词有 `lyrics.plain: true`，行时间为 0，按原顺序展示。
+- 用 `position_ms + lyrics_info.offset_ms` 对照时间戳。正偏移让歌词提前显示，偏移可以单独变化，无需重新读取整首歌词。
+
 ## 喜欢和播放模式
 
 `app_state` 返回当前曲目的 `can_like`（能否操作）、`liked`（是否喜欢）和播放器的 `play_mode`。以下请求都发给 `app_action`，窗口最小化或隐藏到托盘时也能用。
@@ -85,4 +96,4 @@ Codex 在 `~/.codex/config.toml` 里加一段 `[mcp_servers.cloudy-dev]`，`comm
 node mcp/verify-live.mjs
 ```
 
-请在无插件和启用目标插件的环境下各跑一次。脚本逐项记录因离线或缺少能力跳过的检查，协议错误会使验收失败。脚本会启动一份隔离的 Cloudy，依次验证读控件、点击、中文输入、键盘、滚动、播放、暂停、跳转、拖动进度条、音量、右键菜单、截图、迷你窗口、桌面歌词，以及窗口隐藏和最小化时的读取、点击和截图，最后关闭这份 Cloudy。用环境变量 `CLOUDY_GO` 和 `CLOUDY_GOWORK` 指定 Go 和工作区文件。
+请在无插件和启用目标插件的环境下各跑一次。脚本逐项记录因离线或缺少能力跳过的检查，协议错误会使验收失败。脚本会启动一份隔离的 Cloudy，依次验证读控件、点击、中文输入、键盘、滚动、本地逐字歌词、切歌保护、播放、暂停、跳转、拖动进度条、音量、右键菜单、截图、迷你窗口、桌面歌词，以及窗口隐藏和最小化时的读取、点击和截图，最后关闭这份 Cloudy。用环境变量 `CLOUDY_GO` 和 `CLOUDY_GOWORK` 指定 Go 和工作区文件。

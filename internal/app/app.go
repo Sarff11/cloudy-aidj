@@ -66,6 +66,7 @@ type app struct {
 	// automation is the socket tools on this computer operate the app
 	// through, always (automation_server.go).
 	automation *automationServer
+	lyricInfo  automationLyricsInfo // for state polls, once per loaded revision
 
 	// presence shows on Discord what plays (presence.go), nil without.
 	presence *discord.Client

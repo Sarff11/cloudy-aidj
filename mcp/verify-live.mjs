@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -109,7 +109,7 @@ try {
   assert.ok(ids.includes("local"));
   assert.deepEqual(ids, [...new Set(ids)].sort());
   assert.deepEqual([...pages].sort(), [...new Set(["home", "downloads", "local", "week", ...sources.flatMap(s => s.pages)])].sort());
-  for (const name of ["navigate", "next", "set_play_mode"]) assert.ok(names.includes(name));
+  for (const name of ["navigate", "next", "set_play_mode", "get_lyrics"]) assert.ok(names.includes(name));
   for (const action of actions) {
     assert.ok(action.about);
     if (action.sources) {
@@ -149,6 +149,8 @@ try {
   assert.equal(first.signed_in, false);
   assert.equal(first.can_like, false);
   assert.equal(first.liked, false);
+  assert.equal(first.lyrics_info, undefined);
+  assert.equal(first.lyrics, undefined);
   // Silent and out of sight unless asked: hidden in the tray, muted.
   assert.ok(first.windows.some(w => w.name === "main" && !w.visible), "isolated Cloudy should start hidden");
   assert.equal(first.volume, 0);
@@ -209,8 +211,60 @@ try {
 
   await app("navigate", { page: "downloads" });
   assert.equal((await state()).page, "downloads");
+
+  // The generated seek fixture and its sidecar work without a plugin,
+  // a network or Now Playing. Only the first line has real word times.
+  const audio = join(session.directory, "lyrics.ogg");
+  const sidecar = join(session.directory, "lyrics.lrc");
+  await copyFile(join(root, "internal", "player", "testdata", "seek.ogg"), audio);
+  await writeFile(sidecar, [
+    "[00:01.20]<00:01.20>测<00:01.65>试<00:02.50>",
+    "[00:01.20]ce shi",
+    "[00:01.20]Test",
+    "[00:04.00]Second line"
+  ].join("\n"));
+  const local = ref((await app("play_files", { paths: [audio] })).track);
+  const loadedLyrics = await until(state, s => same(s.track, local) && s.ready && s.lyrics_info?.status === "ready", "local lyrics did not load");
+  assert.equal(loadedLyrics.lyrics, undefined);
+  assert.ok(loadedLyrics.windows.some(w => w.name === "main" && !w.visible));
+  const info = loadedLyrics.lyrics_info;
+  assert.ok(info.revision > 0 && info.has_word_timing && info.has_translation && info.has_romanization);
+  assert.equal(info.offset_ms, 0);
+  const read = await app("get_lyrics", local);
+  assert.deepEqual(read.lyrics_info, info);
+  assert.ok(read.windows.some(w => w.name === "main" && !w.visible));
+  assert.equal(read.now_playing, false);
+  assert.deepEqual(read.lyrics.lines[0], {
+    start_ms: 1200, end_ms: 2500, text: "测试", roman: "ce shi", translation: "Test", timed: true,
+    words: [{ text: "测", start_ms: 1200, end_ms: 1650 }, { text: "试", start_ms: 1650, end_ms: 2500 }]
+  });
+  assert.equal(read.lyrics.lines[1].timed, false);
+  assert.equal(read.lyrics.lines[1].words, undefined);
+  const paused = await app("pause");
+  const again = await app("get_lyrics", local);
+  assert.equal(again.playing, false);
+  assert.deepEqual(ref(again.track), ref(paused.track));
+  assert.deepEqual(again.lyrics_info, info);
+  assert.deepEqual(again.lyrics, read.lyrics);
+
+  // The same track can have new lyrics. A cached poll must notice.
+  await writeFile(sidecar, "[00:02.00]Replacement");
+  await app("play_files", { paths: [audio] });
+  const replaced = await until(state, s => same(s.track, local) && s.lyrics_info?.status === "ready" &&
+    s.lyrics_info.revision > info.revision, "replacing the sidecar did not change the revision");
+  assert.equal(replaced.lyrics, undefined);
+  const latest = await app("get_lyrics", local);
+  assert.deepEqual(latest.lyrics_info, replaced.lyrics_info);
+  assert.equal(latest.lyrics_info.has_word_timing, false);
+  assert.equal(latest.lyrics_info.has_translation, false);
+  assert.equal(latest.lyrics_info.has_romanization, false);
+  assert.equal(latest.lyrics.lines[0].text, "Replacement");
+
   await app("play_sample");
   const playing = await until(state, s => s.ready && s.playing && s.position_ms > 150, "sample audio did not start");
+  await assert.rejects(app("get_lyrics", local), /stale_target:/);
+  assert.equal((await state()).lyrics, undefined);
+  console.log("On-demand word times, translation, romanization, revisions and stale lyric requests verified");
   assert.equal(playing.queue_count, 2);
   assert.equal(playing.track.local, true);
   assert.equal(playing.can_like, false);
@@ -438,6 +492,8 @@ try {
     const mode = how === "hide" ? "loop" : "one";
     await app("set_play_mode", { args: { mode } });
     const track = await current();
+    const lyrics = await app("get_lyrics", track);
+    assert.ok(inBackground(lyrics) && Array.isArray(lyrics.lyrics.lines));
     const refusal = allowed("set_liked").includes(track.source) ? /sign_in:/ : /unsupported:/;
     await assert.rejects(app("set_liked", { ...track, enabled: true }), refusal);
     const after = await state();
