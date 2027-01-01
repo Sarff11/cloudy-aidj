@@ -68,6 +68,42 @@ type searchData struct {
 	original music.Ref
 }
 
+// searchSources returns all enabled sources that support search, with the
+// account's main source first.
+func searchSources() []music.Info {
+	var out []music.Info
+	mainID := accountSource()
+	if src, err := sources.Of(music.Ref{Source: mainID}); err == nil && src.Can("search") {
+		out = append(out, src.Info())
+	}
+	for _, src := range sources.All() {
+		if info := src.Info(); info.ID != mainID && src.Can("search") {
+			out = append(out, info)
+		}
+	}
+	return out
+}
+
+func searchSourcesKey() string {
+	srcs := searchSources()
+	if len(srcs) <= 1 {
+		return ""
+	}
+	var b strings.Builder
+	for _, info := range srcs {
+		b.WriteString(info.ID)
+		b.WriteByte(':')
+		b.WriteString(info.Name)
+		b.WriteByte(';')
+	}
+	return b.String()
+}
+
+func searchSourceReady(id string) bool {
+	src, err := sources.Of(music.Ref{Source: id})
+	return err == nil && src.Can("search")
+}
+
 // search searches for q, of the kind last searched for.
 func (a *app) search(q string) {
 	q = strings.TrimSpace(q)
@@ -79,9 +115,14 @@ func (a *app) search(q string) {
 		kind = music.SearchTracks
 	}
 	ref := a.searched.ref
-	if ref.Source == "" || !installedSource(ref.Source) {
+	if ref.Source == accountSource() {
 		ref = music.Ref{}
-		if id := publicSource("search"); id != accountSource() {
+	}
+	if ref.Source != "" && !searchSourceReady(ref.Source) {
+		ref = music.Ref{}
+	}
+	if ref.Source == "" {
+		if id := publicSource("search"); id != "" && id != accountSource() {
 			ref.Source = id
 		}
 	}
@@ -315,10 +356,40 @@ func (a *app) searchHeader(d *searchData) {
 		}
 	}
 	a.heading(just("“"+r.query+"”"), func() string {
-		if !d.page.loaded || searchKinds[at].kind != r.kind {
-			return "搜索"
+		prefix := "搜索"
+		if srcID := r.searchSource(); len(searchSources()) > 1 && srcID != accountSource() {
+			prefix += " · " + sourceName(srcID)
 		}
-		return fmt.Sprintf("搜索 · 找到 %d %s", d.res.Total, searchKinds[at].unit)
+		if !d.page.loaded || searchKinds[at].kind != r.kind {
+			return prefix
+		}
+		return fmt.Sprintf("%s · 找到 %d %s", prefix, d.res.Total, searchKinds[at].unit)
+	})
+	by(searchSourcesKey, func(string) {
+		srcs := searchSources()
+		if len(srcs) <= 1 {
+			return
+		}
+		cur := r.searchSource()
+		srcAt := 0
+		srcLabels := make([]string, len(srcs))
+		for i, info := range srcs {
+			srcLabels[i] = clampText(pluginName(info), 18)
+			if info.ID == cur {
+				srcAt = i
+			}
+		}
+		ui.Row().Style(s.Margin(0, 0, 10, 0), s.Align(s.Center)).Children(func() {
+			a.segmented(just(srcAt), func(i int) {
+				next := r
+				if srcs[i].ID == accountSource() {
+					next.ref = music.Ref{}
+				} else {
+					next.ref = music.Ref{Source: srcs[i].ID}
+				}
+				a.show(next)
+			}, srcLabels...).Label("搜索音源")
+		})
 	})
 	ui.Row().Style(s.Margin(0, 0, 18, 0), s.Align(s.Center)).Children(func() {
 		a.segmented(just(at), func(i int) {

@@ -956,8 +956,17 @@ func qualityTier(st *player.Stream, rate, bits int) string {
 // after Now Playing calmed (1.4.1-test.10).
 func (a *app) qualityBadge(accent func() s.Color) {
 	by(func() string {
+		st := a.pl.Stream()
 		rate, bits := a.pl.SourceFormat()
-		return qualityTier(a.pl.Stream(), rate, bits)
+		label := qualityTier(st, rate, bits)
+		if st != nil && st.FallbackSource != "" {
+			fb := sourceName(st.FallbackSource) + " 替代"
+			if label != "" {
+				return fb + " · " + label
+			}
+			return fb
+		}
+		return label
 	}, func(label string) {
 		if label == "" {
 			return

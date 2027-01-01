@@ -86,6 +86,7 @@ func (a *app) publishSourceStates() {
 		return strings.Compare(x.Info().ID, y.Info().ID)
 	})
 	useLyricMatchers(matchers)
+	a.clearFallbackCache()
 	// Once the plugins are known, as at startup, the account follows the
 	// main source; the first time, it is yet to load.
 	if old := accountSource(); a.settleMainSource() && a.plugins.mainSettled {

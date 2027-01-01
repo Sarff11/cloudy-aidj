@@ -495,14 +495,23 @@ func sameSong(x, y *music.Track) bool {
 
 // playList plays tracks from the first that can, shuffled or not.
 func (a *app) playList(tracks []music.Track, shuffled bool) {
+	hasFallback := len(tracks) > 0 && a.canFallback(&tracks[0])
 	if shuffled {
 		// Shuffled, from any song that plays: not always the first.
 		a.pl.SetMode(player.ModeShuffle)
+		if hasFallback {
+			a.pl.PlayQueue(tracks, rand.IntN(len(tracks)))
+			return
+		}
 		a.pl.PlayQueue(tracks, randomPlayable(tracks))
 		return
 	}
 	if a.pl.Shuffle() {
 		a.pl.ToggleShuffle()
+	}
+	if hasFallback {
+		a.pl.PlayQueue(tracks, 0)
+		return
 	}
 	a.pl.PlayQueue(tracks, firstPlayable(tracks))
 }

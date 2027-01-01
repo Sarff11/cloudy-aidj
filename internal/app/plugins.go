@@ -411,6 +411,7 @@ func (a *app) tryOfficialUpdate() {
 
 // Public page caches contain opaque IDs that cannot follow a different provider.
 func (a *app) refreshPluginPages(id string) {
+	a.clearFallbackCache()
 	if a.comments.source == id {
 		a.comments = commentState{}
 	}

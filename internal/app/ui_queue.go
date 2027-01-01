@@ -201,7 +201,8 @@ func (a *app) queuedRow(tr func() *music.Track, n func() int, playing, inHand, m
 				return look.hover
 			}
 			return look.hover.Alpha(0)
-		}), s.When(func() bool { return tr().Unavailable || apart() || inHand() }, s.Opacity(0.4)))
+		}), s.When(func() bool { return (tr().Unavailable && !a.canFallback(tr())) || apart() || inHand() }, s.Opacity(0.4)),
+		s.When(func() bool { return tr().Unavailable && a.canFallback(tr()) && !apart() && !inHand() }, s.Opacity(0.78)))
 	row.Children(func() {
 		a.trackCover(tr, 96, coverSize, 8)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {

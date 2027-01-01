@@ -122,6 +122,8 @@ type app struct {
 	// privKnown is what NetEase last said may be played of songs, by ID,
 	// for lists kept without it (the listening ledger).
 	privKnown map[music.Ref]playbackHint
+	// fallback caches cross-source matches and settings for grey-song playback.
+	fallback *fallbackState
 	// vip is the memberships of who is signed in, the highest first
 	// (vip_tags.go).
 	vip []music.MemberPlan
@@ -500,6 +502,7 @@ func Run() error {
 	// built anew, and twice as much garbage with it.
 	debug.SetGCPercent(40)
 	a := &app{
+		fallback:  &fallbackState{},
 		pageScroll: ui.NewScrollState(), navScroll: ui.NewScrollState(),
 		playlists:  map[music.Ref]*music.Playlist{},
 		loadingPl:  map[music.Ref]bool{},
@@ -597,6 +600,7 @@ func Run() error {
 		a.pl.BuildUp = func() bool { return a.settings.BuildUp }
 		a.useAutomix()
 		a.useAIDJ()
+		a.useSourceFallback()
 		a.pl.Cache = newSongCache(a.settings.CacheFolder, a.settings.CacheMB)
 		a.pl.Loud = openLoudness()
 		a.pl.Curves = openCurves()

@@ -330,8 +330,12 @@ func (a *app) setQuality(source, level string) {
 		a.settings.SourceQuality[source] = level
 	}
 	a.changed()
-	if t := a.pl.Current(); t != nil && (t.Source == source || neteaseLevels(t.Source) && neteaseLevels(source)) {
-		a.pl.Requality()
+	a.syncFallbackConfig()
+	if t := a.pl.Current(); t != nil {
+		st := a.pl.Stream()
+		if t.Source == source || neteaseLevels(t.Source) && neteaseLevels(source) || st != nil && st.FallbackSource == source {
+			a.pl.Requality()
+		}
 	}
 	for _, q := range levelsOf(source) {
 		if q.ID != level {

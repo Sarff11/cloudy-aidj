@@ -17,6 +17,7 @@ import (
 
 func newTestApp() *app {
 	a := &app{
+		fallback:  &fallbackState{},
 		playlists: map[music.Ref]*music.Playlist{}, loadingPl: map[music.Ref]bool{}, plErr: map[music.Ref]string{},
 		artists: map[music.Ref]*artistData{}, albums: map[music.Ref]*albumData{}, users: map[music.Ref]*userData{},
 		podcasts: map[music.Ref]*podcastData{}, podcastTab: &podcastTab{}, searches: map[route]*searchData{},

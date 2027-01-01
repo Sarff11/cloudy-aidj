@@ -43,6 +43,13 @@ type Stream struct {
 	// ownLevel says Level is another source's name for it, rather than one
 	// of NetEase's (cacheLevels).
 	ownLevel bool
+
+	// FallbackSource is the ID of another enabled source that supplied this
+	// stream when the track's own source could not play it, or "" for native
+	// playback. Neither field is serialized into the cache metadata so native
+	// playback of the same cached file never shows a fallback badge.
+	FallbackSource  string `json:"-"`
+	FallbackTrackID string `json:"-"`
 }
 
 func streamOf(s *music.Stream) *Stream {
@@ -78,13 +85,39 @@ func (p *Player) streamOf(ctx context.Context, t music.Track, level string) (*St
 	if p.Media == nil {
 		return nil, music.ErrNoSource
 	}
+	if t.Unavailable && t.TakenDown && !t.IsEpisode() && p.FallbackStream != nil {
+		if out, ok := p.fallbackStream(ctx, t); ok {
+			return out, nil
+		}
+	}
 	st, err := p.Media.Stream(music.WithTracks(ctx, t), t.Ref(), level)
-	if err != nil {
-		return nil, sourceErr(ctx, err)
+	if err == nil {
+		out := streamOf(st)
+		out.ownLevel = t.Source != music.NetEase
+		return out, nil
+	}
+	if !t.IsEpisode() && p.FallbackStream != nil &&
+		(errors.Is(err, music.ErrUnavailable) || errors.Is(err, music.ErrNoStream)) {
+		if out, ok := p.fallbackStream(ctx, t); ok {
+			return out, nil
+		}
+	}
+	return nil, sourceErr(ctx, err)
+}
+
+func (p *Player) fallbackStream(ctx context.Context, t music.Track) (*Stream, bool) {
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	st, srcID, trackID, err := p.FallbackStream(ctx, t)
+	if err != nil || st == nil || st.URL == "" || srcID == "" || trackID == "" {
+		return nil, false
 	}
 	out := streamOf(st)
-	out.ownLevel = t.Source != music.NetEase
-	return out, nil
+	out.ownLevel = srcID != music.NetEase
+	out.FallbackSource = srcID
+	out.FallbackTrackID = trackID
+	return out, true
 }
 
 // sourceErr is err, of a source's stream, as the player tells its kinds

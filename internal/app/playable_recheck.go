@@ -175,6 +175,10 @@ func (a *app) playGrey(tracks []music.Track, i int, play func(music.Track)) {
 	req := playRequest{a.playGen, a.pl.Choice(), a.accountGen}
 	song := tracks[i]
 	if song.Source != accountSource() {
+		if a.canFallback(&song) {
+			a.playViaFallback(req, song, play, "这首歌暂时无法播放")
+			return
+		}
 		a.say("unplayable", "这首歌暂时无法播放")
 		return
 	}
@@ -192,15 +196,11 @@ func (a *app) playGrey(tracks []music.Track, i int, play func(music.Track)) {
 			play(song)
 			return
 		}
-		if song.TakenDown {
-			a.say("unplayable", "这首歌暂无版权")
+		reason := greySongReason(song)
+		if a.canFallback(&song) {
+			a.playViaFallback(req, song, play, reason)
 			return
 		}
-		if song.Source != music.NetEase && !song.HasBadge(music.BadgeVIP) {
-			// Another source may have other reasons.
-			a.say("unplayable", "这首歌暂时无法播放")
-			return
-		}
-		a.say("unplayable", "这首歌需要 VIP 才能播放")
+		a.say("unplayable", reason)
 	})
 }

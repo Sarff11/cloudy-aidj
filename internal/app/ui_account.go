@@ -127,6 +127,7 @@ func (a *app) signedIn(prof *music.Account) {
 	a.nextLogin()
 	a.signOutBusy = false
 	a.privKnown, a.privAsked = nil, nil
+	a.clearFallbackCache()
 	a.recent.invalidate()
 	a.resetPrivateMessages()
 	for _, e := range a.likeEdits {

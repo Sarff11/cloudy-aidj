@@ -57,6 +57,10 @@ type Player struct {
 	// was started from, not from the network. It is called off the
 	// window's goroutine.
 	LocalFile func(t music.Track) string
+	// FallbackStream, if set, resolves a playable stream for t from another
+	// enabled source when t's own source cannot play it. Returns the stream,
+	// the fallback source ID, and the matched track ID on that source.
+	FallbackStream func(ctx context.Context, t music.Track) (*music.Stream, string, string, error)
 	// Changed, if set, hears that what plays, where it is or whether it
 	// plays changed.
 	Changed func()
@@ -1542,7 +1546,22 @@ func (p *Player) openContext(ctx context.Context, t music.Track, level string) (
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	dl = p.Cache.download(cacheName(t), info)
+	cacheTrack := t
+	if info.FallbackSource != "" && info.FallbackTrackID != "" {
+		cacheTrack = music.Track{Source: info.FallbackSource, ID: info.FallbackTrackID}
+		if dl, cached, ok := p.Cache.lookupTrack(cacheTrack, info.Level); ok {
+			s, err := openStream(dl, t.Duration)
+			if err == nil {
+				cached.FallbackSource = info.FallbackSource
+				cached.FallbackTrackID = info.FallbackTrackID
+				return cached, s, nil
+			}
+			path := dl.file.Name()
+			dl.Close()
+			p.Cache.remove(path)
+		}
+	}
+	dl = p.Cache.download(cacheName(cacheTrack), info)
 	stop := context.AfterFunc(ctx, dl.Close)
 	s, err := openStream(dl, t.Duration)
 	if !stop() || ctx.Err() != nil {

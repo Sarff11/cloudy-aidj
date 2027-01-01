@@ -302,6 +302,8 @@ func (l *trackList) songRow(index func() int, k trackRowKey) {
 				switch {
 				case d.on && k.song == d.id:
 					return 0
+				case tr().Unavailable && a.canFallback(tr()):
+					return 0.78 * (1 - 0.65*along.Get())
 				case tr().Unavailable:
 					return 0.42 * (1 - 0.65*along.Get())
 				}
@@ -383,7 +385,7 @@ func (l *trackList) cells(row ui.Element, tr func() *music.Track, at func() int,
 			case 2:
 				a.nowPlayingBars()
 			default:
-				a.indexOrPlay(n, func() bool { return hovered() && !tr().Unavailable }, pal.text, pal.faint)
+				a.indexOrPlay(n, func() bool { return hovered() && (!tr().Unavailable || a.canFallback(tr())) }, pal.text, pal.faint)
 			}
 		})
 	})
@@ -410,8 +412,11 @@ func (l *trackList) cells(row ui.Element, tr func() *music.Track, at func() int,
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			when(func() bool { return tr().Explicit }, func() { explicitBadge(pal.muted, pal.bg, 13) })
 			when(func() bool { return a.route.page == pageSearch && a.isSearchOriginal(tr()) }, func() { originalBadge(pal.muted) })
-			when(func() bool { return tr().Unavailable }, func() {
+			when(func() bool { return tr().Unavailable && (!tr().TakenDown || !a.canFallback(tr())) }, func() {
 				ui.Text("VIP").Style(s.FontSize(9), s.FontWeight(800), s.TextColor(pal.accent), s.Padding(0, 4), s.Radius(3), s.BorderWidth(1), s.BorderColor(pal.accent.Alpha(0.6)))
+			})
+			when(func() bool { return tr().Unavailable && a.canFallback(tr()) }, func() {
+				ui.Text("换源").Style(s.FontSize(9), s.FontWeight(700), s.TextColor(pal.accent), s.Padding(0, 4), s.Radius(3), s.Background(pal.accent.Alpha(0.12)), s.BorderWidth(1), s.BorderColor(pal.accent.Alpha(0.35)))
 			})
 			names := s.Of(s.FontSize(12.5), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 			when(batch, func() {
