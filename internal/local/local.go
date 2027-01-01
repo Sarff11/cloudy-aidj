@@ -17,6 +17,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -200,13 +203,49 @@ func readTags(r io.ReaderAt, size int64, s *Song) {
 	}
 }
 
+// tagText is a tag's text in UTF-8. What is not UTF-8 is Latin-1, or GBK, as
+// older Chinese software writes it whatever encoding the tag names: GBK where
+// the file's name, base, says the same, or where four bytes or more in a row
+// are not ASCII, which two Chinese characters are and Western words are not.
+func tagText(v, base string) string {
+	v = strings.TrimSpace(v)
+	if utf8.ValidString(v) {
+		return v
+	}
+	if gbk, err := simplifiedchinese.GBK.NewDecoder().String(v); err == nil {
+		if strings.Contains(base, gbk) {
+			return gbk
+		}
+		// An ID3v1 field may end in the middle of a character.
+		gbk = strings.TrimSuffix(gbk, string(utf8.RuneError))
+		if !strings.ContainsRune(gbk, utf8.RuneError) && beyondASCII(v) >= 4 {
+			return gbk
+		}
+	}
+	return strings.TrimSpace(textOf([]byte(v), 0))
+}
+
+// beyondASCII is the most bytes of v in a row that are not ASCII.
+func beyondASCII(v string) int {
+	most, n := 0, 0
+	for i := range len(v) {
+		if v[i] < utf8.RuneSelf {
+			n = 0
+			continue
+		}
+		n++
+		most = max(most, n)
+	}
+	return most
+}
+
 // infer fills what the tags left empty from the file's name.
 func infer(s *Song) {
-	s.Title = strings.TrimSpace(s.Title)
-	s.AlbumArtist = strings.TrimSpace(s.AlbumArtist)
-	s.Artist = first(strings.TrimSpace(s.Artist), s.AlbumArtist)
-	s.Album = strings.TrimSpace(s.Album)
 	base := strings.TrimSpace(strings.TrimSuffix(filepath.Base(s.Path), filepath.Ext(s.Path)))
+	s.Title = tagText(s.Title, base)
+	s.AlbumArtist = tagText(s.AlbumArtist, base)
+	s.Artist = first(tagText(s.Artist, base), s.AlbumArtist)
+	s.Album = tagText(s.Album, base)
 	if s.Title == "" {
 		name := trimTrackNumber(base)
 		if s.Artist == "" {
