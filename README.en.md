@@ -39,7 +39,7 @@ The background of Now Playing takes its colors from the current cover, so each s
 
 <img src="docs/media/cover-colors.webp" alt="Now Playing with six different songs, each background colored by its cover">
 
-There are ten backgrounds. Still, Smoke, Silk and Latent (隐现) follow the cover. The others have palettes of their own and can be set to follow it too. Silk stirs under the mouse and swells a little with the bass. Ripples is a summer pool where each drum hit sends out a ring. Latent lays a grid of square pixels over flowing cover colors, runs faster on the beat, and lets you set the pixel size, speed and distortion.
+There are ten backgrounds. Still has three styles: the cover's main colors, the cover melted into a soft picture, and the same flowing slowly with the music. Still, Smoke, Silk and Latent (隐现) follow the cover. The others have palettes of their own and can be set to follow it too. Silk stirs under the mouse and swells a little with the bass. Ripples is a summer pool where each drum hit sends out a ring. Latent lays a grid of square pixels over flowing cover colors, runs faster on the beat, and lets you set the pixel size, speed and distortion.
 
 <img src="docs/media/backdrops.webp" alt="Ten Now Playing backgrounds: Silk, Smoke, Latent, Still, Aurora, Deep Sea, Starry Sky, Ripples, Bokeh and Moonlit Night">
 
@@ -51,9 +51,19 @@ Daily picks, style picks, Private Radar, Private FM and the weekly listening rep
 
 ### Liquid glass
 
-The playback bar, menus, dialogs and settings can be made of glass that refracts the covers passing beneath it and picks up their colors. Transparency and refraction are adjustable, and each place can use either liquid or frosted glass.
+The playback bar, menus, dialogs and settings can be made of glass that refracts the covers passing beneath it and picks up their colors. Each place can use either liquid or frosted glass.
 
 <img src="docs/media/demo-glass.webp" alt="Covers sliding beneath the liquid glass playback bar as the home page scrolls">
+
+The glass comes in five kinds: Clear (透明), Thin (薄玻璃), Regular (普通), Panel (面板) and Classic (经典). Clear, the most transparent one, is the default.
+
+<img src="docs/media/glass-looks.webp" alt="The same playback bar in five kinds of liquid glass, from top to bottom: Classic, Clear, Thin, Regular and Panel">
+
+Sliders in settings, sound effects, volume and desktop lyrics are a row of ticks (the equalizer keeps its own). Those in settings and sound effects snap when you drag near the default, and a double click returns to it.
+
+For every kind but Classic, sliders set the blur, refraction, tint, vividness, highlights and the tint at both ends of the playback bar, and you see the result as you drag. Each kind remembers its own values and can be reset with one click.
+
+<img src="docs/media/demo-tune.webp" alt="Dragging tick sliders in settings while the blur, refraction, vividness and tint of the glass follow; a double click returns to the default">
 
 ### Lyrics in motion
 
@@ -86,25 +96,11 @@ The pages for Now Playing, lyrics and appearance open with a live picture you ca
 
 <img src="docs/media/settings.jpg" alt="Now Playing settings, choosing a background">
 
-### In the 1.5.10 preview: five kinds of glass and new sliders
-
-This section describes the preview channel; the stable version, 1.5.5, doesn't have these yet. To try them, switch the release channel to 预览版 under 设置 › 关于 › 更新 (Settings › About › Updates) and check for updates, or download a version marked Pre-release from [Releases](https://github.com/nya-owo/cloudy/releases).
-
-Liquid glass now comes in five kinds. The original is called Classic (经典), and Clear (透明), Thin (薄玻璃), Regular (普通) and Panel (面板) are new. The playback bar, menus and dialogs change together. Updating switches you to Clear, the most transparent one; choose Classic to go back.
-
-<img src="docs/media/glass-looks.webp" alt="The same playback bar in five kinds of liquid glass, from top to bottom: Classic, Clear, Thin, Regular and Panel">
-
-Sliders in settings, sound effects, volume and desktop lyrics are now a row of ticks (the equalizer keeps its own). Those in settings and sound effects snap when you drag near the default, and a double click returns to it.
-
-For the four new kinds of glass, sliders set the blur, refraction, tint, vividness, highlights and the tint at both ends of the playback bar, and you see the result as you drag. Each kind remembers its own values and can be reset with one click.
-
-<img src="docs/media/demo-tune.webp" alt="Dragging tick sliders in settings while the blur, refraction, vividness and tint of the glass follow; a double click returns to the default">
-
 ## Features
 
 **Listening**
 
-- Word-by-word lyrics, with the original, romanization and translation a click away
+- Word-by-word lyrics whose long notes grow and glow, with the original, romanization and translation a click away
 - Desktop lyrics, horizontal or vertical, in five styles, with your choice of colors and fonts. They can be locked, and on Windows they also show over full-screen apps
 - Taskbar lyrics (Windows): hover to skip, pause or like a song, and scroll to change the volume
 - A mini window that stays on top, with skipping, seeking and volume
@@ -123,7 +119,7 @@ For the four new kinds of glass, sliders set the blur, refraction, tint, vividne
 - Private FM, Heartbeat Mode, past daily picks and weekly reports
 - Cloud drive: upload, delete, and read the lyrics you uploaded
 - Downloads sorted into folders by artist and album, with custom file names and embedded tags, cover and lyrics
-- Local music: MP3, FLAC, OGG, WAV, AIFF and DSD, plus M4A and WMA on Windows
+- Local music: MP3, FLAC, OGG, WAV, AIFF and DSD, plus M4A and WMA on Windows. Local songs can be added to playlists
 - Private messages, comments and song encyclopedia entries
 - Batch actions in playlists, albums and search results, and drag to reorder your own playlists
 - Podcasts, which can be transcribed into captions on your own computer (Qwen3-ASR)
@@ -146,6 +142,7 @@ For the four new kinds of glass, sliders set the blur, refraction, tint, vividne
 - Discord status showing the current song
 - Single instance, start at login, system tray
 - Frees memory while it sits quietly in the background
+- Performance panel: memory, CPU and frame rate in the title bar
 - Touch input (experimental, Windows only)
 - Updates inside the app, with optional mirrors and a preview channel
 - Compatibility display mode (Windows) for garbled pictures or wrong colors
@@ -155,7 +152,7 @@ QR code sign-in, search, charts, artist and album pages, restoring the last queu
 
 ## Download
 
-Download from the [website](https://cloudy-music.cn) or from [Releases](https://github.com/nya-owo/cloudy/releases/latest), where the installers are at the top of the file list. The current stable version is 1.5.5. `amd64` means x64 / Intel, and `arm64` means ARM64 / Apple silicon.
+Download from the [website](https://cloudy-music.cn) or from [Releases](https://github.com/nya-owo/cloudy/releases/latest), where the installers are at the top of the file list. The current stable version is 1.5.10. `amd64` means x64 / Intel, and `arm64` means ARM64 / Apple silicon.
 
 | System | File | Status |
 |---|---|---|
