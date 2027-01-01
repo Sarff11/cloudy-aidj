@@ -306,4 +306,3 @@ func TestSourceFallbackSettingsToggle(t *testing.T) {
 		t.Fatalf("expected SourceFallback off after toggle: setting=%v atomic=%v", a.settings.SourceFallback, a.fallback.enabled.Load())
 	}
 }
-

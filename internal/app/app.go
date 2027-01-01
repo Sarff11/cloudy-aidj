@@ -502,7 +502,7 @@ func Run() error {
 	// built anew, and twice as much garbage with it.
 	debug.SetGCPercent(40)
 	a := &app{
-		fallback:  &fallbackState{},
+		fallback:   &fallbackState{},
 		pageScroll: ui.NewScrollState(), navScroll: ui.NewScrollState(),
 		playlists:  map[music.Ref]*music.Playlist{},
 		loadingPl:  map[music.Ref]bool{},
