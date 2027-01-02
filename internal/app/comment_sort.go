@@ -246,6 +246,12 @@ func (a *app) loadSortedComments(cs *commentState, mode commentSortMode, more bo
 			}
 			cs.loading = false
 			if err != nil || page == nil {
+				if !more {
+					delete(a.liveCount.sorts, commentSortKey(cs))
+					cs.newest = false
+					a.loadComments(cs)
+					return
+				}
 				cs.err = "评论加载失败"
 				return
 			}

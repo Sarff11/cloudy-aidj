@@ -121,6 +121,60 @@ func TestListeningCountCacheTTLAndPrune(t *testing.T) {
 	a.ensureListeningCount(tr) // no Extras source -> cleanly skipped
 }
 
+func TestSortedCommentsInitialFailureFallsBack(t *testing.T) {
+	freshMain(t)
+	withSources(t, fakeShareSource{id: music.NetEase, ext: &music.Ext{Extras: &fakeShareExtras{}}})
+
+	origSorted := fetchSortedComments
+	origLegacy := threadComments
+	defer func() {
+		fetchSortedComments = origSorted
+		threadComments = origLegacy
+	}()
+
+	fetchSortedComments = func(source, thread, sort string, pageNo, pageSize int, cursor string) (*music.SortedCommentPage, error) {
+		return nil, errors.New("404 not found")
+	}
+	legacyDone := make(chan struct{}, 1)
+	threadComments = func(source, thread string, offset, limit int) (*music.CommentPage, error) {
+		return &music.CommentPage{
+			Hot:      []music.Comment{{ID: "h1", Text: "hot-fallback"}},
+			Comments: []music.Comment{{ID: "c1", Text: "latest-fallback"}},
+			Total:    2,
+		}, nil
+	}
+
+	a := newTestApp()
+	a.postHook = func(fn func()) {
+		fn()
+		select {
+		case legacyDone <- struct{}{}:
+		default:
+		}
+	}
+	cs := &commentState{source: music.NetEase, thread: "R_SO_4_66282"}
+	a.loadSortedComments(cs, commentSortRecommend, false)
+
+	// Wait for sorted failure -> fallback loadComments completion.
+	deadline := time.After(3 * time.Second)
+	for !cs.loaded {
+		select {
+		case <-legacyDone:
+		case <-deadline:
+			t.Fatalf("timed out waiting for fallback comments; err=%q loading=%v", cs.err, cs.loading)
+		}
+	}
+	if cs.err != "" {
+		t.Fatalf("expected empty error after fallback, got %q", cs.err)
+	}
+	if a.commentSortActive(cs) {
+		t.Fatal("expected sorted mode deactivated after initial fallback")
+	}
+	if len(cs.hot) != 1 || cs.hot[0].ID != "h1" || len(cs.latest) != 1 || cs.latest[0].ID != "c1" {
+		t.Fatalf("unexpected fallback comments: hot=%+v latest=%+v", cs.hot, cs.latest)
+	}
+}
+
 func TestSortedThreadStateResetOnAccountChange(t *testing.T) {
 	a := newTestApp()
 	cs := &commentState{source: music.NetEase, thread: "R_SO_4_42"}
