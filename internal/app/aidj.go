@@ -882,7 +882,7 @@ func (a *app) aidjSettingsGroup(k *settingsKit) {
 			k.stateRow("可用性状态", a.aidjStatusDesc(), func() {
 				label := "重新检测"
 				if a.aidj.verifying {
-					label = "检测中…"
+					label = "正在检测…"
 				}
 				k.button("aidj-recheck", label, nil, a.aidj.verifying || a.profile == nil, false).OnClick(a.recheckAIDJ)
 			})
