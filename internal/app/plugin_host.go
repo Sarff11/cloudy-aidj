@@ -248,7 +248,7 @@ func (a *app) startPlugins() {
 
 	plugin.SetAppVersion(appVersion())
 	plugin.SetOpenURL(openURL)
-	plugin.SetWebSignIn(pluginWebSignIn)
+	plugin.SetWebSignIn(a.pluginWebSignIn)
 	m.host = plugin.Host{Sources: sources,
 		Secrets:     fileSecrets{pluginSecrets{systemSecrets{}}, filepath.Join(root, "plugins", "secrets"), sessionInFile()},
 		PlayerState: func() plugin.PlayerState { s, _ := m.snapshot.Load().(plugin.PlayerState); return s },

@@ -290,6 +290,9 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 		}
 	})
 	k.group("启动", func() {
+		k.row("启动时继续播放", "打开 Cloudy 后从上次的位置继续播放队列", func() {
+			k.toggle("play-on-start", "启动时继续播放", &s.PlayOnStart, false, nil)
+		})
 
 		k.row("开机时启动", onSystem("登录", "后自动打开 Cloudy"), func() {
 

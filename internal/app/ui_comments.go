@@ -509,7 +509,7 @@ func (a *app) commentsBody(cs *commentState) {
 		if *at == nil {
 			*at = ui.NewScrollState()
 		}
-		scroll := ui.ScrollView().TrackScroll(*at).Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 8, 48, 0))
+		scroll := ui.ScrollView().TrackScroll(*at).Style(s.Grow(1), s.MinHeight(0), s.Padding(4, barLane, 48, 0), s.MarginRight(8-barLane))
 		swapped := cs.swapped
 		if swapped {
 			a.enters(scroll, came{fade: true}, motionSwap)

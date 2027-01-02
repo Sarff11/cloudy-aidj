@@ -407,7 +407,9 @@ func (a *app) pop(sp popSpec, fill func(body ui.Element, g *grown)) {
 			shape := a.growPane(g, growSpec{full: full, guess: sp.guess, radius: sp.radius, onDark: sp.onDark, easeH: sp.easeH, up: above && sp.height == nil},
 				func(body ui.Element) { fill(body, g) })
 			shut := func() {
-				if g.open() {
+				// A press on a menu over the pane is not one outside it: the
+				// menu closes first, and the pane stays for what it chose.
+				if g.open() && !a.menu.open {
 					a.growShut(sp.key)
 					sp.shut()
 				}

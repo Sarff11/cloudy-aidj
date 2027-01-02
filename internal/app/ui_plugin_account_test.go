@@ -81,7 +81,7 @@ func TestPluginAccountRow(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 760)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	settle(tt)
-	for _, words := range []string{"账号", "未登录", "登录", "开始测速", "选择文件…"} {
+	for _, words := range []string{"账号", "未登录", "登录", "开始测速", "选择文件"} {
 		if _, ok := tt.Find(words); !ok {
 			t.Errorf("no %q on the plugin's page", words)
 		}

@@ -268,10 +268,15 @@ func TestRetryStalledDownloadTimesOut(t *testing.T) {
 		quietNavigation(t)
 		chunks := make(chan []byte, 2)
 		chunks <- []byte("first")
+		transport := http.DefaultTransport
 		http.DefaultTransport = navigationTransport(func(r *http.Request) (*http.Response, error) {
+			// Only its own download may read what belongs to its bubble.
+			if r.URL.Host != "stall.test" {
+				return transport.RoundTrip(r)
+			}
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: &retryBody{ctx: r.Context(), chunks: chunks}, Request: r}, nil
 		})
-		dl := startDownload("https://audio.test/stall", nil, 0, nil, nil, nil)
+		dl := startDownload("https://stall.test/song", nil, 0, nil, nil, nil)
 		defer dl.Close()
 		dl.waitFor(5)
 		time.Sleep(15 * time.Second)

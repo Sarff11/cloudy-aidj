@@ -229,7 +229,7 @@ func (a *app) historyPage() {
 				if h.scroll == nil {
 					h.scroll = ui.NewScrollState()
 				}
-				ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(44), s.Gap(8)).TrackScroll(h.scroll).Children(func() {
+				ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(36+barLane), s.Gap(8)).TrackScroll(h.scroll).Children(func() {
 					each(func() []string { return h.days }, func(_ int, day *string) {
 						by(func() bool { return *day == h.date }, func(on bool) {
 							pick := func() { a.pickHistoryDay(*day) }
@@ -268,7 +268,7 @@ func (a *app) historyNothing(msg string, retry func()) {
 		width := now(func() float32 { return a.wc.Size().Get().Width - 2*pagePad })
 		ui.Text(msg).Style(s.FontSize(13), s.TextColor(pal.muted), s.TextAlign(s.Center), s.Width(width))
 		if retry != nil {
-			ui.Button("重试").OnClick(retry)
+			a.retryButton("重试", retry).Style(s.AlignSelf(s.Center))
 		}
 	})
 }

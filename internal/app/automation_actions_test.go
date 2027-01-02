@@ -23,8 +23,9 @@ func TestAutomationActionsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Carried out by the socket itself, after fetching off the main thread.
-	handled := []string{"play_files", "search", "play_song", "play_playlist"}
+	// Carried out by the socket itself: the read-only lyrics request
+	// and commands that fetch off the main thread.
+	handled := []string{"get_lyrics", "play_files", "search", "play_song", "play_playlist"}
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok || fn.Name.Name != "automationAction" {

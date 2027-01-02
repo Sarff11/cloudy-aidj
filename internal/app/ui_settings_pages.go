@@ -409,12 +409,25 @@ func (a *app) chooseMaterial(picked int) {
 	a.changed()
 }
 
+var (
+	topVeilLabels = []string{"关闭", "底色", "模糊"}
+	topVeilTips   = []string{
+		"不铺顶部遮罩，封面与背景色直达顶部",
+		"在顶部铺一层淡淡的页面底色，让右上角的按钮看得更清楚",
+		"在顶部使用渐进模糊，在封面色和液态玻璃下自然融入背景",
+	}
+)
+
 // backgroundGroup is what lies behind the window's pages.
 func (a *app) backgroundGroup(k *settingsKit) {
 	k.group("背景", func() {
 		a.pageImageRows(k)
-		k.row("封面上的顶部遮罩", "在有封面的页面顶部铺一层淡淡的底色，让右上角的最小化、关闭按钮看得更清楚", func() {
-			k.toggle("top-veil", "封面上的顶部遮罩", &a.settings.TopVeil, false, nil)
+		k.row("封面上的顶部遮罩", "在有封面的页面顶部或内容滚到顶栏下时遮罩顶部，让右上角的最小化、关闭按钮看得更清楚", func() {
+			k.pickWithTips("top-veil", func() int { return a.settings.topVeilMode() }, topVeilTips, func(i int) {
+				a.settings.TopVeil = i != topVeilOff
+				a.settings.TopVeilBlur = i == topVeilBlur
+				a.changed()
+			}, topVeilLabels...)
 		})
 	})
 }

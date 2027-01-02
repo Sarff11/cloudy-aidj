@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -121,138 +120,30 @@ func (a *app) deskSwatches(l *live) {
 	ui.Show(from(l, func() bool { return m.pick }), func() { a.deskColorPicker(l) })
 }
 
-// deskColorPicker picks a color of one's own, as the pickers everyone knows
-// do: its saturation across and brightness up a square of its hue, its hue
-// on a rainbow under it, and the color with its hex and its red, green and
-// blue, each to type.
+// deskColorPicker picks a color of one's own, in the panel.
 func (a *app) deskColorPicker(l *live) {
 	st, m := &a.settings, &a.desk.more
-	knob := func(p *ui.Painter, x, y, r float32, fill s.Color) {
-		p.Fill(ui.Rect{X: x - r - 1, Y: y - r + 0.5, W: 2*r + 2, H: 2*r + 2}, s.RGBA(0, 0, 0, 0.28), r+1)
-		k := ui.Rect{X: x - r, Y: y - r, W: 2 * r, H: 2 * r}
-		p.Fill(k, fill, r)
-		p.Border(k, nWhite(1), 2.5, r)
-	}
-	// drag has e set the color while the pointer is down on it: where it is
-	// across and down it, each 0 to 1.
-	drag := func(e ui.Element, set func(x, y float32)) {
-		e.OnPointer(func(ev ui.PointerEvent) {
-			a.deskDragged(ev)
-			r := e.LayoutBounds()
-			if !m.dragging || r.W <= 0 || r.H <= 0 {
-				return
-			}
-			set(clamp01(ev.X/r.W), clamp01(ev.Y/r.H))
-			st.DeskColor = hexOf(m.ownColor())
-			a.deskMoreShow()
-		})
-	}
 	ui.Column().Style(
 		s.Gap(12), s.Margin(0, 8, 8, 8), s.Padding(12), s.Radius(14), s.Background(s.RGBA(0, 0, 0, 0.2)),
 		s.BorderWidth(1), s.BorderColor(nWhite(0.06)),
 	).Children(func() {
-		// The square: white into the hue across, all into black down.
-		sq := ui.Box().Style(s.Height(150), s.Cursor(s.CursorCrosshair))
-		drag(sq, func(x, y float32) { m.sat, m.val = x, 1-y })
-		sq.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(r, deskHSV(m.h, 1, 1), 10)
-			p.FillGradient(r, ui.LinearGradient{From: nWhite(1), To: nWhite(0), Angle: 90}, 10)
-			p.FillGradient(r, ui.LinearGradient{From: s.RGBA(0, 0, 0, 0), To: s.RGBA(0, 0, 0, 1), Angle: 180}, 10)
-			knob(p, r.X+m.sat*r.W, r.Y+(1-m.val)*r.H, 8, m.ownColor())
-		})
-		// The hue, a rainbow around the wheel.
-		bar := ui.Box().Style(s.Height(18), s.Cursor(s.CursorPointer))
-		drag(bar, func(x, _ float32) { m.h = min(x, 0.999) })
-		rainbow := make([]ui.GradientStop, 7)
-		for i := range rainbow {
-			rainbow[i] = ui.GradientStop{Color: deskHSV(float32(i)/6, 1, 1), At: float32(i) / 6}
-		}
-		bar.Draw(func(p *ui.Painter, r ui.Rect) {
-			strip := ui.Rect{X: r.X, Y: r.Y + 3, W: r.W, H: r.H - 6}
-			p.FillGradient(strip, ui.LinearGradient{Stops: rainbow, Angle: 90}, strip.H/2)
-			p.Border(strip, nWhite(0.12), 1, strip.H/2)
-			knob(p, r.X+m.h*r.W, r.Y+r.H/2, 9, deskHSV(m.h, 1, 1))
-		})
-		ui.Watch(from(l, func() [3]float32 { return [3]float32{m.h, m.sat, m.val} }), func(_, _ [3]float32) {
-			sq.Repaint()
-			bar.Repaint()
-		})
-		// The color, and its numbers to type.
-		ui.Row().Style(s.Gap(8), s.Align(s.End)).Children(func() {
-			ui.Box().Style(
-				s.Width(30), s.Height(30), s.Radius(8), s.Shrink(0), s.BorderWidth(1), s.BorderColor(nWhite(0.25)),
-				s.Background(from(l, func() s.Color { return m.ownColor() })),
-			)
-			a.deskColorFields(l)
+		colorPicker(l, colorPick{
+			h: &m.h, sat: &m.sat, val: &m.val, tall: 150,
+			label: nWhite(0.45), text: nWhite(1), field: nWhite(0.07), line: nWhite(0.08), lit: nWhite(0.5),
+			held: func(ev ui.PointerEvent) bool {
+				a.deskDragged(ev)
+				return m.dragging
+			},
+			picked: func(typed bool) {
+				st.DeskColor = hexOf(m.ownColor())
+				if typed {
+					a.deskMoreSet(false)
+				} else {
+					a.deskMoreShow()
+				}
+			},
 		})
 	})
-}
-
-// deskColorFields are the picker's color to type: its hex, and its red,
-// green and blue. They show the color while none of them has the keyboard.
-func (a *app) deskColorFields(l *live) {
-	st, m := &a.settings, &a.desk.more
-	set := func(c s.Color) {
-		m.h, m.sat, m.val = toHSVKeep(c, m.h)
-		st.DeskColor = hexOf(m.ownColor())
-		a.deskMoreSet(false)
-	}
-	fields := []struct {
-		name  string
-		grow  float32
-		show  func(c s.Color) string
-		typed func(v string)
-	}{
-		{"HEX", 2.2, func(c s.Color) string { return strings.TrimPrefix(hexOf(c), "#") }, func(v string) {
-			if c, ok := deskColorOf("#" + strings.TrimPrefix(v, "#")); ok {
-				set(c)
-			}
-		}},
-		{"R", 1, func(c s.Color) string { return strconv.Itoa(int(c.R)) }, func(v string) {
-			if n, err := strconv.ParseUint(v, 10, 8); err == nil {
-				c := m.ownColor()
-				c.R = uint8(n)
-				set(c)
-			}
-		}},
-		{"G", 1, func(c s.Color) string { return strconv.Itoa(int(c.G)) }, func(v string) {
-			if n, err := strconv.ParseUint(v, 10, 8); err == nil {
-				c := m.ownColor()
-				c.G = uint8(n)
-				set(c)
-			}
-		}},
-		{"B", 1, func(c s.Color) string { return strconv.Itoa(int(c.B)) }, func(v string) {
-			if n, err := strconv.ParseUint(v, 10, 8); err == nil {
-				c := m.ownColor()
-				c.B = uint8(n)
-				set(c)
-			}
-		}},
-	}
-	typing := ui.NewSignal(-1) // the field with the keyboard
-	for i, f := range fields {
-		text := ui.NewSignal("")
-		ui.Effect(func() {
-			if l.rev.Get(); typing.Get() < 0 {
-				text.Set(f.show(m.ownColor()))
-			}
-		})
-		ui.Column().Style(s.Grow(f.grow), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text(f.name).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(nWhite(0.45)), s.TextAlign(s.Center))
-			in := ui.TextInputBase(text).OnChange(func() { f.typed(strings.TrimSpace(text.Peek())) })
-			in.Label(f.name).OnFocus(func(on bool) {
-				if on {
-					typing.Set(i)
-				} else if typing.Peek() == i {
-					typing.Set(-1)
-				}
-			}).Style(
-				s.Height(30), s.PaddingX(6), s.Radius(8), s.MinWidth(0), s.FontSize(12.5), s.TextColor(nWhite(1)), s.TextAlign(s.Center),
-				s.Background(nWhite(0.07)), s.BorderWidth(1), s.BorderColor(nWhite(0.08)), s.Focused(s.BorderColor(nWhite(0.5))),
-			)
-		})
-	}
 }
 
 // deskFontSelect is the desktop lyrics' font: a select showing the font
@@ -382,6 +273,7 @@ func (a *app) deskFontList(l *live) {
 			key := func(it deskFontItem) string { return it.heading + "/" + it.id + "/" + it.label }
 			list := ui.List(items, key, func(it deskFontItem, _ ui.ListRow) { a.deskFontRowOf(l, it, lamp) })
 			list.RowHeight(deskFontRow).Style(s.Grow(1), s.Padding(4))
+			slimBar(list.Element, 0, 6, 6)
 			ui.Watch(query.Get, func(_, _ string) { list.ScrollTo(0, s.Start) })
 		}, func() {
 			ui.Text("没有找到匹配的字体").Style(s.FontSize(12), s.TextColor(nWhite(0.45)), s.Margin(20, 16))

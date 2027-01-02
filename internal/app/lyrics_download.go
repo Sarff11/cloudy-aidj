@@ -42,16 +42,7 @@ func (a *app) lyricDownloadDialog() {
 		ink := a.inkOn(a.nowPlaying)
 		panel.Label("下载歌词").Style(s.Width(480), s.Overflow(s.Clip), s.TextColor(ink.text))
 		a.dialogPane(panel, 26, a.nowPlaying)
-		option := func(on *bool, label string) {
-			is := ui.NewSignal(*on)
-			ui.Watch(is.Get, func(v, _ bool) {
-				if *on != v {
-					*on = v
-					a.redraw()
-				}
-			})
-			ui.Switch(is, "").Label(label)
-		}
+		option := func(on *bool, label string) { settingSwitch(on, a.redraw).Label(label) }
 		row := func(label string, control func(), attrs ...s.Attr) ui.Element {
 			return ui.Row().Style(s.Justify(s.SpaceBetween), s.Align(s.Center), s.Of(attrs...)).Children(func() {
 				ui.Text(label).Style(s.FontSize(14))
@@ -152,10 +143,13 @@ type lyricDownloadRequest struct {
 	separate     bool
 	folder       string
 	parent       *mygo.Window
+	// overwrite asks whether the files called names, in the folder, may be
+	// written over.
+	overwrite func(folder string, names []string) bool
 }
 
 func (a *app) lyricDownloadRequest(song music.Track, format string, translations bool) lyricDownloadRequest {
-	r := lyricDownloadRequest{song: song, format: format, translations: translations, separate: translations && a.lyricDownload.separate, folder: a.downloadFolder(), parent: a.win}
+	r := lyricDownloadRequest{song: song, format: format, translations: translations, separate: translations && a.lyricDownload.separate, folder: a.downloadFolder(), parent: a.win, overwrite: a.askOverwrite}
 	if current := a.pl.Current(); current != nil && current.Ref() == song.Ref() && current.LocalPath == song.LocalPath {
 		lines, loaded := a.pl.Lyrics()
 		r.lines, r.loaded = append([]lyrics.Line(nil), lines...), loaded
@@ -167,7 +161,16 @@ func (a *app) lyricDownloadRequest(song music.Track, format string, translations
 var downloadLyricsOf = sourceLyrics
 var chooseLyricPath = mygo.Dialog.Save
 var chooseLyricFolder = mygo.Dialog.Open
-var confirmLyricOverwrite = mygo.Dialog.Message
+
+// askOverwrite asks before files in folder are written over.
+func (a *app) askOverwrite(folder string, names []string) bool {
+	return a.confirm(overwriteQuestion(folder, names), nil)
+}
+
+func overwriteQuestion(folder string, names []string) question {
+	return question{title: "覆盖已有的歌词？", detail: "“" + shortPath(folder) + "”里已经有同名的文件，覆盖后原来的内容找不回来。",
+		files: names, action: "覆盖", danger: true}
+}
 
 // load is the lyrics the song plays with, whether it plays now or not.
 func (r lyricDownloadRequest) load() ([]lyrics.Line, error) {
@@ -250,15 +253,8 @@ func (r lyricDownloadRequest) saveSeparate(lines []lyrics.Line) (string, error) 
 			return "", err
 		}
 	}
-	if len(existing) > 0 {
-		result, err := confirmLyricOverwrite(mygo.MessageOptions{
-			Parent: r.parent, Type: mygo.MessageQuestion, Title: "覆盖歌词文件",
-			Message: "以下文件已存在，是否覆盖？", Detail: strings.Join(existing, "\n"),
-			Buttons: []string{"取消", "覆盖"}, DefaultButton: 0, CancelButton: 0,
-		})
-		if err != nil || result.Button != 1 {
-			return "", err
-		}
+	if len(existing) > 0 && !r.overwrite(folders[0], existing) {
+		return "", nil
 	}
 	if err := writeFileAtomic(paths[0], []byte(original), 0o644); err != nil {
 		return "", err

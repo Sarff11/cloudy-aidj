@@ -112,6 +112,7 @@ var (
 	iconHeartNotchFill = roundFillIcon(`<path d="M13.52 4.66C12.95 5.05 12.44 5.55 12 6.15 10.9 4.65 9.35 3.75 7.55 3.75 4.75 3.75 2.5 5.95 2.5 8.85c0 4.2 4.6 7.85 8.52 11.28.28.25.63.37.98.37s.7-.12.98-.37C16.51 17.04 20.59 13.78 21.37 10.09A6.6 6.6 0 0 1 13.52 4.66Z"/>`)
 	iconCommentNotch   = strokeIcon(`<path d="M13.46 3.12A9 9 0 0 0 4 16.1L2 22l5.9-2A9 9 0 0 0 20.81 10.18"/>`)
 	iconPlus           = strokeIcon(`<path d="M12 5v14"/><path d="M5 12h14"/>`)
+	iconRing           = strokeIcon(`<path d="M12 3a9 9 0 1 0 9 9"/>`)
 	iconCheck          = strokeIcon(`<path d="m5 12 4 4L19 6"/>`)
 	iconPhone          = strokeIcon(`<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>`)
 	iconX              = strokeIcon(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)

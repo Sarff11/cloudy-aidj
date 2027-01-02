@@ -212,14 +212,8 @@ func (a *app) deckSheet(pg deckPage, back func() bool, cover func() string, open
 	card.Draw(func(p *ui.Painter, r ui.Rect) {
 		drawStyleBackdrop(p, r, backdrop(art()), deep.Get(), rich.Get(), glow.Get(), glows, r.X+r.W-glowAt(), r.Y+r.H/2, lift.Get(), sweep.Get())
 	})
-	redrawn(card, func() {
-		backdrop(art())
-		glowAt()
-		deep.Get()
-		rich.Get()
-		glow.Get()
-		lift.Get()
-		sweep.Get()
+	redrawnAs(card, func() sheetLook {
+		return sheetLook{backdrop(art()), [3]s.Color{deep.Get(), rich.Get(), glow.Get()}, glowAt(), lift.Get(), sweep.Get()}
 	})
 	card.Children(func() {
 		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Padding(0, dailyPadX), s.Gap(28), s.Align(s.Center)).Children(func() {
@@ -234,6 +228,13 @@ func (a *app) deckSheet(pg deckPage, back func() bool, cover func() string, open
 			}
 		})
 	}
+}
+
+// sheetLook is what has the ground of a page of the calendar drawn again.
+type sheetLook struct {
+	blurred             *ui.Bitmap
+	colors              [3]s.Color
+	glowAt, lift, sweep float32
 }
 
 // deckSweep is the sheen that sweeps once across a card of the calendar as

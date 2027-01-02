@@ -292,9 +292,9 @@ func (a *app) pluginFileSetting(k *settingsKit, key string, p *plugin.Plugin, st
 		}
 	}
 	when(func() bool { return value() == "" }, func() {
-		k.button(key, "选择文件…", nil, func() bool { return !p.Can("setSetting") }, false).OnClick(pick)
+		k.button(key, "选择文件", nil, func() bool { return !p.Can("setSetting") }, false).OnClick(pick)
 	}, func() {
-		k.menu(key, st.Label, value, []string{"选择其他文件…", "移除"}, func(i int) {
+		k.menu(key, st.Label, value, []string{"选择其他文件", "移除"}, func(i int) {
 			if i == 0 {
 				pick()
 				return
@@ -526,15 +526,17 @@ func (a *app) pluginAddDialog() {
 			dialogHeader(ink, "添加插件", "", func() { v.adding = false })
 			busy := func() bool { return m.busy && v.asked }
 			ui.Column().Style(s.Padding(0, 28, 0, 28), s.Gap(6)).Children(func() {
-				ui.TextInput(a.typed(func() *string { return &v.repo })).Placeholder("owner/name 或 GitHub 链接").OnSubmit(a.addPluginRepo).
-					Key("repo").Label("GitHub 仓库").Style(s.FontSize(13)).AutoFocus().Disabled(now(busy))
+				fieldPill(ink).Children(func() {
+					ui.TextInputBase(a.typed(func() *string { return &v.repo })).Placeholder("owner/name 或 GitHub 链接").OnSubmit(a.addPluginRepo).
+						Key("repo").Label("GitHub 仓库").Style(s.Grow(1), s.MinWidth(0), s.FontSize(14)).AutoFocus().Disabled(now(busy))
+				})
 				when(func() bool { return v.asked && !m.busy && m.err != nil }, func() {
 					ui.Text(now(func() string {
 						if m.err == nil {
 							return ""
 						}
 						return pluginError(m.err)
-					})).Style(s.FontSize(12), s.TextColor(dangerColor), s.LineHeight(1.4))
+					})).Style(s.FontSize(12), s.TextColor(dangerColor), s.LineHeight(1.4), s.Padding(0, 17))
 				})
 			})
 			dialogFooter(func() {
@@ -704,7 +706,7 @@ func (a *app) pluginRemoveDialog() {
 				ui.Text("同时清除登录").Style(s.FontSize(14))
 			})
 			dialogFooter(func() {
-				ui.Button("取消").Key("cancel").OnClick(func() { v.removing = false })
+				settingButton(ink, "取消", nil, false, false).Key("cancel").OnClick(func() { v.removing = false })
 				dangerButton("卸载", nil).Key("remove").Disabled(now(func() bool { return a.plugins.busy })).OnClick(func() {
 					v.removing = false
 					id := p.Info().ID

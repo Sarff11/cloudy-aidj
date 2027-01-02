@@ -42,6 +42,7 @@ func (a *app) pluginJob(work func() (func(), error)) error {
 		return errPluginBusy
 	}
 	m.busy, m.err = true, nil
+	a.pluginUI.said = nil // the same error again is told again
 	go func() {
 		finish, err := work()
 		a.post(func() {

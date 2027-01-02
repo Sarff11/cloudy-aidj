@@ -198,11 +198,12 @@ type Player struct {
 	armed      *armed        // the end of the track playing, set to fade out
 	tail       *tail         // the track before, fading out under this one
 
-	lyrics       []lyrics.Line
-	lyricsLoaded bool
-	lyricsFailed bool        // none came, as the source could not be reached
-	lyricsGen    int         // counts loads of the lyrics, to drop what an old one gives
-	lyricsWait   *lyricsLoad // the load showLyrics waits on
+	lyrics         []lyrics.Line
+	lyricsLoaded   bool
+	lyricsFailed   bool        // none came, as the source could not be reached
+	lyricsRevision uint64      // counts changes to the lyrics that actually came
+	lyricsGen      int         // counts loads of the lyrics, to drop what an old one gives
+	lyricsWait     *lyricsLoad // the load showLyrics waits on
 
 	// pending holds a seek asked for while the track loads.
 	pending time.Duration
@@ -211,6 +212,11 @@ type Player struct {
 	seeking bool
 	seekTo  time.Duration
 	seekGen int
+	// Pausing, the music is heard a moment longer: it fades out, and the
+	// output plays what it holds. The position is where it was as the
+	// listener paused it all the while, pausedAt, and it plays on from there.
+	pausing  bool
+	pausedAt time.Duration
 	// timeline is set while the system is told the position every
 	// second, as it plays (keepTimeline).
 	timeline bool
@@ -367,7 +373,7 @@ func (p *Player) ended() {
 			p.SongStopped()
 		}
 		// The next song waits, paused, for play to start it.
-		if at := p.nextPosition(); at >= 0 && p.repeat != RepeatOne {
+		if at := p.nextPosition(); at >= 0 && p.repeat != RepeatOne && !(at == 0 && p.repeat == RepeatOff) {
 			p.loadSkipping(at, 0, false, 0, 1)
 			return
 		}
@@ -406,6 +412,7 @@ func (p *Player) playRound() {
 	if p.endFade == p.gen {
 		p.endFade, p.fadeInNext = 0, 0
 	}
+	p.pausing = false
 	p.out.Seek(0)
 	if p.playing {
 		p.out.Play()
@@ -695,6 +702,10 @@ func (p *Player) Repeat() RepeatMode { return p.repeat }
 // Lyrics returns the current track's lyrics, and whether they have loaded.
 func (p *Player) Lyrics() ([]lyrics.Line, bool) { return p.lyrics, p.lyricsLoaded }
 
+// LyricsRevision identifies the current lyrics within this player. A load
+// can give two revisions: timed lines, then the words timed individually.
+func (p *Player) LyricsRevision() uint64 { return p.lyricsRevision }
+
 // LyricsFailed reports whether what plays has no lyrics shown as they could
 // not be fetched, not as it has none.
 func (p *Player) LyricsFailed() bool { return p.lyricsFailed }
@@ -846,6 +857,7 @@ func (p *Player) TogglePlay() {
 	}
 	out := p.out
 	if p.playing {
+		p.pausedAt, p.pausing = p.Position(), true
 		p.playing = false
 		p.cutTail()
 		p.fade.fade(0, fadeOut, func() {
@@ -855,6 +867,7 @@ func (p *Player) TogglePlay() {
 				}
 				if p.out == out {
 					out.Pause()
+					p.backToPause()
 				}
 				// Paused by the listener, a device had to itself
 				// (独占模式) goes back to the system at once, for other
@@ -869,11 +882,22 @@ func (p *Player) TogglePlay() {
 	p.resume(true)
 }
 
+// backToPause moves the audio, faded out, back to where the listener paused
+// it. One set to go into the next song stays where it is, as its end is shaped
+// from there on: only its position is kept, until it plays again.
+func (p *Player) backToPause() {
+	if !p.pausing || p.isArmed() || p.endFade == p.gen {
+		return
+	}
+	p.out.Seek(p.heard(p.pausedAt))
+	p.pausing = false
+}
+
 // resume can restart an ended track for the play button. An explicit seek
 // followed by play must keep the requested position, even near the end.
 func (p *Player) resume(restartAtEnd bool) {
 	out := p.out
-	p.playing = true
+	p.playing, p.pausing = true, false
 	if !p.seeking && !out.Playing() {
 		if d := out.Duration(); restartAtEnd && d > 0 && out.Position() >= d-time.Second {
 			out.Seek(0)
@@ -898,6 +922,7 @@ func (p *Player) Seek(t time.Duration) {
 		return
 	}
 	p.CancelDJOverlay()
+	p.pausing = false
 	// Moved, it plays on as it is: an end set to fade out, or a beginning
 	// fading in, was of where it was.
 	p.disarm()
@@ -1112,6 +1137,8 @@ func (p *Player) Position() time.Duration {
 		return p.pending
 	case p.seeking:
 		return p.seekTo
+	case p.pausing:
+		return p.pausedAt
 	}
 	return time.Duration(float64(p.out.Position()) * p.speed())
 }
@@ -1187,7 +1214,7 @@ func (p *Player) stop() {
 	}
 	p.out, p.stream, p.info, p.stretcher, p.layer, p.djOverlay, p.curSpeed = nil, nil, nil, nil, nil, nil, 1
 	p.loading = false
-	p.seeking = false
+	p.seeking, p.pausing = false, false
 	p.fade.attach(nil, 1)
 }
 
@@ -1251,11 +1278,15 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 	p.cancelLoad = cancel
 	p.at = at
 	t := p.queue[p.order[at]]
+	// Keep the current result across a retry, replay or change of
+	// quality. Even a preload may return the very same lyrics.
+	if p.track == nil || p.track.Key() != t.Key() {
+		p.lyrics, p.lyricsLoaded, p.lyricsFailed = nil, false, false
+	}
 	p.track = &t
 	p.loading, p.playing, p.err = true, play, ""
 	p.skippedUnplayable = skipped > 0
 	p.awaiting = false
-	p.lyrics, p.lyricsLoaded, p.lyricsFailed = nil, false, false
 	p.pending = from
 	p.announce(&t, nil)
 	p.refill()
@@ -1410,6 +1441,27 @@ func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, introPCM
 	audio.SetRate(shaped.SampleRate())
 	dk.st = p.stretcher
 	p.deck, p.armed, p.djOverlay = dk, nil, nil
+	// Coming in under the one before, its deck brings it in on the frame
+	// planned; from its middle, as a session picked up again, it fades
+	// in, as it does with no song to come in under.
+	cw := p.crossing
+	p.crossing = nil
+	if crossIn <= 0 {
+		cw = nil
+	}
+	var start time.Duration
+	if p.pending > 0 {
+		start = p.heard(p.pending)
+	}
+	if cw != nil {
+		// Shaped before the audio player has it, which decodes ahead at
+		// once: what it read unshaped would be heard at full volume, and
+		// the fade start after it.
+		if cw.stems != nil {
+			p.layer.use(cw.stems)
+		}
+		dk.comeIn(dk.frame(start), dk.frames(crossIn), cw.join)
+	}
 	var src audio.Decoder = dk
 	if introPCM != nil && p.pending == 0 && introGen == p.djGen && p.wantIntroFor(t) {
 		ov := newDJOverlayWithDuck(dk, introPCM, p.gain, p.Normalize != nil && p.Normalize(), p.djDuckGain(), func() {
@@ -1426,17 +1478,6 @@ func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, introPCM
 		p.djSkipLeft--
 	}
 	p.out = audio.NewPlayer(src)
-	// Coming in under the one before, its deck brings it in on the frame
-	// planned; from its middle, as a session picked up again, it fades
-	// in, as it does with no song to come in under.
-	cw := p.crossing
-	p.crossing = nil
-	if crossIn <= 0 {
-		cw = nil
-	}
-	if cw != nil && cw.stems != nil {
-		p.layer.use(cw.stems)
-	}
 	level := 1.0
 	if (p.pending > 0 || crossIn > 0) && cw == nil {
 		level = 0
@@ -1450,14 +1491,9 @@ func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, introPCM
 	out.OnEnd(func() {
 		p.post(func() { p.outEnded(gen, out, checked) })
 	})
-	var start time.Duration
 	if p.pending > 0 {
-		start = p.heard(p.pending)
 		p.out.Seek(start)
 		p.pending = 0
-	}
-	if cw != nil {
-		dk.comeIn(dk.frame(start), dk.frames(crossIn), cw.join)
 	}
 	if p.playing {
 		if cw != nil {
@@ -1752,10 +1788,6 @@ func (p *Player) cloudSong() bool {
 	return p.track != nil && p.track.HasBadge(music.BadgeCloud)
 }
 
-// Requality loads what plays again from where it is, playing or paused as
-// it is, for the level Quality returns now to take at once rather than
-// from the next track on (#60). Its lyrics stay as they are meanwhile. A
-// song played from a file has one level: it plays on.
 // RefreshCover fetches the cover of what plays again, at CoverSize, and
 // shows the system that one.
 func (p *Player) RefreshCover() {
@@ -1776,13 +1808,13 @@ func (p *Player) RefreshCover() {
 	}()
 }
 
+// Requality loads what plays again from where it is, playing or paused as
+// it is, for the level Quality returns now to take at once rather than
+// from the next track on (#60). Its lyrics stay as they are meanwhile. A
+// song played from a file has one level: it plays on.
 func (p *Player) Requality() {
 	if p.track == nil || p.track.LocalPath != "" || p.at < 0 || p.at >= len(p.order) {
 		return
 	}
-	lines, loaded := p.lyrics, p.lyricsLoaded
 	p.loadAttempt(p.at, 0, p.playing, p.Position(), 1, 0)
-	if loaded && p.track != nil {
-		p.lyrics, p.lyricsLoaded = lines, true
-	}
 }

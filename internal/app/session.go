@@ -35,7 +35,7 @@ type playbackSession struct {
 }
 
 // saveSession keeps where playback is, if it moved on since last kept,
-// and clears both copies once the queue is emptied.
+// and once the queue is emptied keeps only the play mode.
 func (a *app) saveSession() {
 	a.followResume()
 	a.saveResume()
@@ -44,24 +44,8 @@ func (a *app) saveSession() {
 	}
 	s, ok := a.pl.Session()
 	if !ok {
-		if len(a.pl.Queue()) == 0 && a.savedSession != "" {
-			path, err := sessionPath()
-			if err != nil {
-				return
-			}
-			was := a.savedSession
-			a.savedSession = ""
-			recordWrites.save(path, func() {
-				var err error
-				if store.Path(path) != path {
-					err = store.Save(path, store.Session{}, playbackSession{})
-				} else if err = os.Remove(path); os.IsNotExist(err) {
-					err = nil
-				}
-				if err != nil {
-					a.notSaved(&a.savedSession, "", was)
-				}
-			})
+		if len(a.pl.Queue()) == 0 {
+			a.saveCleared()
 		}
 		return
 	}
@@ -128,6 +112,47 @@ func (a *app) saveSession() {
 	})
 }
 
+// saveCleared keeps the play mode of an emptied queue, and nothing of the
+// songs. In order, as the app starts, there is nothing to keep.
+func (a *app) saveCleared() {
+	path, err := sessionPath()
+	if err != nil {
+		return
+	}
+	var current store.Session
+	var old playbackSession
+	var saved string
+	if a.pl.Mode() != player.ModeOrder {
+		old.Shuffle, old.Repeat = a.pl.Shuffle(), a.pl.Repeat()
+		current.Shuffle, current.Repeat = old.Shuffle, int(old.Repeat)
+		var data any = old
+		if store.Path(path) != path {
+			data = current
+		}
+		b, err := json.Marshal(data)
+		if err != nil {
+			return
+		}
+		saved = string(b)
+	}
+	if saved == a.savedSession {
+		return
+	}
+	was := a.savedSession
+	a.savedSession = saved
+	recordWrites.save(path, func() {
+		var err error
+		if saved != "" || store.Path(path) != path {
+			err = store.Save(path, current, old)
+		} else if err = os.Remove(path); os.IsNotExist(err) {
+			err = nil
+		}
+		if err != nil {
+			a.notSaved(&a.savedSession, saved, was)
+		}
+	})
+}
+
 // notSaved takes back that a record was saved as tried, once writing it
 // failed: the next save tries again. Nothing on screen says so. It does not
 // wait for the main thread, which waits for the writing as the app quits.
@@ -174,11 +199,11 @@ var sessionAfter = func(d time.Duration, fn func()) {
 	time.AfterFunc(d, func() { mygo.RunOnMain(fn) })
 }
 
-// restoreSession picks up playback where it was left, paused, once the
-// listener's session is back: the songs they may play depend on it. What
-// they play by then plays on: a song opened with Cloudy with the queue kept
-// around it, as one opened later has (playDropped), and a queue of their
-// choice in place of the one kept.
+// restoreSession picks up playback where it was left, paused unless it is
+// to play on (PlayOnStart), once the listener's session is back: the songs
+// they may play depend on it. What they play by then stays as it is: a song
+// opened with Cloudy with the queue kept around it, as one opened later has
+// (playDropped), and a queue of their choice in place of the one kept.
 func (a *app) restoreSession() {
 	if a.restored {
 		return
@@ -221,7 +246,15 @@ func (a *app) restoreSession() {
 		}
 	}
 	a.savedSession = string(b)
-	if a.pl.Current() != nil {
+	if len(s.Queue) == 0 {
+		// Cleared: the mode alone was kept. One chosen since stays.
+		if (a.pl.Current() == nil || a.openedGen == a.pl.RadioGeneration()) && a.pl.Mode() == player.ModeOrder {
+			a.pl.SetMode(s.Mode())
+		}
+		return
+	}
+	opened := a.pl.Current() != nil
+	if opened {
 		if s.Radio != "" || a.openedGen != a.pl.RadioGeneration() || !a.pl.RestoreAround(s) {
 			return
 		}
@@ -239,5 +272,8 @@ func (a *app) restoreSession() {
 	a.recheckQueue(true)
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed(s.Radio))
+	}
+	if a.settings.PlayOnStart && !opened {
+		a.pl.SetPlaying(true)
 	}
 }

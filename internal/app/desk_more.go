@@ -271,6 +271,7 @@ func (a *app) deskMoreView() {
 	a.desk.more.live = l
 	st := &a.settings
 	a.nFloatTheme(l, true)
+	a.deskTextMenu()
 	a.nPane(l, deskMoreEdge, func() {
 		// A glow of the lyrics' color at the top, faint.
 		ui.Box().PassThrough(true).Style(

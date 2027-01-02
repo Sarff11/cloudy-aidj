@@ -84,9 +84,9 @@ func deckColors(art *artwork, tone s.Color) (deep, rich, glow s.Color) {
 		}
 		h, c = mixHue(bh, ch, turn), min(max(bc*0.6+0.035, 0.035), 0.1)
 	}
-	deep = s.Oklch(float32(l), float32(c), float32(h))
-	rich = s.Oklch(float32(l+0.1), float32(c*1.15), float32(math.Mod(h+8, 360)))
-	glow = s.Oklch(0.78, float32(min(cc*1.1, 0.16)), float32(ch))
+	deep = oklch(float32(l), float32(c), float32(h))
+	rich = oklch(float32(l+0.1), float32(c*1.15), float32(math.Mod(h+8, 360)))
+	glow = oklch(0.78, float32(min(cc*1.1, 0.16)), float32(ch))
 	return deep, rich, glow
 }
 

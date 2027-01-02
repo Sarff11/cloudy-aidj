@@ -368,6 +368,7 @@ func (a *app) queueDialog(q *queueWindow, entries func() []queueEntry, spec queu
 						})
 					})
 					list.Style(s.Grow(1), s.MinHeight(0), s.Padding(6))
+					slimBar(list.Element, 0, 12, 12)
 					rows.moving(func(anim ui.Animation) { list.MoveAnimation(anim) })
 				})
 			})

@@ -78,7 +78,7 @@ func (a *app) albumIndexButton(v *plView) {
 				})
 			})
 			q := func() string { return strings.ToLower(strings.TrimSpace(query.Get())) }
-			ui.ScrollView().Style(s.MaxHeight(func() float32 { return max(min(menuTallest, win.Get().Height-200), 150) }), s.Gap(1), s.Padding(0)).Children(func() {
+			slimBar(ui.ScrollView().Style(s.MaxHeight(func() float32 { return max(min(menuTallest, win.Get().Height-200), 150) }), s.Gap(1), s.Padding(0)), 6, 0, 6).Children(func() {
 				ui.Show(func() bool { return q() == "" }, func() {
 					all, unit := "全部专辑", "张"
 					if v.sort == sortArtist {

@@ -608,7 +608,7 @@ func or14(r float32) float32 {
 }
 
 // A discState is how far the bar's cover has turned. The cover turns as it is
-// painted, at the rate of discFrame, and the view isn't built for it: this
+// painted, every discFrame, and the view isn't built for it: this
 // says how far, for that and for the flight out of the bar to start from it.
 type discState struct {
 	on    bool
@@ -617,13 +617,14 @@ type discState struct {
 }
 
 // How the cover turns: slowly, in degrees a second, far below a record's 200,
-// for what shows on it to stay readable, which a few frames a second keep
-// smooth; and how long it takes to stop, in seconds, as music pauses.
+// for what shows on it to stay readable; how long it takes to stop, in seconds,
+// as music pauses; and how often it is drawn, 60 times a second, in which its
+// edge goes less than a pixel a frame: in 15 it went by steps. It asks a little
+// early, for the refresh a 60th of a second falls on not to be missed.
 const (
-	discRate   = 30
-	discCoast  = 0.35
-	discFrame  = time.Second / 15
-	discSmooth = time.Second / 40 // where it is large enough to be looked at
+	discRate  = 30
+	discCoast = 0.35
+	discFrame = time.Second/60 - 2*time.Millisecond
 )
 
 // at is how far it has turned by now.
@@ -639,9 +640,9 @@ func (s *discState) at(now time.Time) float32 {
 func (a *app) spins() bool { return a.settings.BarSpin && a.motion == motionFull }
 
 // barDisc is the cover in the bar as a record, which turns as music plays and
-// coasts to a stop as it pauses. It is drawn alone, a few times a second, for
-// nothing else to be painted for it.
-func (a *app) barDisc(url func() string, size float32, frame time.Duration) ui.Element {
+// coasts to a stop as it pauses. It is drawn alone, for nothing else to be
+// painted for it.
+func (a *app) barDisc(url func() string, size float32) ui.Element {
 	pic := a.picture(coverOf{url: url, px: just(120)})
 	in := nArtIn(func() bool { return pic.Get() != nil })
 	disc := ui.Box().Style(square(size), s.Radius(999), s.Background(func() s.Color {
@@ -653,18 +654,7 @@ func (a *app) barDisc(url func() string, size float32, frame time.Duration) ui.E
 	// Leaving for another song's, it turns on with what it last showed.
 	var shown *ui.Bitmap
 	k := float32(0)
-	disc.Draw(drawn(func(p painter, r ui.Rect) {
-		if !a.drawDisc(p, r, shown, k) {
-			return
-		}
-		if now := p.Now(); now.Sub(a.backdropCache.at) < 2*backdropFrame || now.Sub(a.smokedAt) < 2*backdropFrame {
-			// The backdrop moves under it, or the smoke beside it: in every
-			// other of their frames rather than in ones of its own.
-			p.Within(frame-8*time.Millisecond, 24*time.Millisecond)
-			return
-		}
-		p.After(frame)
-	}))
+	disc.Draw(drawn(func(p painter, r ui.Rect) { a.drawDisc(p, r, shown, k) }))
 	redrawn(disc, func() {
 		shown, k = pic.Get(), in.Get()
 		a.pl.Playing()
@@ -673,8 +663,8 @@ func (a *app) barDisc(url func() string, size float32, frame time.Duration) ui.E
 }
 
 // drawDisc draws pic in r as a record, in so far, turned as far as it has,
-// and reports whether it turns on, to be drawn again a frame later.
-func (a *app) drawDisc(p painter, r ui.Rect, pic *ui.Bitmap, in float32) bool {
+// and again a frame later while it turns.
+func (a *app) drawDisc(p painter, r ui.Rect, pic *ui.Bitmap, in float32) {
 	d, now, playing := &a.spin, p.Now(), a.pl.Playing()
 	if playing != d.on {
 		d.angle, d.since, d.on = d.at(now), now, playing
@@ -682,7 +672,10 @@ func (a *app) drawDisc(p painter, r ui.Rect, pic *ui.Bitmap, in float32) bool {
 	p.Clip(r, r.W/2, func() {
 		p.Transform(ui.Rotation(d.at(now)).Around(r.X+r.W/2, r.Y+r.H/2), func() { drawPic(p, pic, r, in) })
 	})
-	return d.on || now.Sub(d.since) < time.Duration(4*discCoast*float64(time.Second))
+	if d.on || now.Sub(d.since) < time.Duration(4*discCoast*float64(time.Second)) {
+		// Painted again alone: nothing else is to be painted for it.
+		p.After(discFrame)
+	}
 }
 
 // pageCover fills a page's header with its cover: the card's, which a cover
@@ -720,9 +713,14 @@ var navPillInk = s.LightDark(pal.accent.Alpha(0.12), pal.accent.Alpha(0.16))
 
 // navPill is that pill, which slides from the page chosen before.
 func (a *app) navPill() {
-	pill := ui.Box().PassThrough(true).Style(fills, s.Radius(8), s.Background(navPillInk))
+	a.navSlides(ui.Box().PassThrough(true).Style(fills, s.Radius(8), s.Background(navPillInk)), navPillMatch{})
+}
+
+// navSlides has pill, behind the row chosen in a list, come from the row
+// chosen before, whose pill had the same match.
+func (a *app) navSlides(pill ui.Element, match any) {
 	if a.motion == motionFull {
-		pill.Style(ui.Animate(&ui.Transition{Animation: navMotion(a.motion), Position: true, Size: true, Match: navPillMatch{}}))
+		pill.Style(ui.Animate(&ui.Transition{Animation: navMotion(a.motion), Position: true, Size: true, Match: match}))
 	}
 }
 

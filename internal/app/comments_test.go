@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -226,12 +225,11 @@ func TestCommentSelectCopy(t *testing.T) {
 	tt.Release(ui.Point{X: r.X + 2 + r.W*0.4, Y: y})
 	tt.Frame()
 	tt.RightClickAt(ui.Point{X: r.X + r.W*0.2, Y: y})
-	tt.Frame()
-	items := strings.Join(tt.Menu(), " ")
-	if !strings.Contains(items, "复制评论") {
-		t.Fatalf("the menu on the words: %q", items)
+	settle(tt)
+	if a.menu.onDark {
+		t.Error("the menu is dark over the drawer, which takes the theme")
 	}
-	if err := tt.ChooseMenuItem("复制评论"); err != nil {
+	if err := tt.Click("复制评论"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"fmt"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -403,7 +405,7 @@ func TestSettingsSelectsOpenDownwardUniformly(t *testing.T) {
 	a.motion = motionOff
 	longOpts := []string{"80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "160%", "170%", "180%", "190%", "200%"}
 	shortOpts := []string{"中文", "英文", "日文"}
-	fontOpts := []string{"默认", "字体一", "字体二", "字体三", "字体四", "字体五", "字体六", "更多字体…"}
+	fontOpts := []string{"默认", "字体一", "字体二", "字体三", "字体四", "字体五", "字体六", "更多字体"}
 	z, lang, uiFont := "100%", "中文", "默认"
 	tt := ui.NewTester(func() {
 		a.liveHere()
@@ -616,6 +618,94 @@ func TestSelectLensLandsWithTheHighlight(t *testing.T) {
 	settle(tt)
 	if bytes.Equal(under(), rest) {
 		t.Error("held, the highlight is no lens")
+	}
+}
+
+// Risen, the lens is wider than its row and shows whole: past both ends of
+// it, up to the pane's edge, nothing cuts it, on the first row as well.
+func TestSelectLensIsNotCut(t *testing.T) {
+	chosen := "标准"
+	_, tt := selectApp(&chosen, style.Padding(10))
+	tt.Frame()
+	if err := tt.Click("音质"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	second, _ := tt.Find("较高")
+	for name, dy := range map[string]float32{"first": -35, "second": 0, "last": 70} {
+		row := second
+		row.Y += dy
+		mid := row.Center()
+		// Within the lens, which is 3.5 wider than the row at each side and
+		// taller by as much, but past the row.
+		ends := map[string]ui.Point{
+			"left": {X: row.X - 2, Y: mid.Y}, "right": {X: row.X + row.W + 2, Y: mid.Y},
+			"top": {X: mid.X, Y: row.Y - 2}, "bottom": {X: mid.X, Y: row.Y + row.H + 2},
+		}
+		look := func() map[string]color.RGBA {
+			img, out := tt.Image(), map[string]color.RGBA{}
+			k := float32(img.Bounds().Dx()) / 400
+			for end, p := range ends {
+				out[end] = img.RGBAAt(int(p.X*k), int(p.Y*k))
+			}
+			return out
+		}
+		tt.MoveTo(mid)
+		settle(tt)
+		rest := look()
+		tt.Press(mid, 0)
+		settle(tt)
+		for end, c := range look() {
+			if c == rest[end] {
+				t.Errorf("%s: the lens is cut at its %s", name, end)
+			}
+		}
+		if dir := os.Getenv("NM_FRAMES"); dir != "" {
+			f, err := os.Create(filepath.Join(dir, "lens-"+name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			png.Encode(f, tt.Image())
+			f.Close()
+		}
+		// Let go off the list's rows, it chooses nothing.
+		tt.MoveTo(ui.Point{X: 395, Y: 395})
+		tt.ReleaseButton(ui.Point{X: 395, Y: 395}, 0)
+		settle(tt)
+	}
+}
+
+// A long list opens with what is chosen in it as far from the pane's edge as
+// its first and last rows are, not against its round corners.
+func TestLongSelectKeepsTheChosenFromTheEdge(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.motion = motionOff
+	var options []string
+	for i := range 24 {
+		options = append(options, fmt.Sprintf("第 %d 项", i+1))
+	}
+	chosen := options[15]
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.pal = paletteFor(ui.Untrack(ui.Current().Theme))
+		ui.Column().Style(style.Width(400), style.Height(500), style.Padding(10)).Children(func() {
+			a.valueSelect(choice{label: "字体", at: func() string { return chosen }, options: func() []string { return options }, pick: func(v string) { chosen = v }})
+		})
+	}, 400, 500)
+	tt.Frame()
+	if err := tt.Click("字体"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	list, ok := tt.AccessByRole(ui.RoleList, "字体")
+	row, ok2 := tt.AccessByRole(ui.RoleListItem, chosen)
+	if !ok || !ok2 {
+		t.Fatal("no list, or no row of what is chosen")
+	}
+	above, below := row.Bounds.Y-list.Bounds.Y, list.Bounds.Y+list.Bounds.H-row.Bounds.Y-row.Bounds.H
+	if above < 5 || below < 5 { // 6, less what rounding to pixels takes
+		t.Errorf("the chosen row is %v from the list's top and %v from its bottom, want 6", above, below)
 	}
 }
 

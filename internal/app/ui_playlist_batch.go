@@ -28,7 +28,7 @@ func (a *app) playlistDetailsMenu(ref music.Ref, pl *music.Playlist) [][]menuAct
 	}
 	songs = append(songs, menuAction{label: "批量操作", icon: iconCheck, do: func() { a.startBatch(ref) }})
 	if mine != nil {
-		return append([][]menuAction{songs}, a.playlistMenu(mine)...)
+		return append([][]menuAction{songs}, a.playlistMenu(mine, false)...)
 	}
 	return [][]menuAction{songs, {a.shareAction(pl)}}
 }

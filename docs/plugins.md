@@ -505,7 +505,8 @@ with.
   `roomEnded` for a closed room, `roomSignIn` when the room ended because
   the session expired (matches both `music.ErrRoomEnded` and
   `music.ErrSignIn`), `multiRoom` for an invitation to a larger
-  room, and `cloudFull` when storage is full. These codes return fixed host
+  room, `cloudFull` when storage is full, and `inPlaylist` when every song
+  added is in the playlist already. These codes return fixed host
   errors. Other messages should explain the problem to the listener.
 - **Scrobbling** uses paired `start` and `end` calls, including short skips.
 - **Quality IDs** `lossless`, `hires` and `jymaster` denote lossless audio.

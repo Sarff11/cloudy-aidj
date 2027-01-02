@@ -314,7 +314,7 @@ func (a *app) nScrollVolume(ev ui.ScrollEvent) bool {
 }
 
 // nDisc is barDisc of the track tr is: its cover, turning as a record.
-func (a *app) nDisc(l *live, tr func() *music.Track, size func() float32, frame func() time.Duration) ui.Element {
+func (a *app) nDisc(l *live, tr func() *music.Track, size func() float32) ui.Element {
 	tr = from(l, tr)
 	art := func() *artwork {
 		t := tr()
@@ -332,11 +332,7 @@ func (a *app) nDisc(l *live, tr func() *music.Track, size func() float32, frame 
 			}
 			return a.pal.hover
 		})))
-	box.Draw(drawn(func(p painter, r ui.Rect) {
-		if a.drawDisc(p, r, pic.Peek(), in.Peek()) {
-			p.After(frame())
-		}
-	}))
+	box.Draw(drawn(func(p painter, r ui.Rect) { a.drawDisc(p, r, pic.Peek(), in.Peek()) }))
 	ui.Effect(func() {
 		l.rev.Get()
 		pic.Get()

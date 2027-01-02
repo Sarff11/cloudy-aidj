@@ -350,7 +350,7 @@ func (a *app) recoverSong(path string) {
 // ownCoverActions are the menu's rows to change the cover under key, and to
 // have the old one back once changed.
 func (a *app) ownCoverActions(key, songPath string) []menuAction {
-	acts := []menuAction{{label: "更换封面…", icon: iconImage, do: func() { a.pickOwnCover(key, songPath) }}}
+	acts := []menuAction{{label: "更换封面", icon: iconImage, do: func() { a.pickOwnCover(key, songPath) }}}
 	if a.hasOwnCover(key) {
 		acts = append(acts, menuAction{label: "恢复原封面", icon: iconUndo, do: func() { a.resetOwnCover(key, songPath) }})
 	}

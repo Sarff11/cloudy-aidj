@@ -67,7 +67,7 @@ func TestPlaylistCreatedForEarlierLogin(t *testing.T) {
 	a.naming.open, a.naming.busy = true, true
 	gen := a.accountGen
 	a.nextLogin()
-	a.playlistCreated(gen, new(fixtureList(music.Playlist{ID: "9"})), nil, &music.Track{Source: music.NetEase, ID: "1"}, nil)
+	a.playlistCreated(gen, 0, new(fixtureList(music.Playlist{ID: "9"})), nil, &music.Track{Source: music.NetEase, ID: "1"}, nil)
 	if len(a.mine) != 0 || a.playlists[neteaseRef(9)] != nil || a.naming.open || a.naming.busy {
 		t.Fatal("the next account has the earlier one's playlist")
 	}
@@ -77,8 +77,8 @@ func TestPlaylistCreatedForEarlierLogin(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 
-	a.naming.busy = true
-	a.playlistCreated(a.accountGen, new(fixtureList(music.Playlist{ID: "9"})), nil, &music.Track{Source: music.NetEase, ID: "1"}, nil)
+	a.naming.open, a.naming.busy = true, true
+	a.playlistCreated(a.accountGen, 0, new(fixtureList(music.Playlist{ID: "9"})), nil, &music.Track{Source: music.NetEase, ID: "1"}, nil)
 	select {
 	case pid := <-added:
 		if pid != 9 || len(a.mine) != 1 || a.route.neteaseID() != 9 {

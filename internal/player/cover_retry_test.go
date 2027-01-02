@@ -15,20 +15,20 @@ import (
 // for the whole song (#446).
 func TestCoverAskedForAgainAfterAFailure(t *testing.T) {
 	quietNavigation(t)
-	oldCover, oldRetry := fetchCover, coverRetry
-	var asked atomic.Int32
-	fetchCover = func(music.Track) ([]byte, error) {
-		if asked.Add(1) == 1 {
-			return nil, errors.New("the network dropped")
-		}
-		return []byte("cover"), nil
-	}
+	oldRetry := coverRetry
 	coverRetry = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond}
-	t.Cleanup(func() { fetchCover, coverRetry = oldCover, oldRetry })
+	t.Cleanup(func() { coverRetry = oldRetry })
 	songURL = func(context.Context, int64, string) (*Stream, error) {
 		return nil, errors.New("songs come from the cache")
 	}
 	p, ch := navigationPlayer(t, []music.Track{{Source: "netease", ID: "1", Duration: 60000}})
+	var asked atomic.Int32
+	p.PluginCover = func(music.Track) ([]byte, error, bool) {
+		if asked.Add(1) == 1 {
+			return nil, errors.New("the network dropped"), true
+		}
+		return []byte("cover"), nil, true
+	}
 	cacheNavigationTrack(t, p, 1)
 	p.load(0)
 	finishNavigation(t, p, ch)

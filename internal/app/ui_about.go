@@ -267,7 +267,7 @@ func (a *app) talkGroup(k *settingsKit) {
 					if f.open {
 						return "收起反馈"
 					}
-					return "写反馈…"
+					return "写反馈"
 				}
 				k.button("feedback-open", label, nil, false, false).OnClick(func() { f.open = !f.open })
 				log := k.button("diag-log", "打开诊断日志", nil, false, false)

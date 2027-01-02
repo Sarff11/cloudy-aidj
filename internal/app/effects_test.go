@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,6 +54,103 @@ func TestEffectsPane(t *testing.T) {
 	tt.Frame()
 	if a.settings.EffectsPreset != customPreset || a.settings.Effects.Bands[5] <= 0 {
 		t.Errorf("after moving 1 kHz up: preset %q, gain %v", a.settings.EffectsPreset, a.settings.Effects.Bands[5])
+	}
+}
+
+// The wheel over a band moves it a tenth of a dB a notch, up for more and
+// no further than the range, and what it set is kept once it rests.
+func TestEffectsBandWheel(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	a.effects.open = true
+	tt := ui.NewTester(a.view, 1180, 780)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	r, ok := tt.Find("1kHz")
+	if !ok {
+		t.Fatal("no 1 kHz band")
+	}
+	wheel := func(notches int, want float64) {
+		t.Helper()
+		dy := float32(-100)
+		if notches < 0 {
+			dy, notches = 100, -notches
+		}
+		for range notches {
+			tt.Wheel(r.Center(), 0, dy, false, 0)
+		}
+		tt.Frame()
+		if got := a.settings.Effects.Bands[5]; got != want {
+			t.Errorf("1 kHz at %v dB, want %v", got, want)
+		}
+	}
+	wheel(3, 0.3)
+	if a.settings.EffectsPreset != customPreset || !a.settings.Effects.On {
+		t.Errorf("after the wheel: preset %q, on %v", a.settings.EffectsPreset, a.settings.Effects.On)
+	}
+	if !a.effects.dirty || loadSettingsFrom(a.settings.path).Effects.Bands[5] != 0 {
+		t.Error("the wheel's band was kept before it rested")
+	}
+	tt.Advance(bandRest + 50*time.Millisecond)
+	tt.Frame()
+	if got := loadSettingsFrom(a.settings.path).Effects.Bands[5]; a.effects.dirty || got != 0.3 {
+		t.Errorf("kept %v dB once the wheel rested, want 0.3", got)
+	}
+	wheel(-5, -0.2)
+	wheel(2, 0)
+	wheel(130, player.EffectRange)
+}
+
+// A drag of a band snaps to halves of a dB, and the arrow keys then move it
+// by tenths.
+func TestEffectsBandKeys(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	a.effects.open = true
+	tt := ui.NewTester(a.view, 1180, 780)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	r, ok := tt.Find("1kHz")
+	if !ok {
+		t.Fatal("no 1 kHz band")
+	}
+	at := r.Center()
+	tt.Press(at, 0)
+	for range 9 {
+		at.Y -= 3
+		tt.MoveTo(at)
+		if g := a.settings.Effects.Bands[5]; g*2 != math.Trunc(g*2) {
+			t.Errorf("dragged to %v dB, not a half", g)
+		}
+	}
+	tt.Release(at)
+	tt.Frame()
+	g := a.settings.Effects.Bands[5]
+	if g <= 0 {
+		t.Fatalf("dragged up to %v dB", g)
+	}
+	tenths := func(v float64) int { return int(math.Round(v * 10)) }
+	for _, k := range []struct {
+		key  ui.Key
+		want int
+	}{{ui.KeyUp, 1}, {ui.KeyUp, 2}, {ui.KeyDown, 1}, {ui.KeyDown, 0}, {ui.KeyDown, -1}} {
+		tt.Key(0, k.key)
+		tt.Frame()
+		if got := a.settings.Effects.Bands[5]; tenths(got) != tenths(g)+k.want {
+			t.Errorf("%v dB after the key, want %d tenths from %v", got, k.want, g)
+		}
+	}
+	if !a.effects.dirty {
+		t.Error("the keys' band was kept before they rested")
+	}
+	tt.Advance(bandRest + 50*time.Millisecond)
+	tt.Frame()
+	if got := loadSettingsFrom(a.settings.path).Effects.Bands[5]; tenths(got) != tenths(g)-1 {
+		t.Errorf("kept %v dB, want a tenth under %v", got, g)
 	}
 }
 

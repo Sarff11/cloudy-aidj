@@ -227,6 +227,7 @@ func (a *app) miniQueue(l *live) {
 					a.miniQueueRow(l, t, func() bool { return r.Index() == cur.Get() })
 				})
 				list.RowHeight(miniMoreRowH+2).Style(s.Grow(1), s.Padding(4))
+				slimBar(list.Element, 0, 6, 6)
 				seen := false
 				ui.Watch(cur.Get, func(at, _ int) {
 					if at < 0 {

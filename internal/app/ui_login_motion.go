@@ -716,7 +716,7 @@ func (a *app) loginLens(ink paneInk, list []loginSource) {
 	}
 	y := eased(to, lensSlide)
 	color := inkTo(func() style.Color { return a.sourceColor(a.login.pick) }, motionPage)
-	ui.Box().Key("login-lens").PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Height(52), style.Radius(14), style.Background(ink.press), style.Top(now(func() float32 {
+	ui.Box().Key("login-lens").PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Right(barLane), style.Height(52), style.Radius(14), style.Background(ink.press), style.Top(now(func() float32 {
 		if a.motion == motionFull {
 			return y.Get()
 		}

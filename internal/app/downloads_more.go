@@ -124,17 +124,24 @@ var searchSongs = func(query string, limit int) ([]music.Track, error) {
 // downloaded before its tags were written, is: one of the same title, an
 // artist in common, and as long, within a few seconds.
 func matchDownload(tr music.Track) (music.Track, bool) {
+	m, ok, _ := matchSong(tr, false)
+	return m, ok
+}
+
+// matchSong is matchDownload that says when it could not ask; streamed
+// leaves out songs the source has taken down.
+func matchSong(tr music.Track, streamed bool) (music.Track, bool, error) {
 	artist := strings.TrimSpace(tr.ArtistNames())
 	if tr.Name == "" || artist == "" || artist == "未知歌手" {
-		return music.Track{}, false
+		return music.Track{}, false, nil
 	}
 	found, err := searchSongs(artist+" "+tr.Name, 10)
 	if err != nil {
-		return music.Track{}, false
+		return music.Track{}, false, err
 	}
 	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 	for _, f := range found {
-		if norm(f.Name) != norm(tr.Name) {
+		if norm(f.Name) != norm(tr.Name) || streamed && f.TakenDown {
 			continue
 		}
 		if tr.Duration > 0 && f.Duration > 0 && max(tr.Duration-f.Duration, f.Duration-tr.Duration) > 3000 {
@@ -142,11 +149,11 @@ func matchDownload(tr music.Track) (music.Track, bool) {
 		}
 		for _, ar := range f.Artists {
 			if ar.Name != "" && strings.Contains(norm(artist), norm(ar.Name)) {
-				return f, true
+				return f, true, nil
 			}
 		}
 	}
-	return music.Track{}, false
+	return music.Track{}, false, nil
 }
 
 // matchedFile is the listener's file as the NetEase song m it was found to

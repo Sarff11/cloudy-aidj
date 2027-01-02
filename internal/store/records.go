@@ -110,6 +110,8 @@ type UploadJob struct {
 	Album  string `json:"album,omitempty"`
 	Size   int64  `json:"size,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Lists are the playlists it goes into once it is up.
+	Lists []music.Ref `json:"lists,omitempty"`
 }
 
 type UploadQueue struct {

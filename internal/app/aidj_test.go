@@ -548,8 +548,8 @@ func TestAIDJReleaseShowsPlugins(t *testing.T) {
 	a.login.open, a.login.pick = true, music.NetEase
 	a.redraw()
 	settle(tt)
-	if !tt.HasText("添加插件…") {
-		t.Fatalf("login window missing 添加插件… in fork 1.5.5 release: %q", tt.Texts())
+	if !tt.HasText("添加插件") {
+		t.Fatalf("login window missing 添加插件 in fork 1.5.5 release: %q", tt.Texts())
 	}
 	a.login.open = false
 	a.openSettings()

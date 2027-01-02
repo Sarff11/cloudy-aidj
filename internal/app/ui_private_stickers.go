@@ -314,7 +314,8 @@ func (a *app) privateStickerTabs(ink paneInk) {
 		if p.tabsScroll == nil {
 			p.tabsScroll = ui.NewScrollState()
 		}
-		ui.ScrollView().TrackScroll(p.tabsScroll).Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX)).Key("sticker-groups").Style(s.Height(size), s.Shrink(0), s.Gap(gap), s.Justify(s.Start)).Children(tabs)
+		// Its bar runs in the panel's own margin, under the tabs.
+		ui.ScrollView().TrackScroll(p.tabsScroll).Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX)).Key("sticker-groups").Style(s.Height(size+barLane), s.MarginBottom(-barLane), s.Shrink(0), s.Gap(gap), s.Justify(s.Start)).Children(tabs)
 	}
 }
 

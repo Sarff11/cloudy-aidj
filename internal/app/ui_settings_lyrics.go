@@ -162,9 +162,14 @@ func (a *app) deskSample(look deskLook) {
 func (a *app) lyricPicture(k *settingsKit) {
 	ink, s, sv := k.ink, &a.settings, &a.settingsView
 	by(func() string {
-		return fmt.Sprint(s.DeskStyle, s.DeskScale, s.DeskWords, s.DeskVertical, s.TaskbarLyricsSide, s.TaskbarLyricsSpot, a.pal.dark, a.pal.accent)
+		return fmt.Sprint(s.DeskStyle, s.DeskScale, s.DeskWords, s.DeskVertical, s.TaskbarLyricsSide, s.TaskbarLyricsSpot, s.TaskbarLyricsInk, a.pal.dark, a.pal.accent)
 	}, func(string) {
 		windows := runtime.GOOS == "windows"
+		// Dark words are for a light taskbar.
+		bar, pill, clock, words := style.Hex("#1f1e2b"), style.Hex("#302e42"), style.Hex("#d9d8e2"), white
+		if s.TaskbarLyricsInk == "dark" {
+			bar, pill, clock, words = style.Hex("#e9e7f0"), style.Hex("#d6d3e2"), style.Hex("#3a3848"), style.RGB(0, 0, 0)
+		}
 		place := func(at lyricPlace, label string, radius float32) ui.Element {
 			b := ui.ButtonBase().Style(style.Position(style.Absolute)).Style(style.Radius(radius)).FocusRing(false).Label("设置" + label + "的歌词").Style(style.Background(style.Transparent)).Style(style.TextColor(white)).Style(style.Cursor(style.CursorPointer))
 			hot := hovering(b)
@@ -173,7 +178,7 @@ func (a *app) lyricPicture(k *settingsKit) {
 			b.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				ring := strength.Get()
 				if ring > 0.01 {
-					p.Border(ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4}, white.Alpha(ring), 2, radius+2)
+					p.Border(ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4}, pick2(at == lyricsTaskbar, words, white).Alpha(ring), 2, radius+2)
 				}
 			})
 			b.OnClick(func() {
@@ -190,7 +195,7 @@ func (a *app) lyricPicture(k *settingsKit) {
 				p.Fill(ui.Rect{X: r.X + r.W*0.85 - 34, Y: r.Y + 116, W: 68, H: 68}, style.Hex("#ffe0c2"), 34)
 				p.Image(lyricDusk(true), r, ui.FillBox)
 				if windows {
-					p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 40, W: r.W, H: 40}, style.Hex("#1f1e2b"), 0)
+					p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 40, W: r.W, H: 40}, bar, 0)
 				}
 			})
 		}).Children(func() {
@@ -224,9 +229,9 @@ func (a *app) lyricPicture(k *settingsKit) {
 					ui.Box().Style(style.Width(22), style.Height(22)).Style(style.Radius(4)).Style(style.Background(style.Hex(col)))
 				}
 			})
-			ui.Text(time.Now().Format("15:04")).Style(style.FontSize(12)).Style(style.FontFeatures("tnum")).Style(style.TextColor(style.Hex("#d9d8e2"))).Style(style.Position(style.Absolute)).Style(style.Right(14)).Style(style.Bottom(11))
+			ui.Text(time.Now().Format("15:04")).Style(style.FontSize(12)).Style(style.FontFeatures("tnum")).Style(style.TextColor(clock)).Style(style.Position(style.Absolute)).Style(style.Right(14)).Style(style.Bottom(11))
 			if tbSupported {
-				tb := shown(place(lyricsTaskbar, "任务栏", 8), &s.TaskbarLyrics).Style(style.Bottom(4)).Style(style.Width(190)).Style(style.Height(32)).Style(style.Background(style.Hex("#302e42")))
+				tb := shown(place(lyricsTaskbar, "任务栏", 8), &s.TaskbarLyrics).Style(style.Bottom(4)).Style(style.Width(190)).Style(style.Height(32)).Style(style.Background(pill), style.TextColor(words))
 				if s.TaskbarLyricsSide == "right" || s.TaskbarLyricsSide == "custom" && s.TaskbarLyricsSpot.At > 0.5 {
 					tb.Style(style.Right(58))
 				} else {
@@ -418,6 +423,11 @@ func (a *app) taskbarLyricRows(k *settingsKit) {
 		sides, names := []string{"", "left", "right", "custom"}, []string{"自动", "左侧", "右侧", "自定义"}
 		k.choose("taskbar-lyrics-side", "任务栏歌词位置", func() string { return names[max(0, slices.Index(sides, s.TaskbarLyricsSide))] }, names,
 			func(i int) { a.setTaskbarSide(sides[i]) })
+	})
+	k.row("文字颜色", "自动：跟着任务栏的深浅。任务栏透明、壁纸又太暗或太亮时，可以自己选", func() {
+		inks := []string{"", "light", "dark"}
+		k.pickIndex("taskbar-lyrics-ink", "任务栏歌词文字颜色", func() int { return max(0, slices.Index(inks, s.TaskbarLyricsInk)) },
+			func(i int) { a.setTaskbarInk(inks[i]) }, "自动", "浅色", "深色")
 	})
 }
 

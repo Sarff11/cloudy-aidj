@@ -65,7 +65,10 @@ type feedbackState struct {
 func (a *app) feedbackCard(ink paneInk) {
 	f := &a.feedback
 	ui.Column().Style(s.Padding(0, 16, 14, 16), s.Gap(10), s.Align(s.Stretch)).Children(func() {
-		ui.TextArea(a.typed(func() *string { return &f.text })).Placeholder(feedbackIntro()).Label("反馈内容").Style(s.Height(110), s.FontSize(13.5))
+		fieldBox(ink, 14).Style(s.Align(s.Stretch)).Children(func() {
+			ui.TextAreaBase(a.typed(func() *string { return &f.text })).Placeholder(feedbackIntro()).Label("反馈内容").
+				Style(s.Grow(1), s.MinWidth(0), s.Height(110), s.Padding(11, 15), s.FontSize(13.5), s.LineHeight(1.5))
+		})
 		by(func() listID { return sliceID(f.images) }, func(listID) {
 			if len(f.images) == 0 {
 				return

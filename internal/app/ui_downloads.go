@@ -107,7 +107,7 @@ func (a *app) downloadsHeader() {
 			}
 			return append(groups, []menuAction{
 				{label: "打开文件夹", icon: iconFolder, do: a.openDownloadFolder},
-				{label: "更换文件夹…", icon: iconFolderSwap, do: a.pickDownloadFolder},
+				{label: "更换文件夹", icon: iconFolderSwap, do: a.pickDownloadFolder},
 				{label: "重新扫描", icon: iconReload, do: func() {
 					a.rescanDownloads()
 					a.toast = "已重新读取下载歌曲"

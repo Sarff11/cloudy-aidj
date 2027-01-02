@@ -100,7 +100,7 @@ func TestMenusHaveIconsOrNone(t *testing.T) {
 		}
 	}
 	check("own playlist", a.playlistDetailsMenu(neteaseRef(10), pl))
-	check("own playlist in the sidebar", a.playlistMenu(pl))
+	check("own playlist in the sidebar", a.playlistMenu(pl, true))
 	check("saved playlist", a.playlistDetailsMenu(neteaseRef(20), new(*saved)))
 	check("albums", a.albumSortMenu())
 	check("song", a.songActions(song, neteaseRef(10)))

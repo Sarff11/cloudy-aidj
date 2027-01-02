@@ -85,6 +85,47 @@ func TestTaskbarLyricsNothingPlays(t *testing.T) {
 	}
 }
 
+// Repeated cover clicks minimize and restore Cloudy, but switching away first
+// makes the next click bring the main window forward again.
+func TestTaskbarLyricsCoverToggle(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	open, minimize, foreground := tbOpen, tbMinimize, tbForeground
+	t.Cleanup(func() { tbOpen, tbMinimize, tbForeground = open, minimize, foreground })
+	active := false
+	opened, minimized := 0, 0
+	tbForeground = func(*app) bool { return active }
+	tbOpen = func(*app) {
+		active = true
+		opened++
+	}
+	tbMinimize = func(*app) {
+		active = false
+		minimized++
+	}
+	tt := ui.NewTester(a.tbView, tbMaxW, 48)
+	defer tt.Close()
+	tt.Advance(time.Second)
+	cover, ok := tt.AccessByRole(ui.RoleButton, "打开 Cloudy")
+	if !ok {
+		t.Fatal("no cover")
+	}
+	click := func(wantOpen, wantMinimized int) {
+		t.Helper()
+		tt.ClickAt(cover.Bounds.Center())
+		a.tb.live.changed()
+		tt.Frame()
+		if opened != wantOpen || minimized != wantMinimized {
+			t.Fatalf("opened %d, minimized %d, want %d and %d", opened, minimized, wantOpen, wantMinimized)
+		}
+	}
+	click(1, 0)
+	click(1, 1)
+	click(2, 1)
+	active = false // another app came forward before the next redraw
+	click(3, 1)
+}
+
 // Dragged by the cover, the taskbar lyrics stay where they are let go, and the
 // drag clicks nothing; a press that hardly moves opens Cloudy as before.
 func TestTaskbarLyricsDrag(t *testing.T) {
@@ -165,5 +206,48 @@ func TestTaskbarLyricsDrag(t *testing.T) {
 	tt.Release(move(at, 100))
 	if got := a.settings.TaskbarLyricsSpot; a.tb.drag.on || got != spot {
 		t.Errorf("their room gone while dragged: drag %v, spot from %+v to %+v", a.tb.drag.on, spot, got)
+	}
+}
+
+// The words take the color chosen at once, whatever the taskbar's theme is,
+// and go back to the taskbar's own (#872).
+func TestTaskbarLyricsInk(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000})})
+	tt := ui.NewTester(a.tbView, tbMaxW, 48)
+	defer tt.Close()
+	// light reports whether the song's name is drawn lighter than what is
+	// around it.
+	light := func() bool {
+		tt.Advance(time.Second)
+		tt.Frame()
+		at, ok := tt.Find("宝船")
+		if !ok {
+			t.Fatalf("no name in %q", tt.Texts())
+		}
+		img := tt.Image()
+		k := float32(img.Bounds().Dx()) / tbMaxW
+		lo, hi := 255, 0
+		for y := int(at.Y * k); y < int((at.Y+at.H)*k); y++ {
+			for x := int(at.X * k); x < int((at.X+at.W)*k); x++ {
+				v := int(img.RGBAAt(x, y).G)
+				lo, hi = min(lo, v), max(hi, v)
+			}
+		}
+		around := int(img.RGBAAt(int(at.X*k)-2, int(at.Y*k)).G)
+		return hi-around > around-lo
+	}
+	for _, dark := range []bool{true, false} {
+		a.thumbDark = dark
+		for _, c := range []struct {
+			ink  string
+			want bool
+		}{{"light", true}, {"dark", false}, {"", dark}, {"?", dark}} {
+			a.setTaskbarInk(c.ink)
+			if got := light(); got != c.want {
+				t.Errorf("a dark taskbar %v, ink %q: light words %v, want %v", dark, c.ink, got, c.want)
+			}
+		}
 	}
 }

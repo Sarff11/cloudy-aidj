@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -144,6 +145,7 @@ type menuAction struct {
 	// press says so, keeping the menu open.
 	locked string
 	danger bool // it deletes: red under the pointer
+	off    bool // it does nothing now, as 剪切 with nothing chosen: dimmed
 	do     func()
 	sub    [][]menuAction
 	// key tells the row apart from others of the same label, as two of the
@@ -171,7 +173,15 @@ type paneMenu struct {
 	query    *ui.Signal[string] // what a long list in it is searched for
 	source   ui.Element         // the element pressed for it with the secondary button, which keeps its hover
 	srcAt    ui.Rect            // where it was laid out as the menu opened
+	wide     float32            // how wide it is, menuWidth unless set
+	text     ui.Element         // the text it is of, if any, which has the keyboard but as the menu is gone through by keys
+	keys     bool               // the menu key opened it: it starts on its first row
+	field    ui.Element         // its search
+	first    ui.Element         // a text's first row that can be chosen
 }
+
+// width is how wide m is.
+func (m *paneMenu) width() float32 { return cmp.Or(m.wide, menuWidth) }
 
 // menuSearchFrom is how many rows a menu's list has for a search over it:
 // the playlists to add a song to, say.
@@ -284,6 +294,20 @@ func (a *app) openMenu(x, y, up float32, onDark bool, groups [][]menuAction, hea
 	a.redraw()
 }
 
+// giveBack gives the keyboard back to the text the menu is of.
+func (m *paneMenu) giveBack() {
+	if m.text.Valid() {
+		m.text.Focus()
+	}
+}
+
+// menuJustShut reports whether a menu is open, or closed just now by the
+// press being handled: a second right click closes it, wherever it lands,
+// rather than open another (1.3.12, the user's ask).
+func (a *app) menuJustShut() bool {
+	return a.menu.open || time.Since(a.menu.closedAt) < 300*time.Millisecond
+}
+
 // shutMenu closes the menu open. The page showing stays as it goes: put back
 // to the menu's first page now, it would change pages and height while it
 // shrank.
@@ -292,6 +316,7 @@ func (a *app) shutMenu() {
 		return // a press on it as it goes: closed already, by a choice
 	}
 	a.menu.open, a.menu.closedAt = false, time.Now()
+	a.menu.giveBack()
 	a.redraw()
 }
 
@@ -317,10 +342,7 @@ func (a *app) contextMenu(el ui.Element, onDark bool, groups func() [][]menuActi
 		}
 		a.menuPressed = true
 		ui.AfterFrame(func() { a.menuPressed = false })
-		// A second right click closes the menu open, wherever it lands, rather
-		// than open another (1.3.12, the user's ask): the press closed it as a
-		// press outside, just now, or it is still open.
-		if a.menu.open || time.Since(a.menu.closedAt) < 300*time.Millisecond {
+		if a.menuJustShut() {
 			a.shutMenu()
 			return
 		}
@@ -351,7 +373,7 @@ func (a *app) menuOverlay() {
 			// Up or down is chosen once, as it opens: a page of it taller or
 			// shorter keeps the side it opened to.
 			rise := m.y+tall > win.Height-8
-			l, x, y, up := here(), m.x, m.y, m.up
+			l, x, y, up, wide := here(), m.x, m.y, m.up, m.width()
 			anchor := m.anchor
 			full := func() ui.Rect {
 				l.rev.Get()
@@ -359,7 +381,7 @@ func (a *app) menuOverlay() {
 				if r := anchor.LayoutBounds(); r.W > 0 {
 					x, y, up = r.X, r.Y+r.H+8, r.Y-8
 				}
-				at := ui.Rect{X: min(max(x, 8), size.Width-menuWidth-8), W: menuWidth}
+				at := ui.Rect{X: min(max(x, 8), size.Width-wide-8), W: wide}
 				if rise {
 					at.H = max(up, g.h+8)
 					return at
@@ -376,7 +398,7 @@ func (a *app) menuOverlay() {
 					oy, top = up, at.H-tall
 				}
 				const k = 0.86
-				g.from, g.radius, g.use = ui.Rect{X: x + (at.X-x)*k, Y: oy + (top-oy)*k, W: menuWidth * k, H: tall * k}, 20, true
+				g.from, g.radius, g.use = ui.Rect{X: x + (at.X-x)*k, Y: oy + (top-oy)*k, W: wide * k, H: tall * k}, 20, true
 			}
 			g.h = 0
 			ui.Overlay(func() {
@@ -387,7 +409,13 @@ func (a *app) menuOverlay() {
 					// right as the menu goes out to the left, and back the other way.
 					by(func() *menuAction { return m.sub }, func(sub *menuAction) { a.menuPage(sub, win.Height, ink) })
 				})
-				shape.OnPressOutside(a.shutMenu)
+				shape.OnPressOutside(func() {
+					m.text = ui.Element{} // the press gave the keyboard to what it was on
+					a.shutMenu()
+				})
+				if m.text.Valid() {
+					shape.KeepFocus()
+				}
 				escapes(shape, g.open, a.shutMenu)
 				ui.AfterFrame(func() {
 					// What it was opened on moved: its list scrolled, under the
@@ -444,7 +472,7 @@ func (a *app) menuPage(sub *menuAction, winH float32, ink paneInk) {
 			ui.DynamicOn(m.query.Get, func(q string) { a.menuGroups(matching(groups, q), slot, ink) })
 		}
 		if menuRows(groups) > room {
-			ui.ScrollView().Style(s.MaxHeight(room), s.Gap(1)).Children(list)
+			slimBar(ui.ScrollView().Style(s.MaxHeight(room), s.Gap(1)), 6, 6, 6).Children(list)
 		} else {
 			list()
 		}
@@ -457,7 +485,9 @@ func (a *app) menuSearch(groups [][]menuAction, ink paneInk) {
 	q := a.menu.query
 	ui.Row().Style(s.Height(32), s.Margin(0, 2, 6, 2), s.PaddingX(10), s.Gap(7), s.Radius(14), s.Align(s.Center), s.Background(ink.hover)).Children(func() {
 		ui.Icon(iconSearch).Style(square(13), s.TextColor(ink.muted))
-		ui.TextInputBase(q).Placeholder("搜索").Label("搜索").AutoFocus().Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5))
+		in := ui.TextInputBase(q).Placeholder("搜索").Label("搜索").AutoFocus()
+		in.Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5))
+		a.menu.field = in
 		ui.Show(func() bool { return q.Get() != "" }, func() {
 			iconButton(iconX, 11, ink.muted, "清除搜索").Style(square(20)).OnClick(func() { q.Set("") })
 		})
@@ -470,12 +500,18 @@ func (a *app) menuSearch(groups [][]menuAction, ink paneInk) {
 // menuGroups lists groups in the menu, a line between them; slot is the
 // room of the icons of its page's rows, as menuSlot finds it.
 func (a *app) menuGroups(groups [][]menuAction, slot float32, ink paneInk) {
+	text := a.menu.text.Valid()
 	for i, group := range groups {
 		if i > 0 {
 			menuLine(ink)
 		}
 		for _, act := range group {
 			row := a.menuRowIn(act, act.sub != nil, slot, ink)
+			if text && !act.off && !a.menu.first.Valid() {
+				if a.menu.first = row; a.menu.keys {
+					row.AutoFocus()
+				}
+			}
 			row.OnClick(func() {
 				switch {
 				case act.locked != "":
@@ -486,6 +522,7 @@ func (a *app) menuGroups(groups [][]menuAction, slot float32, ink paneInk) {
 				default:
 					a.menu.open = false // on the page it was chosen on, as it goes
 					a.pressedFrom(row, 14)
+					a.menu.giveBack()
 					act.do()
 				}
 				a.redraw()
@@ -532,10 +569,13 @@ func (a *app) menuRow(act menuAction, opens, icons bool, ink paneInk) ui.Element
 func (a *app) menuRowIn(act menuAction, opens bool, slot float32, ink paneInk) ui.Element {
 	b := ui.ButtonBase().Role(ui.RoleMenuItem).Label(act.label).FocusRing(false).Group().Style(s.Height(38), s.PaddingX(10), s.Gap(11), s.Radius(14),
 		s.Align(s.Center), s.Justify(s.Start), s.Background(s.Transparent), ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 100 * time.Millisecond}}))
-	if act.locked != "" {
+	switch {
+	case act.off:
+		b.Disabled(true).Style(s.Disabled(s.Opacity(0.42)))
+	case act.locked != "":
 		// Dimmed, and still: its tooltip says why.
 		b.Style(s.Opacity(0.42)).Tooltip(act.locked)
-	} else {
+	default:
 		b.Style(s.Hover(s.Background(ink.hover)), s.FocusVisible(s.Background(ink.hover)), s.Pressed(s.Background(ink.press)))
 	}
 	red := s.Attr{}
@@ -635,9 +675,11 @@ func (a *app) valueSelect(o choice) ui.Element {
 		minDrop: minDrop, height: func() float32 { return min(height(), c.Size().Get().Height-16) }}, func(body ui.Element, g *grown) {
 		options := o.options()
 		hl, held := ui.NewSignal(slices.Index(options, o.at())), ui.NewSignal(false)
-		body.Style(s.Padding(pad), s.TextColor(ink.text)).Role(ui.RoleListBox).Label(o.label).FocusGroup(ui.Vertical)
+		body.Style(s.TextColor(ink.text)).Role(ui.RoleListBox).Label(o.label).FocusGroup(ui.Vertical)
 		body.Children(func() {
-			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(rowGap)).Children(func() {
+			// The list has the padding, not the pane: what scrolls clips, and
+			// the lens is wider than its row, which it would cut at both ends.
+			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Padding(pad), s.Gap(rowGap)).Children(func() {
 				// The highlight slides from row to row under the pointer,
 				// rising into a lens of liquid glass on its way, or as its row
 				// is held, and landing as it gets there.
@@ -650,11 +692,13 @@ func (a *app) valueSelect(o choice) ui.Element {
 					pos = ui.AnimateTo(to, ui.Animation{Duration: time.Nanosecond})
 				}
 				ui.Show(func() bool { return hl.Get() >= 0 }, func() {
-					ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(rowH), s.Radius(14), s.Background(ink.hover),
+					ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(pad), s.Right(pad), s.Top(pad), s.Height(rowH), s.Radius(14), s.Background(ink.hover),
 						ui.LivePose(func() s.Transform { return s.Transform{Y: pos.Get() * (rowH + rowGap)} }), ui.LiveOpacity(func() float32 { return 1 - lift() }))
 				})
 				for i, v := range options {
-					row := ui.ButtonBase().Role(ui.RoleOption).Label(v).FocusRing(false).AccessSelected(func() bool { return at() == v }).
+					// Its ring, not shown, has it scroll into view with the
+					// padding past it, clear of the pane's round corners.
+					row := ui.ButtonBase().Role(ui.RoleOption).Label(v).FocusRing(false).FocusRingOffset(pad-2).AccessSelected(func() bool { return at() == v }).
 						Style(s.Height(rowH), s.PaddingX(10), s.Gap(8), s.Radius(14), s.Align(s.Center), s.Shrink(0), s.FontSize(13))
 					if v == o.at() {
 						row.AutoFocus()
@@ -680,7 +724,7 @@ func (a *app) valueSelect(o choice) ui.Element {
 				}
 				if liquid {
 					a.liquidLens(func() ui.Rect {
-						return ui.Rect{Y: pos.Get() * (rowH + rowGap), W: wide - 2*pad, H: rowH}
+						return ui.Rect{X: pad, Y: pad + pos.Get()*(rowH+rowGap), W: wide - 2*pad, H: rowH}
 					}, lift, 0.04, 0.2)
 				}
 			})

@@ -456,7 +456,7 @@ func (a *app) artistPage() {
 				a.artistHeader(d)
 				ui.Column().Style(s.Padding(40, 0), s.Gap(12), s.Align(s.Center)).Children(func() {
 					ui.Text(now(func() string { return d.latestErr })).Style(s.TextColor(pal.muted), s.FontSize(13))
-					ui.Button("重试").OnClick(func() { a.loadLatest(r.ref) })
+					a.retryButton("重试", func() { a.loadLatest(r.ref) })
 				})
 			})
 		case hot:

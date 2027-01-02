@@ -87,8 +87,10 @@ picture to a page, of what it sets, and calm rows after it.
 - **Practice**: weights are 400 (body), 600 (what is chosen, labels on
   buttons), 700 (titles), 800 (a page's largest title). 500 and 650 exist but
   aren't for new work.
-- Words in the interface are Simplified Chinese. An action that opens
-  something to finish it ends in "…" (调节…, 更改位置…).
+- Words in the interface are Simplified Chinese. "…" is for what is
+  under way (正在加载…) and for text cut short. An action has none, also one
+  that opens something (更改位置), and neither has a field's placeholder
+  (`TestActionsEndWithoutDots`).
 
 ## Space and size
 
@@ -119,7 +121,9 @@ picture to a page, of what it sets, and calm rows after it.
     (`headFitting.bareGap`);
   - comments: `drawComments`, the one drawer, over Now Playing and the pages;
   - a dialog's buttons: `dialogFooter` with `primaryButton` (accent),
-    `dangerButton` (red) or plain `ui.Button`;
+    `dangerButton` (red) or `settingButton` for the plain one;
+  - something to try again: `a.retryButton`, the arrow and the words in a
+    `settingButton`, on every page and at the end of a list;
   - a choice among a few: `a.segmented` / `segmentedControl`, or
     `segmentedIcons` for icons (the capsule turns to a liquid lens as it
     slides). **Rule** (2026-11-28): there is one segmented control. Its
@@ -137,8 +141,30 @@ picture to a page, of what it sets, and calm rows after it.
     own, and turns red under the pointer (`danger`).
   - a menu: `menuAction` rows through `a.menuBelow` / `a.openMenu`; a song's
     menu is `songMenuLabeled`.
+  - **Rule** (2026-12-31, the owner): a new playlist is named where it will
+    be, in a row of the sidebar's list (`nameRow`), and one renamed from
+    there on its own row; asked for from elsewhere (a song, 本周, Ctrl+N), in
+    a small dialog with what goes in it (`playlistNameDialog`).
+  - a text field is a `ui.TextInputBase` in the app's own shape (a capsule 40
+    high in a dialog, the row itself in a list), with a soft accent ring
+    while it has the focus; never the framework's own look. `fieldPill` is
+    the capsule, `fieldBox` the same with corners of its own, for several
+    lines.
+  - a question that has to be answered: `a.confirm` from a goroutine, which
+    waits, or `a.askNow`; a dialog of ours, never the system's message box.
+    What loses something is a `dangerButton`.
+  - the menu of a text field or of words that select comes from the
+    framework through `a.textMenu` and is drawn as our own menus are; never
+    the system's.
+  - a color: `a.colorPicker`, for the accent and for desktop lyrics.
   - a state change to tell the listener: `a.say(what, msg)`, a toast that
     replaces the last one about the same thing.
+  - **Rule** (2026-12-31, the owner): a scroll bar never lies over what it
+    scrolls. A bar takes `barLane` (12) at its edge, over the content, so
+    whatever scrolls keeps that clear: `barBeside` runs it in the margin of
+    what holds the list, the rows where they were, and `slimBar` is the
+    thinner one of small panes (menus, the queue), clear of their round
+    corners (`scroll_lane.go`, `TestScrollBarsKeepOffRows`).
   - what a control does: its tooltip, not a grey line under it.
   - a list loaded a page at a time ends in `a.pageFoot`; an empty or failed
     page in `a.empty` / `a.centered`.

@@ -826,3 +826,33 @@ func TestSignInLeftFreesItsPort(t *testing.T) {
 	p.Close()
 	until("the plugin closed", false)
 }
+
+// A song already in the playlist is told apart from adding that failed. The
+// NetEase plugin says so in words alone, which came as an unknown error (#963).
+func TestSongInPlaylist(t *testing.T) {
+	dir, data := write(t, `{"id":"p"}`, `export function addToPlaylist({id}) {
+		if (id === "code") throw {code: "inPlaylist", message: ""};
+		throw Error(host.t(id === "words" ? "This song is already in the playlist" : "Playlist name cannot be empty"));
+	}`)
+	if err := os.Mkdir(filepath.Join(dir, "locales"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "locales", "zh-CN.json"), []byte(`{"This song is already in the playlist": "歌曲已在歌单中"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range []string{"zh-CN", "en"} {
+		p, err := Load(dir, data, Host{Language: func() string { return language }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"code", "words"} {
+			if err := p.AddToPlaylist(t.Context(), id, []string{"1"}); !errors.Is(err, music.ErrInPlaylist) {
+				t.Errorf("%s, %s: %v", language, id, err)
+			}
+		}
+		if err := p.AddToPlaylist(t.Context(), "other", []string{"1"}); err == nil || errors.Is(err, music.ErrInPlaylist) {
+			t.Errorf("%s, another error: %v", language, err)
+		}
+		p.Close()
+	}
+}

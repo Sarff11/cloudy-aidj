@@ -364,7 +364,7 @@ func (a *app) wikiBody(ws *wikiState, cols int, cardW float32) {
 		ws.scroll = ui.NewScrollState()
 	}
 	opening := func(id string) func() bool { return now(func() bool { return ws.opening == id }) }
-	ui.ScrollView().TrackScroll(ws.scroll).Style(style.Grow(1), style.Padding(4, 8, 48, 0)).Children(func() {
+	ui.ScrollView().TrackScroll(ws.scroll).Style(style.Grow(1), style.Padding(4, barLane, 48, 0), style.MarginRight(8-barLane)).Children(func() {
 		ui.Column().Style(style.Gap(2)).Children(func() {
 			if len(w.Memory) > 0 {
 				commentHeading("回忆坐标")

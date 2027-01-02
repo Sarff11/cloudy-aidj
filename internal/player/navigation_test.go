@@ -65,10 +65,15 @@ func quietNavigation(t *testing.T) {
 	t.Cleanup(func() { songURL, http.DefaultTransport = old, transport })
 }
 
+// noCover is the PluginCover of a player in tests, whose tracks have no cover.
+// It is the player's own: its goroutine fetching one may run only once the test
+// is over, and would then ask the network, or the transport of the next test.
+func noCover(music.Track) ([]byte, error, bool) { return nil, errors.New("no cover"), true }
+
 func navigationPlayer(t *testing.T, tracks []music.Track) (*Player, chan func()) {
 	t.Helper()
 	ch := make(chan func(), 1024)
-	p := &Player{Media: testMedia{}, post: func(fn func()) { ch <- fn }, at: -1, volume: 0, gain: 1}
+	p := &Player{Media: testMedia{}, PluginCover: noCover, post: func(fn func()) { ch <- fn }, at: -1, volume: 0, gain: 1}
 	p.Cue(tracks)
 	t.Cleanup(p.stop)
 	return p, ch

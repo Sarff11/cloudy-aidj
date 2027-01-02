@@ -47,7 +47,8 @@ type playlistBrowseData struct {
 
 // playlistFilterMenu keeps all eight destinations on their own line.
 func (a *app) playlistFilterMenu() {
-	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(38), s.Shrink(0), s.Margin(0, 0, 18, 0)).Children(func() {
+	// Its bar runs under them.
+	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(34+barLane), s.Shrink(0), s.Margin(0, 0, 10, 0)).Children(func() {
 		row := ui.Row().Style(s.Height(34), s.Gap(8), s.Align(s.Center), s.Shrink(0))
 		move := ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond}}
 		x, width := ui.NewAnimated(a.playlistPill.X, move), ui.NewAnimated(a.playlistPill.W, move)
@@ -203,7 +204,7 @@ func (a *app) recommendedPlaylists() {
 		case k.note != "":
 			ui.Row().Style(s.Gap(14), s.Padding(18, 0), s.Align(s.Center)).Children(func() {
 				ui.Text(k.note).Style(s.FontSize(13), s.TextColor(pal.muted))
-				ui.Button("重新加载").OnClick(func() {
+				a.retryButton("重新加载", func() {
 					a.filteredPlaylists[k.filter] = nil
 					a.loadPlaylistFilter(k.filter)
 				})

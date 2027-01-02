@@ -276,7 +276,7 @@ func TestSidebarPlaylistCollapse(t *testing.T) {
 	}
 }
 
-// The plus still opens the naming dialog with both sections collapsed, without expanding either one.
+// The plus still asks for a name with both sections collapsed, without expanding either one.
 func TestNewPlaylistInCollapsedSidebar(t *testing.T) {
 	a := editTestApp()
 	tt := ui.NewTester(a.view, 1200, 800)
@@ -294,8 +294,8 @@ func TestNewPlaylistInCollapsedSidebar(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.naming.open {
-		t.Error("the plus did not open the naming dialog")
+	if _, ok := tt.Find("歌单名称"); !a.naming.inSide || !ok {
+		t.Error("the plus did not ask for a name in the sidebar")
 	}
 	if !a.mineCollapsed || !a.savedCollapsed {
 		t.Error("the plus also toggled a playlist section")

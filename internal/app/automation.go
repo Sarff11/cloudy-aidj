@@ -234,6 +234,9 @@ type automationState struct {
 	Track      *automationTrack  `json:"track,omitempty"`
 	Queue      []automationTrack `json:"queue"`
 	QueueCount int               `json:"queue_count"`
+	// LyricsInfo follows Track. Only get_lyrics includes the lines.
+	LyricsInfo *automationLyricsInfo `json:"lyrics_info,omitempty"`
+	Lyrics     *automationLyrics     `json:"lyrics,omitempty"`
 	// SearchResults, Playlist and PlaylistRef answer search and
 	// play_playlist alone: a search that found nothing answers [].
 	SearchResults []automationTrack  `json:"search_results,omitzero"`
@@ -331,6 +334,11 @@ func (a *app) automate(req automationRequest) (resp automationResponse, err erro
 			err = nil
 		case "state":
 			err = nil
+		case "get_lyrics":
+			// Reading lyrics, like polling state, must not quiet the
+			// listener's next window action.
+			resp.State, err = a.automationGetLyrics(req)
+			return
 		case "quit":
 			if !isolatedProfile {
 				err = errors.New("only an isolated profile quits through automation")
@@ -527,7 +535,7 @@ func (a *app) automationCanLike(tr *music.Track) bool {
 // source and id, and args.episode_id for an episode: one changed since
 // the caller read app_state is refused.
 func (a *app) automationCurrent(req automationRequest) (*music.Track, error) {
-	if req.ID == "" {
+	if !music.ValidSource(req.Source) || req.ID == "" {
 		return nil, fmt.Errorf("invalid_ref: %s requires source and id of the current track", req.Action)
 	}
 	episode, err := automationStringArg(req.Args, "episode_id")
@@ -845,6 +853,7 @@ func (a *app) automationState() automationState {
 	if track := a.pl.Current(); track != nil {
 		current := describeAutomationTrack(*track)
 		out.Track = &current
+		out.LyricsInfo = a.automationLyricsInfo(track.Ref())
 		out.CanLike = a.automationCanLike(track)
 		out.Liked = out.CanLike && a.isLiked(track)
 	}

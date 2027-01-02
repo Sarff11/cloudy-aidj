@@ -85,7 +85,7 @@ func (a *app) privateContacts(width func() float32) {
 			ui.Icon(iconSearch).Style(s.Width(15), s.Height(15), s.TextColor(ink.muted))
 			ui.TextInputBase(a.typed(func() *string { return &d.query })).Placeholder("搜索会话").Key("dm-query").Ref(&d.searchBox).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13)).Label("搜索会话")
 		})
-		scroll := ui.ScrollView().Key("dm-contact-list").Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 10, 0, 0), s.Gap(4)).Label("私信会话列表")
+		scroll := ui.ScrollView().Key("dm-contact-list").Style(s.Grow(1), s.MinHeight(0), s.Padding(0, barLane, 0, 0), s.MarginRight(10-barLane), s.Gap(4)).Label("私信会话列表")
 		if d.listScroll == nil {
 			d.listScroll = ui.NewScrollState()
 		}
@@ -200,12 +200,13 @@ func (a *app) privateChatBody() {
 			ui.Column().Style(s.Grow(1), centered).Children(func() { ui.Text("选择一个会话开始聊天").Style(s.FontSize(14), s.TextColor(ink.muted)) })
 			return
 		}
-		ui.Column().Key("dm-viewport").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+		// Out into the margin, for the bar of the messages to run beside them.
+		ui.Column().Key("dm-viewport").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.MarginRight(-barLane), s.Overflow(s.Clip)).Children(func() {
 			ui.Column().Key(chat.user.ID).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(12)).Children(func() { a.privateChatContent(chat) })
 		})
 		c := ui.Current()
 		draft := a.typed(func() *string { return &chat.draft })
-		composer := ui.TextAreaBase(draft).Placeholder("输入消息…")
+		composer := ui.TextAreaBase(draft).Placeholder("输入消息")
 		d.composer = composer
 		ui.OnCleanup(func() {
 			if d.composer == composer {
@@ -252,7 +253,7 @@ func (a *app) privateChatBody() {
 func (a *app) privateChatContent(chat *privateChat) {
 	ink := a.inkOn(false)
 	loading := now(func() bool { return chat.loading })
-	ui.Row().Style(s.Height(46), s.Gap(10), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Height(46), s.PaddingRight(barLane), s.Gap(10), s.Align(s.Center)).Children(func() {
 		a.privateAvatar(func() music.User { return chat.user }, 36, ink.hover, just(true))
 		ui.Text(now(func() string { return privateDisplayName(chat.user.Name) })).Style(s.FontSize(14), s.FontWeight(600), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 		when(func() bool { return chat.unread > 0 || chat.hasNewTail }, func() {
@@ -302,7 +303,7 @@ func (a *app) privateChatContent(chat *privateChat) {
 				}
 			})
 		}
-	}).Label("私信消息列表").Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Padding(4, 0), s.When(now(func() bool { return a.dm.messagesIn.pending && (len(chat.messages) > 0 || len(chat.outgoing) > 0) }), s.Opacity(0))).FollowEnd()
+	}).Label("私信消息列表").Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Padding(4, barLane, 4, 0), s.When(now(func() bool { return a.dm.messagesIn.pending && (len(chat.messages) > 0 || len(chat.outgoing) > 0) }), s.Opacity(0))).FollowEnd()
 	list.Key("dm-history-" + chat.user.ID)
 	if a.motion == motionFull {
 		list.FollowAnimation(privateHistoryFollow)

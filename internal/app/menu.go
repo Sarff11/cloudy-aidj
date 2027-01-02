@@ -19,9 +19,9 @@ func (a *app) setMenu() {
 	name := mygo.App.Name()
 	appMenu := []*mygo.MenuItem{
 		{Role: mygo.RoleAbout, Label: "关于" + name},
-		{Label: "检查更新…", Click: run(a.checkForUpdates)},
+		{Label: "检查更新", Click: run(a.checkForUpdates)},
 		mygo.Separator(),
-		{Label: "设置…", Accelerator: "CmdOrCtrl+,", Click: run(a.openSettings)},
+		{Label: "设置", Accelerator: "CmdOrCtrl+,", Click: run(a.openSettings)},
 		mygo.Separator(),
 	}
 	// Services and hiding are macOS's alone. Elsewhere MyGo leaves their
@@ -40,7 +40,7 @@ func (a *app) setMenu() {
 	items := []*mygo.MenuItem{
 		{Label: name, Submenu: appMenu},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
-			{Label: "新建歌单…", Accelerator: "CmdOrCtrl+N", Click: run(func() {
+			{Label: "新建歌单", Accelerator: "CmdOrCtrl+N", Click: run(func() {
 				a.showMain()
 				a.nowPlaying = false
 				a.newPlaylist(nil)

@@ -207,14 +207,8 @@ func (a *app) styleCard(back func() bool) {
 		}
 		drawStyleBackdrop(p, r, backdrop(art()), deep.Get(), rich.Get(), glow.Get(), true, cx, r.Y+r.H/2, lift.Get(), sweep.Get())
 	})
-	redrawn(card, func() {
-		showFan()
-		backdrop(art())
-		deep.Get()
-		rich.Get()
-		glow.Get()
-		lift.Get()
-		sweep.Get()
+	redrawnAs(card, func() sheetLook {
+		return sheetLook{backdrop(art()), [3]s.Color{deep.Get(), rich.Get(), glow.Get()}, b2f(showFan()), lift.Get(), sweep.Get()}
 	})
 	// Where the first cover is, while the covers are fanned here.
 	var artAt func() ui.Rect

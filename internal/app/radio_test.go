@@ -463,3 +463,30 @@ func TestFMStationModes(t *testing.T) {
 		}
 	}
 }
+
+// Before the FM plays, its card is in the colors of the cover playing, not
+// one of its own, and follows it to the next song's.
+func TestFMCardTakesCoverColor(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.GlobalGlass = true
+	at := func(tint color.RGBA) (r, g, b uint32) {
+		a.npArt = &artwork{tint: s.RGB(tint.R, tint.G, tint.B)}
+		a.pageGlass.shown = a.npArt
+		tt := ui.NewTester(func() {
+			a.liveHere()
+			a.fmCard()
+		}, 1000, 400)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		r, g, b, _ = tt.Image().At(700, 40).RGBA()
+		return r, g, b
+	}
+	if r, _, b := at(color.RGBA{40, 110, 220, 255}); b <= r {
+		t.Errorf("under a blue cover: red %d, blue %d", r>>8, b>>8)
+	}
+	if r, g, _ := at(color.RGBA{40, 180, 90, 255}); g <= r {
+		t.Errorf("under a green cover: red %d, green %d", r>>8, g>>8)
+	}
+}

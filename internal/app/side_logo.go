@@ -87,9 +87,9 @@ func logoDye(art *artwork, dark, over bool) [2]s.Color {
 	}
 	if len(art.hues) < 2 {
 		if dark {
-			return [2]s.Color{s.Oklch(float32(0.7+0.18*away), 0.004, 280), s.Oklch(float32(0.88+0.07*away), 0.004, 280)}
+			return [2]s.Color{oklch(float32(0.7+0.18*away), 0.004, 280), oklch(float32(0.88+0.07*away), 0.004, 280)}
 		}
-		return towardInk(s.Oklch(float32(0.38-0.08*away), 0.004, 280), s.Oklch(float32(0.65-0.12*away), 0.004, 280))
+		return towardInk(oklch(float32(0.38-0.08*away), 0.004, 280), oklch(float32(0.65-0.12*away), 0.004, 280))
 	}
 	// The warmer of the two at the light end, below, as on the icon.
 	a, b := art.hues[0], art.hues[1]
@@ -98,7 +98,7 @@ func logoDye(art *artwork, dark, over bool) [2]s.Color {
 		a, b = b, a
 	}
 	at := func(h coverHue, l, least, most float64) s.Color {
-		return s.Oklch(float32(l), float32(min(max(h.c, least), most)), float32(h.h))
+		return oklch(float32(l), float32(min(max(h.c, least), most)), float32(h.h))
 	}
 	if !dark {
 		return towardInk(at(a, 0.45-0.08*away, 0.09, 0.17), at(b, 0.65-0.12*away, 0.1, 0.17))
@@ -116,7 +116,7 @@ func logoDye(art *artwork, dark, over bool) [2]s.Color {
 // ink: beside the pages' icons, near black, the plain colors look disabled.
 func towardInk(a, b s.Color) [2]s.Color {
 	ink := paletteFor(&ui.Theme{}).text
-	return [2]s.Color{a.MixOklab(ink, 0.35), b.MixOklab(ink, 0.3)}
+	return [2]s.Color{mixOklab(a, ink, 0.35), mixOklab(b, ink, 0.3)}
 }
 
 // cornerLight is how light img is where a backdrop of it lies under the top

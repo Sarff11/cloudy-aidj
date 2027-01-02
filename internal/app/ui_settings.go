@@ -237,7 +237,7 @@ func (a *app) settingsSidebar() {
 				iconButton(iconX, 11, ink.muted, "清除搜索").Style(square(22)).OnClick(func() { v.query = "" })
 			})
 		})
-		ui.ScrollView().Style(style.Grow(1)).Style(style.MinHeight(0)).Style(style.Gap(2)).Style(style.Margin(0, -6, 0, -6)).Style(style.Padding(0, 6)).Children(func() {
+		barBeside(ui.ScrollView().Style(style.Grow(1)).Style(style.MinHeight(0)).Style(style.Gap(2)).Style(style.Margin(0, 0, 0, -6)).Style(style.Padding(0, 0, 0, 6)), 12).Children(func() {
 			by(func() [4]string {
 				name := "-"
 				if a.profile != nil {
@@ -251,8 +251,10 @@ func (a *app) settingsSidebar() {
 
 // settingsNavItems are the categories: who listens first, as a card,
 // then the rest, each with its icon on a small square, the accent's
-// where it is the one chosen.
+// where it is the one chosen. The pill behind that one slides from the one
+// chosen before, its icon's colors turning with it, as in the sidebar.
 func (a *app) settingsNavItems(ink paneInk) {
+	turns := ui.Animate(&ui.Transition{Colors: true, Animation: navMotion(a.motion)})
 	for i, category := range settingsCategories {
 		selected := now(func() bool { return a.settingsView.tab == settingsCategory(i) && !a.settingsView.searching() })
 		account := settingsCategory(i) == settingsAccount
@@ -263,13 +265,14 @@ func (a *app) settingsNavItems(ink paneInk) {
 		if account {
 			button.Style(style.Padding(8, 10)).Style(style.Radius(14)).Style(style.Margin(0, 0, 12, 0))
 		} else {
-			button.Style(style.Height(36)).Style(style.PaddingX(8)).Style(style.Radius(8))
+			button.Style(style.Height(settingsRowHeight)).Style(style.PaddingX(8)).Style(style.Radius(8))
 			if category.gap {
 				button.Style(style.Margin(12, 0, 0, 0))
 			}
 		}
-		button.Style(style.When(func() bool { return !selected() }, style.Hover(style.Background(ink.hover.Alpha(.6)))), style.When(selected, style.Background(ink.press)), style.TextColor(ink.text))
+		button.Style(style.Background(style.Transparent), style.When(func() bool { return !selected() }, style.Hover(style.Background(ink.hover.Alpha(.6)))), style.TextColor(ink.text), turnColors)
 		button.Children(func() {
+			ui.Show(selected, func() { a.settingsNavPill(ink) })
 			if account {
 				name, sub := "未登录", "登录"+accountSourceName()+"账号"
 				if a.profile != nil {
@@ -292,8 +295,8 @@ func (a *app) settingsNavItems(ink paneInk) {
 				return
 			}
 			// One color in the whole list: the accent, on the one chosen.
-			ui.Box().Style(style.Width(24), style.Height(24)).Style(style.Radius(8)).Style(centered).Style(style.Shrink(0)).Style(style.Background(ink.hover), style.When(selected, style.Background(pal.accent))).Children(func() {
-				ui.Icon(category.icon).Style(style.Width(15), style.Height(15)).Style(style.TextColor(ink.muted), style.When(selected, style.TextColor(white)))
+			ui.Box().Style(style.Width(24), style.Height(24)).Style(style.Radius(8)).Style(centered).Style(style.Shrink(0)).Style(style.Background(ink.hover), style.When(selected, style.Background(pal.accent)), turns).Children(func() {
+				ui.Icon(category.icon).Style(style.Width(15), style.Height(15)).Style(style.TextColor(ink.muted), style.When(selected, style.TextColor(white)), turns)
 			})
 			ui.Text(category.label).Style(style.FontSize(14)).Style(style.When(selected, style.FontWeight(600)))
 		})
@@ -304,6 +307,27 @@ func (a *app) settingsNavItems(ink paneInk) {
 			a.support.page = false
 		})
 	}
+}
+
+// settingsPillMatch is the pill behind the category chosen, apart from the
+// sidebar's, which shows behind the settings.
+type settingsPillMatch struct{}
+
+// The heights of a category's row and of the account's card, whose corners
+// are rounder.
+const (
+	settingsRowHeight  = 36
+	settingsCardHeight = 58
+)
+
+// settingsNavPill is that pill. Its corners go by its height, to turn from
+// the card's to a row's on the way between them.
+func (a *app) settingsNavPill(ink paneInk) {
+	pill := ui.Box().PassThrough(true).Style(fills).Draw(func(p *ui.Painter, r ui.Rect) {
+		k := clamp01((r.H - settingsRowHeight) / (settingsCardHeight - settingsRowHeight))
+		p.Fill(r, ink.press, lerp(8, 14, k))
+	})
+	a.navSlides(pill, settingsPillMatch{})
 }
 
 // A settingsKit builds the rows of the settings: in groups, on cards, with

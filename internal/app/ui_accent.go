@@ -57,7 +57,7 @@ func accentFor(c s.Color, dark bool) s.Color {
 	} else {
 		l = min(max(l, 0.45), 0.6)
 	}
-	return s.Oklch(float32(l), float32(min(ch, 0.2)), float32(h))
+	return oklch(float32(l), float32(min(ch, 0.2)), float32(h))
 }
 
 // inkOnAccent returns the words to write on an accent: dark ones where the
@@ -79,7 +79,7 @@ func colorWheel(p *ui.Painter, r ui.Rect) {
 	for i := range 7 {
 		stops = append(stops, ui.GradientStop{
 			At:    float32(i) / 6,
-			Color: s.Oklch(0.72, 0.16, float32(i*60)),
+			Color: oklch(0.72, 0.16, float32(i*60)),
 		})
 	}
 	p.FillConicGradient(r, ui.ConicGradient{Stops: stops, Angle: 90}, 999)
@@ -105,25 +105,35 @@ func (a *app) accentDialog() {
 		}
 	})
 	a.dialog("accent", 0.35, &d.open, func(panel ui.Element) {
-		a.pane(panel, 20, false)
-		panel.Style(s.Width(312), s.Padding(20), s.Gap(14), s.TextColor(pal.text))
-		color := ui.NewSignal(d.color)
-		ui.Watch(color.Get, func(is, _ s.Color) {
-			is.A = 255
-			if is == d.color {
-				return
-			}
-			d.color = is
-			a.settings.Accent, a.settings.AccentCover = hexOf(is), false
-			d.dirty = true
-			a.redraw()
-		})
+		ink := a.inkOn(false)
+		a.dialogPane(panel, 26, false)
+		panel.Label("自定义主题色").Style(s.Width(380), s.TextColor(ink.text))
+		h, sat, val := toHSV(d.color)
+		held := false
 		panel.Children(func() {
-			ui.Text("自定义主题色").Style(s.FontSize(17), s.FontWeight(700))
-			ui.ColorPicker(color)
-			ui.Text("浅色和深色各自取合适的深浅，不会照搬这个颜色。").Style(s.FontSize(11.5), s.TextColor(pal.muted), s.LineHeight(1.4))
-			ui.Row().Style(s.Justify(s.End)).Children(func() {
-				pillButton(nil, "完成", pal.accent, pal.onAccent).OnClick(func() { d.open = false })
+			dialogHeader(ink, "自定义主题色", "浅色和深色各自取合适的深浅，不会照搬这个颜色", func() { d.open = false })
+			ui.Column().Style(s.Padding(0, 28), s.Gap(14)).Children(func() {
+				colorPicker(here(), colorPick{
+					h: &h, sat: &sat, val: &val, tall: 190,
+					label: ink.muted, text: ink.text, field: ink.hover, line: ink.line, lit: pal.accent.Alpha(0.6),
+					held: func(ev ui.PointerEvent) bool {
+						switch ev.Kind {
+						case ui.PointerPress:
+							held = ev.Button == 0
+						case ui.PointerRelease, ui.PointerCancel:
+							held = false
+						}
+						return held
+					},
+					picked: func(bool) {
+						d.color, d.dirty = deskHSV(h, sat, val), true
+						a.settings.Accent, a.settings.AccentCover = hexOf(d.color), false
+						a.redraw()
+					},
+				})
+			})
+			dialogFooter(func() {
+				primaryButton("完成", nil).OnClick(func() { d.open = false })
 			})
 		})
 	})

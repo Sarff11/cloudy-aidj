@@ -223,11 +223,20 @@ func npFadeBarWhen(scroll ui.Element, calm func() float32, allow func() bool) {
 	}
 	apply := func(cur barState) {
 		var st ui.ScrollbarStyle
-		if cur.gone > 0 {
+		if cur.gone > 0 || !cur.show {
 			full := st.Resolve(c.Theme())
-			st.Thumb, st.Hover, st.Active = full.Thumb.Alpha(1-cur.gone), full.Hover.Alpha(1-cur.gone), full.Active.Alpha(1-cur.gone)
+			st.Active = full.Active.Alpha(1 - cur.gone)
+			if cur.show {
+				st.Track, st.Thumb, st.Hover = full.Track.Alpha(1-cur.gone), full.Thumb.Alpha(1-cur.gone), full.Hover.Alpha(1-cur.gone)
+			} else {
+				// Keep scroll bars enabled while awake so dragging the thumb
+				// past the container's edges never aborts the drag; hide the
+				// idle and hovered bar so automatic lyric scrolling does not
+				// flash it.
+				st.Track, st.Thumb, st.Hover = s.Transparent, s.Transparent, s.Transparent
+			}
 		}
-		scroll.ScrollbarStyle(st).Scrollbars(cur.gone < 1 && cur.show)
+		scroll.ScrollbarStyle(st).Scrollbars(cur.gone < 1)
 	}
 	apply(ui.Untrack(read))
 	ui.Watch(read, func(cur, _ barState) { apply(cur) })

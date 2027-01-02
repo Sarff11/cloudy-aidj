@@ -106,10 +106,10 @@ func barEnds(x, width float) float {
 //
 // Bend, Thick, Colorful, Shine and Ends set it out: at 1, and Ends at 0, it is as
 // it is there. Two things never are. Cloudy's window is translucent where the page
-// has painted little, and there what little it has is taken for the whole:
-// the original would fall back to a film with the page's words sharp under
-// it. And corners are cut by the framework, the continuous outline only
-// bending what shows.
+// has painted little, and there what it has is taken as it looks over Base,
+// the window's material, which can't be read: the original would fall back to
+// a film with the page's words sharp under it. And corners are cut by the
+// framework, the continuous outline only bending what shows.
 const originalGlassSource = `package main
 
 var Corner float
@@ -123,6 +123,7 @@ var Colorful float
 var Shine float
 var Ends float
 var Ink vec4
+var Base vec4
 
 func continuous(p, h vec2, r float) float {
 	e := 1.52866483 * r
@@ -197,7 +198,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	t := 1.0 - clamp(inside/bevel, 0.0, 1.0)
 	t2 := t * t
 	b := backdropSample(clamp(pos-n*(peak*rolloff(inside, bevel)), vec2(0.5), size-vec2(0.5)))
-	rgb := b.rgb / max(b.a, 0.01)
+	rgb := b.rgb + Base.rgb*(1.0-b.a)
 	y := dot(rgb, vec3(0.2126, 0.7152, 0.0722))
 	chroma := rgb - vec3(y)
 	milk := mix(vec3(1), vec3(0.092, 0.096, 0.115), Dark)
@@ -268,7 +269,7 @@ func (g barGlass) originalUniforms(w, h, radius float32) (float32, map[string]an
 		ends = tuneAt(tune.Ends, 0, 0.78, 0.97)
 	}
 	return float32(tuneAt(tune.Blur, 0, float64(look.blur), 28)), map[string]any{
-		"Corner": radius, "Side": side / 2, "Dark": dark, "Clear": look.clear, "Fill": fill, "Ink": ink,
+		"Corner": radius, "Side": side / 2, "Dark": dark, "Clear": look.clear, "Fill": fill, "Ink": ink, "Base": micaFlat(g.dark),
 		"Bend": tuneAt(tune.Bend, 0, 1, 2.2), "Thick": tuneAt(tune.Tint, 0, 1, 2),
 		"Colorful": tuneAt(tune.Color, 0, 1, 2), "Shine": tuneAt(tune.Shine, 0, 1, 2.5), "Ends": ends,
 	}

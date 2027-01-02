@@ -82,7 +82,7 @@ func paletteFor(t *ui.Theme) palette {
 			hairline:  s.RGBA(255, 255, 255, 0.07),
 			hover:     s.RGBA(255, 255, 255, 0.06),
 			press:     s.RGBA(255, 255, 255, 0.1),
-			accent:    s.Oklch(0.66, 0.2, 22),
+			accent:    oklch(0.66, 0.2, 22),
 			onAccent:  s.Hex("#ffffff"),
 			cardShade: s.RGBA(0, 0, 0, 0.45),
 			pane:      s.Hex("#232327"),
@@ -97,7 +97,7 @@ func paletteFor(t *ui.Theme) palette {
 		hairline:  s.RGBA(0, 0, 0, 0.07),
 		hover:     s.RGBA(0, 0, 0, 0.04),
 		press:     s.RGBA(0, 0, 0, 0.08),
-		accent:    s.Oklch(0.6, 0.21, 24),
+		accent:    oklch(0.6, 0.21, 24),
 		onAccent:  s.Hex("#ffffff"),
 		cardShade: s.RGBA(0, 0, 0, 0.16),
 		pane:      s.Hex("#f6f6f8"),
@@ -643,7 +643,7 @@ func (a *app) pageFoot(pg func() *paged, next func()) {
 			}
 		}
 		ui.Text(now(says)).Style(s.FontSize(12.5), s.TextColor(pal.muted))
-		when(func() bool { p := pg(); return !p.loading && p.err != "" }, func() { ui.Button("重试").OnClick(next) })
+		when(func() bool { p := pg(); return !p.loading && p.err != "" }, func() { a.retryButton("重试", next) })
 	})
 	near := foot.InView(ui.InViewOptions{Margin: s.Pad(c.Size().Peek().Height)})
 	ui.Watch(now(func() bool { p := pg(); return near.Get() && p.more && !p.loading && p.err == "" }), func(ask, _ bool) {

@@ -126,6 +126,43 @@ func TestPauseFades(t *testing.T) {
 	}
 }
 
+// Paused, the position stays where the listener paused, though the music is
+// heard to fade out after it, and the music plays on from there: the lyrics
+// lit on for a moment after the button showed it paused.
+func TestPauseStopsThePositionAtOnce(t *testing.T) {
+	ch, p := posted()
+	defer p.out.Close()
+	p.gen = 1 // as a song loaded has it
+	p.out.Seek(90 * time.Second)
+	// The output takes a moment to open: paused before, nothing moves.
+	for end := time.Now().Add(5 * time.Second); p.Position() < 90*time.Second+50*time.Millisecond; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Skip("no output plays here")
+		}
+	}
+	p.TogglePlay()
+	at := p.Position()
+	for end := time.Now().Add(fadeOut / 2); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if got := p.Position(); got != at {
+			t.Fatalf("fading out, the position went on from %v to %v", at, got)
+		}
+	}
+	next(t, ch)
+	time.Sleep(150 * time.Millisecond) // what the output held is played
+	for _, got := range []time.Duration{p.Position(), p.out.Position()} {
+		if d := got - at; d < -time.Millisecond || d > time.Millisecond {
+			t.Fatalf("paused at %v, it is at %v", at, got)
+		}
+	}
+	// Moved while it fades out, it is where it was moved.
+	p.TogglePlay()
+	p.TogglePlay()
+	p.Seek(30 * time.Second)
+	if got := p.Position(); got != 30*time.Second {
+		t.Fatalf("moved to 30s as it paused, it is at %v", got)
+	}
+}
+
 // A seek playing pauses, which fades out over a few milliseconds, and
 // plays again once there, its position the one asked for meanwhile.
 func TestSeekWithoutClick(t *testing.T) {

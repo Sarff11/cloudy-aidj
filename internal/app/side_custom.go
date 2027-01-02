@@ -235,7 +235,7 @@ func (a *app) sideEntry(id string) {
 // or group label, if any, to hide it, or fold it by default; and to edit
 // the sidebar.
 func (a *app) sideMenu(label string) [][]menuAction {
-	edit := menuAction{label: "编辑侧栏…", icon: iconSettings, do: a.editSidebar}
+	edit := menuAction{label: "编辑侧栏", icon: iconSettings, do: a.editSidebar}
 	var it sideItem
 	for _, x := range sideItems {
 		if x.label == label {

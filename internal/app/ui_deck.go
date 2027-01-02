@@ -493,7 +493,15 @@ func (a *app) deckCalendar(pages []deckPage) {
 							return clamp01(shows[pg].Get())
 						}
 						return 1
-					}))).IgnoreInput(now(func() bool { return leaving(pg) }))
+					}))).IgnoreInput(now(func() bool { return leaving(pg) })).
+					// Each page's gradients, rings and shadows are a bitmap, drawn
+					// again only as that page changes: the pages under the front
+					// one were painted whole for the sliver they show, in every
+					// frame of anything over the home page, which an M1 driving a
+					// large display could not keep up with (#787). A page of its
+					// own each, so that the record turning redraws the front one
+					// alone.
+					Cache()
 				sheet.Children(func() {
 					a.deckCard(pg, func() bool { return depth(pg) != 0 || leaving(pg) })
 					deckHoles(holes, func() float32 { return a.deckInner() + deckGive })
@@ -661,7 +669,7 @@ func deckHoles(dark, wide func() float32) {
 			})
 		}
 	})
-	redrawn(holes, func() { dark(); wide() })
+	redrawnAs(holes, func() [2]float32 { return [2]float32{dark(), wide()} })
 }
 
 // deckClicked reports whether the card of a page of the calendar was

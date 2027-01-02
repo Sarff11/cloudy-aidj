@@ -196,8 +196,8 @@ func framesAt(a *app, tt *ui.Tester, pos time.Duration) int {
 	return asked
 }
 
-// The bar's cover turning asks for a few frames a second only, not as many
-// as the display refreshes.
+// The bar's cover turns smoothly, in 60 frames a second: in 15 it was seen to
+// go by steps.
 func TestBarDiscFrames(t *testing.T) {
 	a, tt, _ := playingApp()
 	a.pl.TogglePlay()
@@ -208,7 +208,9 @@ func TestBarDiscFrames(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	tt.Frame()
-	if n := framesAt(a, tt, 12*time.Second); n > 16 {
+	before := tt.Stats().Frames
+	tt.Advance(time.Second)
+	if n := tt.Stats().Frames - before; n < 55 || n > 75 {
 		t.Errorf("it asks for %d frames a second", n)
 	}
 }

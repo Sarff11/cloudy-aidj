@@ -97,6 +97,25 @@ func (q *jobQueue[T, K]) add(it T) bool {
 	return true
 }
 
+// find is the job of the song of key, running, waiting or failed, or nil: to
+// change what is to be done with it, not its song.
+func (q *jobQueue[T, K]) find(key string) *T {
+	if q.running != nil && q.key(*q.running) == key {
+		return q.running
+	}
+	for i := range q.waiting {
+		if q.key(q.waiting[i]) == key {
+			return &q.waiting[i]
+		}
+	}
+	for i := range q.failed {
+		if q.key(q.failed[i].item) == key {
+			return &q.failed[i].item
+		}
+	}
+	return nil
+}
+
 // next takes the first job waiting, while none runs.
 func (q *jobQueue[T, K]) next() (T, bool) {
 	if q.running != nil || len(q.waiting) == 0 {

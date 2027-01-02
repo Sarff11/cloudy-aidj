@@ -210,7 +210,7 @@ func (a *app) whatsNewDialog() {
 				}
 				ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(0, 28), style.Gap(24), style.Align(style.Stretch)).Children(func() {
 					ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.MinHeight(0), style.Gap(12)).Children(func() { a.boardNotes(ink, 0) })
-					ui.ScrollView().Style(style.Width(340), style.Shrink(0), style.MinHeight(0)).Children(func() {
+					barBeside(ui.ScrollView().Style(style.Width(340+barLane), style.Shrink(0), style.MinHeight(0)), barLane).Children(func() {
 						ui.Column().Style(style.Gap(12)).Children(func() { a.boardCards(ink) })
 					})
 				})
@@ -250,7 +250,7 @@ func (a *app) boardNotes(ink paneInk, most float32) {
 		case most > 0:
 			a.notesBoxSized(w.version, w.notes, ink, most, 13)
 		default:
-			ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(14, 18), style.Radius(20), style.Background(ink.hover), style.BorderWidth(0.5), style.BorderColor(ink.line)).Children(func() {
+			ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(14, 18), style.Radius(20), style.Background(ink.hover), style.BorderWidth(0.5), style.BorderColor(ink.line)).ScrollbarInsets(style.Pad(12, 0, 12, 0)).Children(func() {
 				notesText(cleanNotes(w.version, w.notes), ink, 13.5, ink.text.Alpha(0.82))
 			})
 		}

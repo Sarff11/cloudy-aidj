@@ -343,12 +343,7 @@ func (v *miniView) cover(size func() float32, square bool) {
 				})
 				return
 			case "disc":
-				a.nDisc(v.l, a.pl.Current, size, func() time.Duration {
-					if size() < 60 {
-						return discFrame
-					}
-					return discSmooth
-				})
+				a.nDisc(v.l, a.pl.Current, size)
 				return
 			case "square":
 				look = s.Of(look, s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Spread: -6, Color: s.RGBA(0, 0, 0, 0.45)}))

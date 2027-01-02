@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,14 +26,56 @@ var (
 	savePlaylist       = saveSourcePlaylist
 )
 
-// nameDialog asks for a playlist's name: a new one's, or one's new name.
+// nameDialog asks for a playlist's name: a new one's, or one's new name. The
+// sidebar asks in a row of its own (side_naming.go); what is far from there,
+// as a song's menu, asks in a window.
 type nameDialog struct {
-	open   bool
+	open   bool // the window asks for it
+	inSide bool // the sidebar does, where the playlist is or will be
+	n      int  // which asking it is, for what the source answers later
 	name   string
 	rename music.Ref     // the playlist renamed, or none to make one
 	add    *music.Track  // the song to add to the playlist made, if any
 	addAll []music.Track // or the songs, as the queue's 全部加入歌单
 	busy   bool          // the source is making the playlist
+	made   bool          // it made it: its row takes the place of the one asking
+	failed string        // the name it did not make it by
+	// The page open as the source was asked, and whether Now Playing was over
+	// it: the playlist made opens unless the listener has gone elsewhere.
+	from   route
+	fromNP bool
+}
+
+// ask asks anew, for what d says.
+func (a *app) ask(d nameDialog) {
+	d.n = a.naming.n + 1
+	a.naming = d
+}
+
+// shut stops asking; what the source is making goes on.
+func (d *nameDialog) shut() { d.open, d.inSide = false, false }
+
+// empty reports whether no name is written.
+func (d *nameDialog) empty() bool { return strings.TrimSpace(d.name) == "" }
+
+// err says that the source did not make the playlist, until its name is
+// written anew.
+func (d *nameDialog) err() string {
+	if d.failed == "" || d.failed != d.name {
+		return ""
+	}
+	return "没建成，请再试一次"
+}
+
+// songs says what goes into the playlist once made, "" for nothing.
+func (d *nameDialog) songs() string {
+	switch n := len(addableSongs(accountRef(""), d.addAll)) + len(addableFiles(d.addAll)); {
+	case d.add != nil:
+		return "会加入《" + d.add.Name + "》"
+	case n > 0:
+		return fmt.Sprintf("会加入 %d 首歌", n)
+	}
+	return ""
 }
 
 // deleteDialog asks whether to delete a playlist or remove songs from it.
@@ -178,7 +221,7 @@ func (a *app) newPlaylist(tr *music.Track) {
 		a.openLogin()
 		return
 	}
-	a.naming = nameDialog{open: true, add: tr}
+	a.ask(nameDialog{open: true, add: tr})
 }
 
 // newPlaylistOf is newPlaylist for many songs: they are added to the
@@ -190,9 +233,10 @@ func (a *app) newPlaylistOf(tracks []music.Track) {
 	}
 }
 
-// startRename asks for a new name for the listener's playlist pl.
-func (a *app) startRename(pl *music.Playlist) {
-	a.naming = nameDialog{open: true, name: pl.Name, rename: listRef(pl)}
+// startRename asks for a new name for the listener's playlist pl, in a
+// window, or in its row of the sidebar.
+func (a *app) startRename(pl *music.Playlist, inSide bool) {
+	a.ask(nameDialog{open: !inSide, inSide: inSide, name: pl.Name, rename: listRef(pl)})
 }
 
 // submitName makes the playlist named, or renames one: at once in the app,
@@ -205,7 +249,7 @@ func (a *app) submitName() {
 	}
 	if !d.rename.IsZero() {
 		ref := d.rename
-		d.open = false
+		d.shut()
 		pl := a.editable(ref)
 		if pl == nil || pl.Name == name {
 			return
@@ -223,38 +267,56 @@ func (a *app) submitName() {
 		}()
 		return
 	}
-	d.busy = true
-	add, addAll := d.add, d.addAll
+	d.busy, d.failed, d.from, d.fromNP = true, "", a.route, a.nowPlaying
+	n, add, addAll := d.n, d.add, d.addAll
 	gen := a.accountGen
 	go func() {
 		pl, err := createPlaylist(name)
-		a.post(func() { a.playlistCreated(gen, pl, err, add, addAll) })
+		a.post(func() { a.playlistCreated(gen, n, pl, err, add, addAll) })
 	}()
 }
 
 // playlistCreated shows a playlist just made, and adds the songs it was made
-// for, unless another login took the place of the one that made it.
-func (a *app) playlistCreated(gen int, pl *music.Playlist, err error, add *music.Track, addAll []music.Track) {
-	a.naming.busy = false
+// for, unless another login took the place of the one that made it. n is the
+// asking that made it: put away meanwhile, it leaves the page open alone.
+func (a *app) playlistCreated(gen, n int, pl *music.Playlist, err error, add *music.Track, addAll []music.Track) {
+	d, asked := &a.naming, false
+	if d.n == n {
+		asked, d.busy = d.open || d.inSide, false
+	}
 	if gen != a.accountGen {
-		a.naming.open = false
+		if asked {
+			d.shut()
+		}
 		return
 	}
 	if err != nil {
-		a.toast = "创建歌单失败，请稍后再试"
+		if !asked {
+			a.toast = "创建歌单失败，请稍后再试"
+			return
+		}
+		d.failed = d.name
 		return
 	}
-	a.naming.open = false
-	// Under the liked songs, as NetEase lists the newest.
-	at := 0
-	if len(a.mine) > 0 && a.mine[0].Fixed {
-		at = 1
+	stays := asked && d.from == a.route && d.fromNP == a.nowPlaying
+	if asked {
+		d.made = true
+		d.shut()
 	}
-	a.mine = slices.Insert(a.mine, at, *pl)
-	pl.Tracks = nil
 	ref := listRef(pl)
+	// The lists may have come anew since, with it.
+	if a.editable(ref) == nil {
+		// Under the liked songs, as NetEase lists the newest.
+		a.mine = slices.Insert(a.mine, movableFrom(a.mine), *pl)
+	}
+	a.newestFirst(ref)
+	pl.Tracks = nil
 	a.playlists[ref] = pl
-	a.open(route{page: pagePlaylist, ref: ref})
+	if stays {
+		a.open(route{page: pagePlaylist, ref: ref})
+	} else {
+		a.say("new-playlist", "已新建歌单“"+pl.Name+"”")
+	}
 	if add != nil {
 		a.addTo(ref, add)
 	}
@@ -317,6 +379,10 @@ func (a *app) setPlaylistName(ref music.Ref, name string) {
 // addTo adds tr to the listener's playlist list; a toast says how it went.
 func (a *app) addTo(list music.Ref, tr *music.Track) {
 	song := *tr
+	if ownFile(&song) {
+		a.addFilesTo(list, nil, []music.Track{song})
+		return
+	}
 	go func() {
 		err := addToPlaylist(list, []music.Track{song})
 		a.post(func() {
@@ -333,8 +399,8 @@ func (a *app) addTo(list music.Ref, tr *music.Track) {
 	}()
 }
 
-// addableSongs are those of tracks playlist list can hold, once each:
-// songs of its source, not episodes or files of the computer.
+// addableSongs are those of tracks playlist list can hold as they are, once
+// each: songs of its source, not episodes or files of the computer.
 func addableSongs(list music.Ref, tracks []music.Track) []music.Track {
 	var songs []music.Track
 	seen := map[music.Ref]bool{}
@@ -349,10 +415,28 @@ func addableSongs(list music.Ref, tracks []music.Track) []music.Track {
 	return songs
 }
 
+// addableFiles are the files of the computer among tracks, once each.
+func addableFiles(tracks []music.Track) []music.Track {
+	var files []music.Track
+	seen := map[string]bool{}
+	for i := range tracks {
+		t := &tracks[i]
+		if key := uploadKey(t.LocalPath); ownFile(t) && !seen[key] {
+			seen[key] = true
+			files = append(files, *t)
+		}
+	}
+	return files
+}
+
 // addAllTo adds tracks to the listener's playlist list at once; a toast
 // says how it went.
 func (a *app) addAllTo(list music.Ref, tracks []music.Track) {
 	songs := addableSongs(list, tracks)
+	if files := addableFiles(tracks); len(files) > 0 {
+		a.addFilesTo(list, songs, files)
+		return
+	}
 	if len(songs) == 0 {
 		a.toast = "没有可以加入歌单的歌曲"
 		return
@@ -394,7 +478,7 @@ func (a *app) addAllMenu(b ui.Element, onDark bool, tracks []music.Track) {
 	}
 	var groups [][]menuAction
 	if accountCan("createPlaylist") {
-		groups = append(groups, []menuAction{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylistOf(tracks) }}})
+		groups = append(groups, []menuAction{{label: "新建歌单", icon: iconPlus, do: func() { a.newPlaylistOf(tracks) }}})
 	}
 	if len(to) > 0 {
 		groups = append(groups, to)
@@ -472,10 +556,12 @@ func (a *app) removeChosen() {
 	}()
 }
 
-// listable reports whether tr can go into the listener's playlists: a song
-// of the account's source, where that takes songs into them.
+// listable reports whether tr can go into the listener's playlists, where
+// the account's source takes songs into them: a song of its own, or a file
+// of the computer (addFilesTo).
 func listable(tr *music.Track) bool {
-	return tr.Source == accountSource() && tr.ID != "" && !tr.IsEpisode() && accountCan("addToPlaylist")
+	ours := tr.Source == accountSource() && tr.ID != "" && !tr.IsEpisode()
+	return (ours || ownFile(tr)) && accountCan("addToPlaylist")
 }
 
 // playlistActions are the actions of a song's menu that put it in the
@@ -497,7 +583,7 @@ func (a *app) playlistActions(t *music.Track, list music.Ref) []menuAction {
 	}
 	var sub [][]menuAction
 	if accountCan("createPlaylist") {
-		sub = append(sub, []menuAction{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylist(tr) }}})
+		sub = append(sub, []menuAction{{label: "新建歌单", icon: iconPlus, do: func() { a.newPlaylist(tr) }}})
 	}
 	if len(to) > 0 {
 		sub = append(sub, to)
@@ -513,34 +599,110 @@ func (a *app) playlistActions(t *music.Track, list music.Ref) []menuAction {
 }
 
 // playlistNameDialog asks for the name of a playlist to make, or a new
-// name for one.
+// name for one, in a window: beside the field, the cover it has, or will
+// take from the songs it is made for.
 func (a *app) playlistNameDialog() {
 	d := &a.naming
 	a.dialog("playlist-name", 0.35, &d.open, func(panel ui.Element) {
 		a.dialogPane(panel, 26, false)
 		ink := a.inkOn(false)
-		panel.Style(s.Width(400), s.TextColor(ink.text))
-		title, action := "新建歌单", "创建"
-		if !d.rename.IsZero() {
-			title, action = "重命名歌单", "保存"
+		panel.Style(s.Width(420), s.TextColor(ink.text))
+		// Asked again on its way out, for something else, it says so.
+		n := d.n
+		asking := func() int {
+			if d.open {
+				n = d.n
+			}
+			return n
 		}
-		shut := func() { d.open = false }
 		panel.Children(func() {
-			dialogHeader(ink, title, "", shut)
-			ui.Column().Style(s.Padding(0, 28)).Children(func() {
-				ui.TextInput(a.typed(func() *string { return &d.name })).OnSubmit(a.submitName).Placeholder("歌单名称").Label("歌单名称").AutoFocus().
-					Style(s.FontSize(14))
-			})
-			dialogFooter(func() {
-				settingButton(ink, "取消", nil, false, false).OnClick(shut)
-				primaryButton(now(func() string {
-					if d.busy {
-						return "正在创建…"
-					}
-					return action
-				}), nil).Disabled(now(func() bool { return strings.TrimSpace(d.name) == "" || d.busy })).OnClick(a.submitName)
+			by(asking, func(int) {
+				title, action := "新建歌单", "创建"
+				if !d.rename.IsZero() {
+					title, action = "重命名歌单", "保存"
+				}
+				songs := d.songs()
+				panel.Label(title)
+				dialogHeader(ink, title, "", nil)
+				ui.Row().Style(s.Padding(0, 28), s.Gap(18), s.Align(s.Center)).Children(func() {
+					a.nameCover(d, ink)
+					ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(6)).Children(func() {
+						fieldPill(ink).Children(func() {
+							a.nameField(d).Style(s.FontSize(15))
+						})
+						when(func() bool { return songs != "" || d.err() != "" }, func() {
+							ui.Text(now(func() string { return cmp.Or(d.err(), songs) })).Style(s.FontSize(12.5), s.SingleLine(true), s.Padding(0, 0, 0, 17),
+								s.TextColor(now(func() s.Color {
+									if d.err() != "" {
+										return dangerColor
+									}
+									return ink.muted
+								})))
+						})
+					})
+				})
+				dialogFooter(func() {
+					settingButton(ink, func() string {
+						if d.busy {
+							return "关闭" // it goes on being made
+						}
+						return "取消"
+					}, nil, false, false).OnClick(func() { d.open = false })
+					primaryButton(now(func() string {
+						if d.busy {
+							return "正在创建…"
+						}
+						return action
+					}), nil).Style(s.Justify(s.Center), s.MinWidth(104), s.Disabled(s.Opacity(0.7)),
+						s.When(d.empty, s.Disabled(s.Background(ink.hover), s.TextColor(ink.muted), s.Opacity(1)))).
+						Disabled(now(func() bool { return d.busy || d.empty() })).OnClick(a.submitName)
+				})
 			})
 		})
+	})
+}
+
+// nameField is the field a playlist's name is written in, bare. A name there
+// already is chosen whole, to be written over.
+func (a *app) nameField(d *nameDialog) *ui.TextInputElement {
+	in := ui.TextInputBase(a.typed(func() *string { return &d.name })).OnSubmit(a.submitName).Placeholder("歌单名称").
+		ReadOnly(now(func() bool { return d.busy }))
+	in.Label("歌单名称").AutoFocus().Style(s.Grow(1), s.MinWidth(0))
+	if n := len([]rune(d.name)); n > 0 {
+		in.SetTextSelection(0, n)
+	}
+	return in
+}
+
+// nameCover is the cover of the playlist d names: its own, that of the song
+// it is made for, over others if there are more, or a note.
+func (a *app) nameCover(d *nameDialog, ink paneInk) {
+	url, many := "", false
+	switch pl := a.editable(d.rename); {
+	case pl != nil:
+		url = a.playlistCover(d.rename, pl)
+	case d.add != nil:
+		url = d.add.Album.ImageURL
+	default:
+		// The first of them with a cover shows over the others.
+		songs := append(addableSongs(accountRef(""), d.addAll), addableFiles(d.addAll)...)
+		if i := slices.IndexFunc(songs, func(t music.Track) bool { return t.Album.ImageURL != "" }); i >= 0 {
+			url, many = songs[i].Album.ImageURL, len(songs) > 1
+		}
+	}
+	ui.Box().Style(square(84), s.Shrink(0)).Children(func() {
+		if many {
+			for _, x := range []float32{10, 5} {
+				ui.Box().Style(s.Position(s.Absolute), s.Left(20), s.Right(-x), s.Top(x*1.4), s.Bottom(x*1.4), s.Radius(14), s.Background(ink.press))
+			}
+		}
+		if url == "" {
+			ui.Box().Style(fills, s.Radius(14), s.Background(ink.hover), centered).Children(func() {
+				ui.Icon(iconNote).Style(square(30), s.TextColor(ink.faint))
+			})
+			return
+		}
+		a.cover(url, 400, 84, 14)
 	})
 }
 
@@ -608,13 +770,14 @@ func (a *app) deletePlaylistDialog() {
 	})
 }
 
-// playlistMenu is what can be done with a playlist of the listener's.
-func (a *app) playlistMenu(pl *music.Playlist) [][]menuAction {
-	look := append([]menuAction{{label: "重命名…", icon: iconRename, do: func() { a.startRename(pl) }}},
+// playlistMenu is what can be done with a playlist of the listener's; inSide
+// says that the menu is that of its row in the sidebar.
+func (a *app) playlistMenu(pl *music.Playlist, inSide bool) [][]menuAction {
+	look := append([]menuAction{{label: "重命名", icon: iconRename, do: func() { a.startRename(pl, inSide) }}},
 		a.ownCoverActions(ownPlaylistKey(listRef(pl)), "")...)
 	return [][]menuAction{
 		look,
 		{a.shareAction(pl)},
-		{{label: "删除歌单…", icon: iconTrash, danger: true, do: func() { a.confirmDelete(pl) }}},
+		{{label: "删除歌单", icon: iconTrash, danger: true, do: func() { a.confirmDelete(pl) }}},
 	}
 }

@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 
 	"github.com/nya-owo/cloudy/internal/music"
 )
@@ -170,6 +172,10 @@ func (a *app) view() {
 	})
 	a.dialogs()
 	a.menuOverlay()
+	c.SetAppMenus(a.textMenu)
+	c.OnKeyFirst(func(k ui.KeyEvent) bool {
+		return a.menu.open && textMenuKey(k, a.menu.text, a.menu.first, a.shutMenu)
+	})
 	a.paneToasts()
 	c.OnHandled(func() {
 		a.live.changed()
@@ -209,6 +215,7 @@ func (a *app) dialogs() {
 	a.togetherDialog()
 	a.downloadQueueDialog()
 	a.uploadQueueDialog()
+	a.askDialog()
 }
 
 // settle does what the app left to do outside its views, once the window
@@ -488,6 +495,8 @@ func (a *app) escape() func() {
 		return func() { a.setNpFull(false) }
 	case a.nowPlaying:
 		return func() { a.nowPlaying = false }
+	case a.naming.inSide:
+		return a.leaveNaming
 	case a.batch.order && !a.songDrag.moving():
 		return a.cancelBatch
 	case a.pageCommentsOut() && !a.batch.on:
@@ -795,15 +804,47 @@ func edgeShown(el ui.Element, under func() bool) ui.Element {
 // TopVeil, over a page with a cover behind the strip (PR #40, mengzi0771).
 const topVeilIdle = 0.5
 
+// topVeilBlurRadius is the Gaussian radius, in DIPs, of the single-pass
+// progressive backdrop blur along the top strip when TopVeil uses blur mode.
+const (
+	topVeilBlurRadius = 12
+	topVeilBlurExtra  = 54
+)
+
+// topVeilBlurShader fades a single Gaussian-blurred backdrop pass from top to
+// bottom with cubic smoothstep. Unlike multi-pass glass.Blur, a single pass
+// avoids stacking semi-transparent vibrant window backdrops into a hard color
+// cliff near the bottom edge.
+var topVeilBlurShader = sync.OnceValue(func() *shader.Shader {
+	return shader.MustCompile(topVeilBlurSource)
+})
+
+const topVeilBlurSource = `package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	t := clamp(pos.y/max(rectSize().y, 1.0), 0.0, 1.0)
+	// Gentle cubic smoothstep from 1 at the top edge to 0 at the bottom edge
+	// with zero slope at both ends and a low peak gradient across the strip.
+	w := 1.0 - t*t*(3.0-2.0*t)
+	return backdropSample(pos) * w
+}
+`
+
 // topShade is how much of the scroll edge over the page shows: all of it once
-// content is under the bar; at rest, with TopVeil, a veil of it over a page
-// whose cover's colors are behind the strip, where the window's own buttons
-// would read against them otherwise (#35); none over a page of the plain
-// color.
+// content is under the bar; at rest, with TopVeil in tint mode, a veil of it
+// over a page whose cover's colors are behind the strip, where the window's
+// own buttons would read against them otherwise (#35); in blur mode, only
+// while content scrolls under the bar or an unblurred custom image sits behind
+// it, so a pre-blurred cover backdrop stays seamless with the sidebar at rest.
 func (a *app) topShade() float32 {
 	switch {
 	case a.underTop():
 		return 1
+	case a.settings.topVeilBlurs():
+		if a.pageImageOn() && !a.settings.PageImageBlur {
+			return 1
+		}
+		return 0
 	case a.settings.TopVeil && a.pageArt() != "":
 		return topVeilIdle
 	}
@@ -821,6 +862,8 @@ func (a *app) pageTop() {
 	along := s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0))
 	by(func() int {
 		switch {
+		case a.settings.topVeilBlurs():
+			return 3
 		case a.settings.mainGlass() && !a.settings.TopVeil:
 			// The fade lays the page's plain color over what scrolls under the
 			// top, which over the cover's colors shows as a pale band: none,
@@ -831,13 +874,20 @@ func (a *app) pageTop() {
 		}
 		return 2
 	}, func(kind int) {
-		if kind > 0 {
+		switch kind {
+		case 1, 2:
 			hard, h := kind == 2, top
 			if !hard {
 				h += 24
 			}
 			ui.Box().PassThrough(true).Style(along, s.Height(h), ui.LiveOpacity(eased(a.topShade, edgeAnim))).
 				MaterialFunc(now(func() ui.Material { return glass.ScrollEdge{Hard: hard, Background: a.pal.bg} }))
+		case 3:
+			h := top + topVeilBlurExtra
+			ui.Box().PassThrough(true).Style(along, s.Height(h), ui.LiveOpacity(eased(a.topShade, edgeAnim))).
+				Draw(func(p *ui.Painter, r ui.Rect) {
+					topVeilBlurShader().Draw(p, r, shader.Options{BackdropBlur: topVeilBlurRadius})
+				})
 		}
 		ui.Box().Style(along, s.Height(top)).DragWindow()
 	})
@@ -948,7 +998,7 @@ func (a *app) centered(err func() string, retry func()) {
 		markView(96, pal.muted.Alpha(.5))
 		ui.Text(now(err)).Style(s.TextColor(pal.muted), s.FontSize(13))
 		if retry != nil {
-			ui.Button("重试").OnClick(retry)
+			a.retryButton("重试", retry)
 		}
 	})
 }

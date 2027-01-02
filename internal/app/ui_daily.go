@@ -116,13 +116,14 @@ func (a *app) dailyCard(back func() bool) {
 	card.OnClick(a.dailyOpen)
 	card.Children(func() {
 		ground := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).PassThrough(true)
+		seen := inSight(ground)
 		ground.Draw(func(p *ui.Painter, r ui.Rect) {
 			spin := &a.dailySpin
 			// At the display's rate: paced to dailyRate, the frames that only
 			// paint came unevenly on Windows once the pointer rested, the
 			// refreshes between skipped by more than they should be.
 			spin.to = turn()
-			if spin.step(p.Now(), spin.to) && inSight(p, r) {
+			if spin.step(p.Now(), spin.to) && seen.Peek() {
 				p.AnimationFrame()
 			}
 			// Where the record turns: at the right, in its sleeve's stack.
@@ -138,16 +139,21 @@ func (a *app) dailyCard(back func() bool) {
 				p.Clip(r, dailyRadius, func() { p.RichText(r.X+dailyPadX+300, r.Y+r.H*0.22, 0, day) })
 			}
 		})
-		redrawn(ground, func() {
-			turn()
-			showStack()
-			showDay()
-			backdrop(art())
-			deep.Get()
-			rich.Get()
-			glow.Get()
-			out.Get()
-			sweep.Get()
+		type look struct {
+			seen, stack bool
+			day         int
+			turn        float64
+			blurred     *ui.Bitmap
+			colors      [3]s.Color
+			out, sweep  float32
+		}
+		redrawnAs(ground, func() look {
+			l := look{seen: seen.Get(), stack: showStack(), turn: turn(), blurred: backdrop(art()),
+				colors: [3]s.Color{deep.Get(), rich.Get(), glow.Get()}, out: out.Get(), sweep: sweep.Get()}
+			if showDay() {
+				l.day = c.Now().Day()
+			}
+			return l
 		})
 		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Padding(0, dailyPadX), s.Gap(28), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(6)).Children(func() {
@@ -255,17 +261,18 @@ func (a *app) pickMark(num string, numColor s.Color, size float32, hovered, curr
 			switch {
 			case m.current && m.playing && !m.hovered:
 				bars := ui.Box().Style(s.Width(size*0.48), s.Height(size*0.42))
+				seen := inSight(bars)
 				bars.Draw(func(p *ui.Painter, r ui.Rect) {
 					lv, live := a.pl.Levels()
 					a.pickBars.step(p.Now(), lv, live)
 					drawBars(winPainter{p}, r, &a.pickBars, 3, white, 2)
-					if (live || a.pickBars.group(0, player.Bands) > 0.01) && inSight(p, r) {
+					if (live || a.pickBars.group(0, player.Bands) > 0.01) && seen.Peek() {
 						p.AnimationFrameRate(dailyRate)
 					}
 				})
 				// Fallen flat while the song loads, they ask for no frames:
 				// the sound coming in has them drawn again.
-				redrawn(bars, func() { a.pl.Current() })
+				redrawnAs(bars, func() barsLook { return a.barsLook(seen) })
 			case m.current && m.playing:
 				ui.Icon(iconPause).Style(square(icon))
 			case m.current || m.hovered:
@@ -276,6 +283,23 @@ func (a *app) pickMark(num string, numColor s.Color, size float32, hovered, curr
 			}
 		})
 	})
+}
+
+// barsLook is what has the bars of a card of the calendar drawn again, but
+// for the sound, for which they ask for frames.
+type barsLook struct {
+	seen, live bool
+	song       music.TrackKey
+	ink        s.Color
+}
+
+func (a *app) barsLook(seen ui.Reader[bool]) barsLook {
+	_, live := a.pl.Levels()
+	l := barsLook{seen: seen.Get(), live: live, ink: a.pal.accent}
+	if tr := a.pl.Current(); tr != nil {
+		l.song = tr.Key()
+	}
+	return l
 }
 
 // dailyColors returns the card's colors for the day's first cover: a deep
@@ -436,15 +460,16 @@ func (a *app) dailyPlayButton(songs func() []music.Track, ours, playing func() b
 	b.Children(func() {
 		when(func() bool { return playing() && !over.Get() }, func() {
 			bars := ui.Box().Style(s.Width(14), s.Height(13))
+			seen := inSight(bars)
 			bars.Draw(func(p *ui.Painter, r ui.Rect) {
 				lv, live := a.pl.Levels()
 				a.dailyBars.step(p.Now(), lv, live)
 				drawBars(winPainter{p}, r, &a.dailyBars, 4, a.pal.accent, 2.5)
-				if (live || a.dailyBars.group(0, player.Bands) > 0.01) && inSight(p, r) {
+				if (live || a.dailyBars.group(0, player.Bands) > 0.01) && seen.Peek() {
 					p.AnimationFrameRate(dailyRate)
 				}
 			})
-			redrawn(bars, func() { a.pl.Current() })
+			redrawnAs(bars, func() barsLook { return a.barsLook(seen) })
 		}, func() {
 			ui.Icon(func() *ui.SVG {
 				if playing() {
@@ -528,22 +553,24 @@ func (a *app) dailyStack(fanned func() bool, out func() float32, turn func() flo
 		label := now(func() *ui.Bitmap { return bitmap(a.art.get(sizedImage(cover(0), 240), false)) })
 		record := ui.Box().Style(s.Position(s.Absolute), s.Left(func() float32 { return mid + recordOut(out()) - recordSize/2 }), s.Top((sleeveSize-recordSize)/2),
 			square(recordSize), s.Radius(recordSize/2), s.Shadow(s.BoxShadow{Y: 8, Blur: 20, Spread: -4, Color: s.RGBA(0, 0, 0, 0.5)}))
+		seen := inSight(record)
 		record.Draw(func(p *ui.Painter, r ui.Rect) {
 			// It turns in its own frames too: those of the backdrop alone
 			// left it as it was painted once the pointer rested, and it
 			// stepped on as the view built again (a viewer, 1.3.1).
 			spin := &a.dailySpin
-			if spin.step(p.Now(), spin.to) && inSight(p, r) {
+			if spin.step(p.Now(), spin.to) && seen.Peek() {
 				p.AnimationFrame()
 			}
 			drawRecord(p, r, label(), float32(spin.angle))
 		})
-		redrawn(record, func() {
+		type look struct {
+			seen, playing bool
 			// The backdrop sets the speed it turns at.
-			turn()
-			label()
-			a.pl.Playing()
-		})
+			turn  float64
+			label *ui.Bitmap
+		}
+		redrawnAs(record, func() look { return look{seen.Get(), a.pl.Playing(), turn(), label()} })
 		// The sleeve.
 		ui.Box().Style(s.Position(s.Absolute), s.Left(sleeveLeft), s.Top(0), square(sleeveSize), s.Radius(14),
 			s.Shadow(s.BoxShadow{Y: 16, Blur: 30, Spread: -8, Color: s.RGBA(0, 0, 0, 0.5)}),
@@ -651,7 +678,10 @@ func (a *app) dailyPage() {
 	})
 }
 
-// inSight reports whether any of r, what p draws, shows. An element scrolled
-// away is still drawn once it asked for a frame, and asked for the next: the
-// home page went on at the display's rate with its calendar out of view.
-func inSight(p *ui.Painter, r ui.Rect) bool { return !p.Visible().Intersect(r).Empty() }
+// inSight tells whether any of el shows, for a drawing that asks for frames
+// only then, and is drawn again as it comes back (redrawn). An element
+// scrolled away is still drawn once it asked for a frame, and asked for the
+// next: the home page went on at the display's rate with its calendar out of
+// view. Its Painter does not know: a page of the calendar draws into its
+// bitmap, where all of it shows.
+func inSight(el ui.Element) ui.Reader[bool] { return el.InView(ui.InViewOptions{}) }

@@ -204,6 +204,18 @@ func redrawn(el ui.Element, reads func()) {
 	})
 }
 
+// redrawnAs is redrawn for a drawing that what reads gives says in full: it
+// is drawn again only as that comes out different, not at each event the
+// window handled. What draws into a bitmap (Element.Cache) takes this one, or
+// the pointer moving anywhere has the bitmap made anew.
+func redrawnAs[K comparable](el ui.Element, reads func() K) {
+	is := ui.NewMemo(now(reads))
+	ui.Effect(func() {
+		is.Get()
+		el.Repaint()
+	})
+}
+
 // panicStub marks a function not written yet for this engine.
 func panicStub() {}
 

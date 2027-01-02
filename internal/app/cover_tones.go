@@ -16,7 +16,7 @@ type coverTones [6]style.Color
 func tonesOf(tint style.Color) (out coverTones) {
 	top, foot := backdropColors(tint)
 	for i := range out {
-		out[i] = top.MixOklab(foot, float32(i)/float32(len(out)-1))
+		out[i] = mixOklab(top, foot, float32(i)/float32(len(out)-1))
 	}
 	return out
 }

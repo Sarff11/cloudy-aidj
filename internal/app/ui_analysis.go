@@ -511,9 +511,15 @@ func (a *app) analysisView(tr func() *music.Track, accent func() style.Color, ca
 	at := func(x, y, w, h float32) style.Attr {
 		return style.Of(style.Position(style.Absolute), style.Left(S(x)), style.Top(S(y)), style.Width(S(w)), style.Height(S(h)))
 	}
-	// The progress's row: the buttons, the time, the bar, the time.
-	const ctlW = 150
-	barX := float32(anTextX + ctlW + 58)
+	// The progress's row: the buttons, the time, the bar, the time. The
+	// buttons' rings and the times' type go no smaller than they are read
+	// and pressed at, so in a small window they take more than their share,
+	// and the bar what is left: the next button lay over the time (#998).
+	icon := max(25*fl, S(25))
+	prevW, playW := icon*0.85+16, icon*1.15+16 // as roundButton has them
+	rowEnd := S(anTextX + textW)
+	timeX := S(anTextX) + max(S(150), 2*prevW+playW+2*S(2)-8)
+	timeW := 58 * max(fl, s)
 	ui.Box().Key("an").Style(style.Position(style.Absolute), style.Left(x0), style.Top(y0), style.Width(S(W)), style.Height(S(tall))).Children(func() {
 		// The top card, the record half out of its sleeve over it, the cover.
 		info := ui.Box().Key("an-info").Style(at(0, anInfoY, W, anInfoH))
@@ -525,17 +531,17 @@ func (a *app) analysisView(tr func() *music.Track, accent func() style.Color, ca
 			}
 			// The times either side of the progress, and the little
 			// spectrum under it.
-			ty := r.Y + S(262) - S(9)
 			clockAt := func(x float32, d time.Duration, right bool) {
 				t := spanOf(clock(d), max(13*fl, S(13)), white.Alpha(0.6), style.FontWeight(500), style.FontFeatures("tnum"))
+				tw, th := winPainter{p}.MeasureText(timeW, t)
 				if right {
-					tw, _ := winPainter{p}.MeasureText(S(80), t)
 					x -= tw
 				}
-				p.RichText(x, ty, S(80), t)
+				// On the buttons' middle, however tall the font's lines are.
+				p.RichText(x, r.Y+S(262)-th/2, timeW, t)
 			}
-			clockAt(r.X+S(anTextX+ctlW), pl.Position(), false)
-			clockAt(r.X+S(anTextX+textW), pl.Duration(), true)
+			clockAt(r.X+timeX, pl.Position(), false)
+			clockAt(r.X+rowEnd, pl.Duration(), true)
 			anMiniSpectrum(p, ui.Rect{X: r.X + S(anTextX), Y: r.Y + S(298), W: S(textW), H: S(40)}, st, s)
 			if pl.Playing() {
 				// The clock again when its second turns.
@@ -646,10 +652,7 @@ func (a *app) analysisView(tr func() *music.Track, accent func() style.Color, ca
 		})
 		// The buttons: the song before, play, the next. Calm, they fade, as
 		// Now Playing's controls do; the progress stays.
-		// No wider than the room left of the time: larger, the buttons ran
-		// over it (#98).
-		icon := min(max(25*fl, S(25)), S(ctlW)/3.6)
-		transport := ui.Row().Key("an-transport").Style(style.Position(style.Absolute), style.Left(S(anTextX-8)), style.Top(S(anInfoY+262)-icon), style.Height(2*icon),
+		transport := ui.Row().Key("an-transport").Style(style.Position(style.Absolute), style.Left(S(anTextX)-8), style.Top(S(anInfoY+262)-icon), style.Height(2*icon),
 			style.Gap(S(2)), style.Align(style.Center), ui.LiveOpacity(func() float32 { return 1 - npCalmFade(calm()) }))
 		transport.Children(func() {
 			iconButton(iconPrev, icon*0.85, white.Alpha(0.85), "上一首").Key("an-prev").OnClick(pl.Prev)
@@ -659,8 +662,8 @@ func (a *app) analysisView(tr func() *music.Track, accent func() style.Color, ca
 		calmed := now(calm)
 		ui.Effect(func() { transport.PassThrough(npCalmFade(calmed()) > 0.5) })
 		// Where it is: a bar to seek on, between the times painted on the
-		// card.
-		ui.Box().Key("an-progress").Style(style.Position(style.Absolute), style.Left(S(barX)), style.Top(S(anInfoY+262-8)), style.Width(S(anTextX+textW-58)-S(barX)), style.Height(S(16))).Children(func() {
+		// card, in the middle of its box, as the buttons are of theirs.
+		ui.Box().Key("an-progress").Style(style.Position(style.Absolute), style.Left(timeX+timeW), style.Top(S(anInfoY+262-8)), style.Width(rowEnd-timeX-2*timeW), style.Height(S(16)), style.Justify(style.Center)).Children(func() {
 			a.scrubber(&a.anScrub, just(white.Alpha(0.2)), accent, just(style.Transparent), S(3)).Key("an-scrub")
 		})
 		// The analysis.

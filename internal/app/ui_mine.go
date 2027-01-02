@@ -554,7 +554,7 @@ func (a *app) minePage(d *userData) {
 			default:
 				ui.Column().Style(s.Padding(40, 0), s.Gap(12), s.Align(s.Center)).Children(func() {
 					ui.Text(now(func() string { return a.myAlbumsErr })).Style(s.FontSize(13), s.TextColor(pal.muted))
-					ui.Button("重试").OnClick(a.loadMyAlbums)
+					a.retryButton("重试", a.loadMyAlbums)
 				})
 			}
 		})
@@ -631,7 +631,7 @@ func (a *app) minePlaylistCard(pl *music.Playlist, mine bool) {
 	})
 	switch {
 	case mine && !pl.Fixed:
-		a.contextMenu(card, false, func() [][]menuAction { return a.playlistMenu(pl) }, a.playlistDetailsHead(ref, pl))
+		a.contextMenu(card, false, func() [][]menuAction { return a.playlistMenu(pl, false) }, a.playlistDetailsHead(ref, pl))
 	case !mine:
 		a.contextMenu(card, false, func() [][]menuAction {
 			return [][]menuAction{{{label: "取消收藏", icon: iconX, do: func() { a.toggleSaved(ref, *pl) }}, a.shareAction(pl)}}

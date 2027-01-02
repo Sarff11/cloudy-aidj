@@ -701,6 +701,10 @@ func asError(code, message string) error {
 		return music.ErrPublishPending
 	case "cloudFull":
 		return music.ErrCloudFull
+	// The NetEase plugin up to 0.1.6 throws the words alone, without a code,
+	// in English or as its Chinese has them.
+	case "inPlaylist", "This song is already in the playlist", "歌曲已在歌单中":
+		return music.ErrInPlaylist
 	case "format":
 		return &music.FormatError{Type: message}
 	default:

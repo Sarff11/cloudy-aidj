@@ -40,6 +40,9 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 		if len(next) > 0 {
 			groups = append([][]menuAction{next}, groups...)
 		}
+		if lists := a.playlistActions(t, pid); len(lists) > 0 {
+			groups = append(groups, lists)
+		}
 		return a.withCoverAction(groups, t)
 	}
 	song := *t
@@ -155,7 +158,7 @@ func (a *app) nextActions(song music.Track) []menuAction {
 // togetherAction is 一起听 in the menu of song: it opens the panel, to
 // listen to song with a friend, or, in a room, to see it.
 func (a *app) togetherAction(song music.Track) menuAction {
-	act := menuAction{label: "一起听…", icon: iconTogether, do: func() { a.openTogether(&song) }}
+	act := menuAction{label: "一起听", icon: iconTogether, do: func() { a.openTogether(&song) }}
 	if t := &a.together; t.in {
 		act.label, act.note = "一起听", "等对方加入"
 		if t.room.Connected {

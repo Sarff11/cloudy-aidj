@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,9 +38,16 @@ func forgetWebPages() error {
 	return mygo.Cookies.Clear()
 }
 
+// webSignInQuestion asks whether the plugin id may have the session of site,
+// from the page of it that opens. It calls itself name, which any may take.
+func webSignInQuestion(id, name, site, page string) question {
+	return question{title: "允许“" + name + "”读取 " + site + " 的 Cookie？",
+		detail: "插件 " + id + " 要打开 " + page + " 让你登录。登录后的会话会交给这个插件，窗口关闭后网页不再保留登录。", action: "允许"}
+}
+
 // pluginWebSignIn shows a page to sign in on, with nobody signed in, and
 // answers its cookies.
-func pluginWebSignIn(o plugin.WebSignIn) (string, error) {
+func (a *app) pluginWebSignIn(o plugin.WebSignIn) (string, error) {
 	if !mygo.WebViewAvailable() {
 		return "", music.ErrUnsupported
 	}
@@ -54,7 +62,7 @@ func pluginWebSignIn(o plugin.WebSignIn) (string, error) {
 	if !webSignIns.TryLock() {
 		return "", errWebSignInBusy
 	}
-	opened := false
+	name, opened := cmp.Or(o.Name, o.Plugin), false
 	defer func() {
 		if !opened {
 			webSignIns.Unlock()
@@ -68,16 +76,7 @@ func pluginWebSignIn(o plugin.WebSignIn) (string, error) {
 			}
 		}()
 	}()
-	result, err := mygo.Dialog.Message(mygo.MessageOptions{
-		Title:   "插件网页登录",
-		Message: fmt.Sprintf("允许插件 %s 读取 %s 的登录 Cookie？", o.Plugin, site.Host),
-		Detail:  "将打开 " + page.Host + "。登录后的会话会交给这个插件，窗口关闭后网页不再保留登录。",
-		Buttons: []string{"取消", "允许"},
-	})
-	if err != nil {
-		return "", err
-	}
-	if result.Button != 1 {
+	if !a.confirm(webSignInQuestion(o.Plugin, name, site.Host, page.Host), o.Done) {
 		return "", errWebSignInClosed
 	}
 	select {
@@ -89,7 +88,7 @@ func pluginWebSignIn(o plugin.WebSignIn) (string, error) {
 		return "", err
 	}
 	opened = true
-	w := mygo.NewWindow(mygo.WindowOptions{Title: o.Plugin + " · 登录", URL: o.URL, Width: 520, Height: 720, Page: mygo.PageOptions{UserAgent: o.UserAgent}})
+	w := mygo.NewWindow(mygo.WindowOptions{Title: name + " · 登录", URL: o.URL, Width: 520, Height: 720, Page: mygo.PageOptions{UserAgent: o.UserAgent}})
 	if w == nil {
 		return "", errWebSignInClosed
 	}

@@ -25,13 +25,18 @@ func (m PlayMode) Name() string {
 }
 
 // Mode returns the mode the shuffle and the repeat make.
-func (p *Player) Mode() PlayMode {
+func (p *Player) Mode() PlayMode { return modeOf(p.shuffle, p.repeat) }
+
+// Mode returns the mode the session was left in.
+func (s Session) Mode() PlayMode { return modeOf(s.Shuffle, s.Repeat%3) }
+
+func modeOf(shuffle bool, repeat RepeatMode) PlayMode {
 	switch {
-	case p.repeat == RepeatOne:
+	case repeat == RepeatOne:
 		return ModeOne
-	case p.shuffle:
+	case shuffle:
 		return ModeShuffle
-	case p.repeat == RepeatAll:
+	case repeat == RepeatAll:
 		return ModeLoop
 	}
 	return ModeOrder

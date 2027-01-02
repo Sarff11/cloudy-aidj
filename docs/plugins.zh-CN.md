@@ -357,7 +357,7 @@ Cloudy 调用 `cloudy.<组>.<函数>`，同样传一个对象。下面是版本 
   - `unavailable`：跳过这首歌；`unsupported`：插件没实现这个操作。
   - 播放地址为空就是 `noStream`，Cloudy 会重试。`format` 要在 `message` 里写音频类型。
   - `refused`：服务拒绝了请求并给出了原因（比如喜欢列表满了、评论不让发），`message` 就是那个原因，会原样显示给用户。
-  - `rateLimited`：被限流；`sendRejected`：消息被拒；`roomEnded`：房间已关闭；`roomSignIn`：登录过期导致房间结束（同时匹配 `music.ErrRoomEnded` 和 `music.ErrSignIn`）；`multiRoom`：邀请进的是更大的房间；`cloudFull`：云盘满了。这些代码对应固定的宿主错误。其他错误的 `message` 要向用户讲清楚出了什么问题。
+  - `rateLimited`：被限流；`sendRejected`：消息被拒；`roomEnded`：房间已关闭；`roomSignIn`：登录过期导致房间结束（同时匹配 `music.ErrRoomEnded` 和 `music.ErrSignIn`）；`multiRoom`：邀请进的是更大的房间；`cloudFull`：云盘满了；`inPlaylist`：要添加的歌都已经在歌单里。这些代码对应固定的宿主错误。其他错误的 `message` 要向用户讲清楚出了什么问题。
 - **听歌上报**用成对的 `start` 和 `end`，切得很快的歌也要配对。
 - **音质 ID** 里 `lossless`、`hires` 和 `jymaster` 表示无损。
 - **播放地址不保存**：Cloudy 从不保存 `url` 或 `headers`，需要时会重新请求。

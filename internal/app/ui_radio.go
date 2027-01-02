@@ -427,15 +427,29 @@ func (a *app) fmCard() {
 		return backdrop(a.art.get(sizedImage(t.Album.ImageURL, 600), true))
 	}))
 	in := nArtIn(func() bool { return pic.Get() != nil })
+	// With no cover of its own the card takes the page's color and the cover
+	// playing's, as the calendar's pages do.
+	shade := func(of func(deep, rich s.Color) s.Color) *ui.AnimatedColor {
+		return inkTo(func() s.Color {
+			deep, rich, _ := deckColors(a.npArt, a.pageTone())
+			return of(deep, rich)
+		}, ui.Animation{Duration: 600 * time.Millisecond})
+	}
+	deep := shade(func(deep, _ s.Color) s.Color { return deep })
+	rich := shade(func(_, rich s.Color) s.Color { return rich })
 	card := ui.Box().Style(s.Height(func() float32 { return a.fmCoverSize() + 88 }), s.Radius(26), s.Background(s.Hex("#232328")), s.TextColor(white),
 		s.Shadow(s.BoxShadow{Y: 18, Blur: 44, Spread: -16, Color: pal.cardShade}))
 	card.Children(func() {
 		ui.Show(func() bool { return in.Get() < 1 }, func() {
-			ui.Box().PassThrough(true).Style(fills, s.Radius(26),
-				ui.GradientFill(ui.LinearGradient{Angle: 135, Oklab: true, From: s.Oklch(0.42, 0.14, 20), To: s.Oklch(0.3, 0.1, 300)}))
+			ground := ui.Box().PassThrough(true).Style(fills)
+			ground.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.FillGradient(r, ui.LinearGradient{Angle: 135, Oklab: true, From: rich.Get(), To: deep.Get()}, 26)
+			})
+			redrawn(ground, func() { rich.Get(); deep.Get() })
 		})
 		artImage(pic.Get, 26, in)
-		ui.Box().PassThrough(true).Style(fills, s.Radius(26),
+		// Over the cover only: the ground is deep enough for white as it is.
+		ui.Box().PassThrough(true).Style(fills, s.Radius(26), ui.LiveOpacity(in),
 			ui.GradientFill(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
 				{Color: s.RGBA(0, 0, 0, 0.35), At: 0},
 				{Color: s.RGBA(0, 0, 0, 0.1), At: 1},
