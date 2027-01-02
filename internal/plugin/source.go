@@ -53,13 +53,17 @@ func (p *Plugin) Ext() *music.Ext { return &p.ext }
 // its network, which showing it, or opening it, would reach for.
 func webAddress(address string) string {
 	if strings.HasPrefix(address, "//") {
-		return "https:" + address
+		address = "https:" + address
 	}
 	scheme, rest, _ := strings.Cut(address, "://")
-	if rest != "" && (strings.EqualFold(scheme, "https") || strings.EqualFold(scheme, "http")) {
-		return address
+	if rest == "" || (!strings.EqualFold(scheme, "https") && !strings.EqualFold(scheme, "http")) {
+		return ""
 	}
-	return ""
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" || u.Hostname() == "" {
+		return ""
+	}
+	return address
 }
 
 // Albums may themselves contain tracks. Walk typed answers so plugin-owned
@@ -585,6 +589,116 @@ func (s companion) Intros(ctx context.Context, ids []string) (map[string]*music.
 	return result[map[string]*music.DJIntro](ctx, s.Plugin, "cloudy.companion.intros", args{"ids": ids}.withExtras(ctx, ids))
 }
 
+type extras struct{ p *Plugin }
+
+var _ music.Extras = extras{}
+
+func (s extras) SimilarSongs(ctx context.Context, id string, limit int) ([]music.Track, error) {
+	a := args{"id": id}
+	if limit > 0 {
+		a["limit"] = limit
+	}
+	return result[[]music.Track](ctx, s.p, "cloudy.extras.similarSongs", a)
+}
+
+func (s extras) CloudMatch(ctx context.Context, fileID, targetID string) error {
+	out, err := result[struct {
+		OK bool `json:"ok"`
+	}](ctx, s.p, "cloudy.extras.cloudMatch", args{"fileId": fileID, "targetId": targetID})
+	if err != nil {
+		return err
+	}
+	if !out.OK {
+		return errors.New("cloud match failed")
+	}
+	return nil
+}
+
+func (s extras) ResolveLink(ctx context.Context, text string) (*music.ResolvedLink, error) {
+	out, err := result[*music.ResolvedLink](ctx, s.p, "cloudy.extras.resolveLink", args{"text": text})
+	if err != nil || out == nil {
+		return nil, err
+	}
+	out.Kind = strings.TrimSpace(out.Kind)
+	out.ID = strings.TrimSpace(out.ID)
+	switch out.Kind {
+	case music.LinkTrack, music.LinkPlaylist, music.LinkAlbum, music.LinkArtist,
+		music.LinkShow, music.LinkEpisode, music.LinkUser:
+	default:
+		return nil, nil
+	}
+	if out.ID == "" {
+		return nil, nil
+	}
+	out.URL = webAddress(out.URL)
+	return out, nil
+}
+
+func (s extras) SortedComments(ctx context.Context, thread, sort string, pageNo, pageSize int, cursor string) (*music.SortedCommentPage, error) {
+	a := args{"thread": thread, "sort": sort, "pageNo": pageNo, "pageSize": pageSize}
+	if cursor != "" {
+		a["cursor"] = cursor
+	}
+	return result[*music.SortedCommentPage](ctx, s.p, "cloudy.extras.sortedComments", a)
+}
+
+func (s extras) ListeningCount(ctx context.Context, id string) (*music.ListeningCount, error) {
+	return result[*music.ListeningCount](ctx, s.p, "cloudy.extras.listeningCount", args{"id": id})
+}
+
+func (s extras) NewSongs(ctx context.Context, area, limit int) ([]music.Track, error) {
+	a := args{"area": area}
+	if limit > 0 {
+		a["limit"] = limit
+	}
+	return result[[]music.Track](ctx, s.p, "cloudy.extras.newSongs", a)
+}
+
+func (s extras) NewAlbums(ctx context.Context, area string, limit, offset int) (*music.NewAlbumsPage, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	a := args{"offset": offset}
+	if area != "" {
+		a["area"] = area
+	}
+	if limit > 0 {
+		a["limit"] = limit
+	}
+	return result[*music.NewAlbumsPage](ctx, s.p, "cloudy.extras.newAlbums", a)
+}
+
+func (s extras) PlaylistTags(ctx context.Context) (*music.PlaylistTagCatalog, error) {
+	return result[*music.PlaylistTagCatalog](ctx, s.p, "cloudy.extras.playlistTags", args{})
+}
+
+func (s extras) HighQualityByTag(ctx context.Context, tag string, limit int, before int64) (*music.HighQualityPage, error) {
+	a := args{}
+	if tag != "" {
+		a["tag"] = tag
+	}
+	if limit > 0 {
+		a["limit"] = limit
+	}
+	if before > 0 {
+		a["before"] = before
+	}
+	return result[*music.HighQualityPage](ctx, s.p, "cloudy.extras.highQualityByTag", a)
+}
+
+func (s extras) MVURL(ctx context.Context, id string) (*music.TrackMV, error) {
+	out, err := result[*music.TrackMV](ctx, s.p, "cloudy.extras.mvUrl", args{"id": id})
+	if err != nil || out == nil {
+		return nil, err
+	}
+	out.URL = webAddress(out.URL)
+	out.CoverURL = webAddress(out.CoverURL)
+	if out.URL == "" {
+		return nil, nil
+	}
+	return out, nil
+}
+
 func (s recognize) Match(ctx context.Context, pcm []float32, rate int) ([]music.Recognized, error) {
 	if slices.Contains(s.manifest.Cloudy.Services, "fingerprintNCM1") {
 		params, err := s.fingerprint(ctx, pcm, rate)
@@ -665,6 +779,7 @@ func (p *Plugin) initGroups() {
 		{music.ExtTogether, func() { p.ext.Together = together{p} }},
 		{music.ExtRecognize, func() { p.ext.Recognize = recognize{p} }},
 		{music.ExtCompanion, func() { p.ext.Companion = companion{p} }},
+		{music.ExtExtras, func() { p.ext.Extras = extras{p} }},
 	} {
 		if p.manifest.Cloudy.Extensions[g.name] == 1 {
 			p.groups[g.name] = 1

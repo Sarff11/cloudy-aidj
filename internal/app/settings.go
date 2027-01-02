@@ -485,6 +485,9 @@ type settings struct {
 	// PlayOnStart plays the queue of last time on from where it was left as
 	// Cloudy starts, rather than leave it paused.
 	PlayOnStart bool `json:"playOnStart,omitempty"`
+	// AutoSimilarContinue appends and advances to similar tracks when a
+	// normal ordered queue reaches its end.
+	AutoSimilarContinue bool `json:"autoSimilarContinue,omitempty"`
 	// CloseQuits quits the app as its window is closed, rather than hiding
 	// it to the tray with the music playing on.
 	CloseQuits bool `json:"closeQuits,omitempty"`

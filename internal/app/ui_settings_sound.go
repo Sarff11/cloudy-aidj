@@ -669,6 +669,9 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		k.row("标出副歌", "在进度条上用浅色标出副歌，鼠标停在上面显示时间。没有标出的歌，按歌词里重复的段落推测", func() {
 			k.toggle("chorus-marks", "在进度条上标出副歌", &s.ChorusMarks, false, nil)
 		})
+		k.row("播完自动相似续播", "顺序播放到列表最后一首结束后，自动追加并继续播放相似歌曲", func() {
+			k.toggle("auto-similar-continue", "播完自动相似续播", &s.AutoSimilarContinue, false, nil)
+		})
 		if a.showsPlugins() {
 			k.row("灰歌自动换源播放", "当前音源无版权或无法播放时，自动从其他已启用的音源匹配并播放替代音轨", func() {
 				k.toggle("source-fallback", "灰歌自动换源播放", &s.SourceFallback, false, func() {

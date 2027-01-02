@@ -86,19 +86,7 @@ func (a *app) drawComments(l commentDrawerLook) {
 			ui.Spacer()
 			// The best, or the latest: once there are best ones to
 			// choose, the switch fades in.
-			cs := l.cs
-			when(cs.choosable, func() {
-				views := ui.Box().Style(s.Margin(0, 6, 0, 0))
-				a.enters(views, came{fade: true}, motionFade)
-				views.Children(func() {
-					a.segmented(func() int {
-						if cs.showsNewest() {
-							return 1
-						}
-						return 0
-					}, func(i int) { cs.showNewest(i == 1) }, commentViews...)
-				})
-			})
+			a.commentSortBar(l.cs)
 			iconButton(iconX, 16, ink.Alpha(0.75), "收起评论").OnClick(l.close)
 		})
 		if l.about != nil {

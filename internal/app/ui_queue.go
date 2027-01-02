@@ -59,6 +59,27 @@ func (a *app) queueRows(look queueLook, rowH, coverSize float32) {
 			// open in a drawer under the head, not a menu: over the queue's
 			// pane a menu's press closed the pane, and the menu with it,
 			// before it chose.
+			iconButton(iconRadio, 14, now(func() s.Color {
+				if a.settings.AutoSimilarContinue {
+					return pal.accent
+				}
+				return look.text
+			}), "播完自动相似续播").Style(square(28), s.When(now(func() bool { return a.settings.AutoSimilarContinue }), s.Background(look.hover))).
+				Tooltip(now(func() string {
+					if a.settings.AutoSimilarContinue {
+						return "播完自动相似续播：已开启"
+					}
+					return "播完自动相似续播：已关闭"
+				})).
+				OnClick(func() {
+					a.settings.AutoSimilarContinue = !a.settings.AutoSimilarContinue
+					a.changed()
+					if a.settings.AutoSimilarContinue {
+						a.say("auto-similar", "已开启播完自动相似续播")
+					} else {
+						a.say("auto-similar", "已关闭播完自动相似续播")
+					}
+				})
 			iconButton(iconPlus, 14, look.text, "添加歌单到播放列表").Style(square(28), s.When(now(func() bool { return a.queueAdding }), s.Background(look.hover))).
 				OnClick(func() {
 					if a.profile == nil {

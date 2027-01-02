@@ -743,6 +743,7 @@ func (a *app) npControls(v *npView) []ui.Element {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				when(a.aidjOverlayActive, a.djVoiceBadge)
 				when(func() bool { return v.tr().IsEpisode() }, a.speedButton, func() { a.qualityBadge(v.accent) })
+				a.listeningCountBadge(v.tr, v.accent)
 			})
 			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End)).Children(func() {
 				ui.Text(func() string {
@@ -941,6 +942,10 @@ func qualityTier(st *player.Stream, rate, bits int) string {
 		return ""
 	case st.Level == "jymaster":
 		return "超清母带"
+	case st.Level == "jyeffect":
+		return "高清臻音"
+	case st.Level == "sky":
+		return "沉浸环绕声"
 	case st.Level == "hires" || bits == 1:
 		return "Hi-Res"
 	case !music.Lossless(st.Level) || rate <= 0:
@@ -1279,7 +1284,11 @@ func (a *app) lyricLineMenu(el ui.Element, l lyrics.Line) {
 		if strings.TrimSpace(l.Translation) != "" {
 			items = append(items, copies("复制原文和翻译", l.Text+"\n"+l.Translation))
 		}
-		return [][]menuAction{items}
+		groups := [][]menuAction{items}
+		if a.canOpenLyricCard() {
+			groups = append(groups, []menuAction{{label: "生成歌词卡片", icon: iconImage, do: a.openLyricCard}})
+		}
+		return groups
 	}, nil)
 }
 

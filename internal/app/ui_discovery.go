@@ -158,8 +158,12 @@ func (a *app) playlistFilterAnswered(gen, filter int, data *playlistBrowseData, 
 
 // recommendedPlaylists changes only the grid below the category menu.
 func (a *app) recommendedPlaylists() {
-	a.section("推荐歌单")
+	ui.Row().Style(s.Margin(34, 0, 14, 0), s.Align(s.Center), s.Gap(12)).Children(func() {
+		ui.Text("推荐歌单").Style(s.FontSize(19), s.FontWeight(700), s.LetterSpacing(-0.3))
+		a.plazaToggleButton()
+	})
 	a.playlistFilterMenu()
+	a.playlistPlazaSection()
 	// The category shown is asked for, if it has not been.
 	follow(func() bool { return a.playlistFilter != 0 && a.filteredPlaylists[a.playlistFilter] == nil }, func(unasked, _ bool) {
 		if unasked {

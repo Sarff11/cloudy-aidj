@@ -110,6 +110,9 @@ func (a *app) search(q string) {
 	if q == "" {
 		return
 	}
+	if a.tryOpenShareLink(q) {
+		return
+	}
 	kind := a.searched.kind
 	if kind == "" {
 		kind = music.SearchTracks

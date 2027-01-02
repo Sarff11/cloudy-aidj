@@ -36,6 +36,7 @@ type Ext struct {
 	Messages   Messages
 	Together   Together
 	Companion  Companion
+	Extras     Extras
 
 	// ScrobbleEndOnly skips Start and reports only plays that ended or reached 30 seconds.
 	ScrobbleEndOnly bool
@@ -58,6 +59,7 @@ const (
 	ExtMessages   = "messages"
 	ExtTogether   = "together"
 	ExtCompanion  = "companion"
+	ExtExtras     = "extras"
 )
 
 // Membership is the listener's account beyond signing in.
@@ -818,4 +820,96 @@ type RoomTotals struct {
 	Seconds    int64 `json:"seconds"`
 	AllSongs   int64 `json:"allSongs"`
 	AllSeconds int64 `json:"allSeconds"`
+}
+
+// Link kinds returned by Extras.ResolveLink.
+const (
+	LinkTrack    = "track"
+	LinkPlaylist = "playlist"
+	LinkAlbum    = "album"
+	LinkArtist   = "artist"
+	LinkShow     = "show"
+	LinkEpisode  = "episode"
+	LinkUser     = "user"
+)
+
+// Comment sort orders accepted by Extras.SortedComments.
+const (
+	CommentSortRecommend = "recommend"
+	CommentSortHot       = "hot"
+	CommentSortLatest    = "latest"
+)
+
+// Extras provides optional source enhancements beyond the core extension groups:
+// similar songs, cloud-drive song matching, share-link resolution, sorted comments,
+// live listening counts, new releases, playlist tag catalogs, and track MVs.
+type Extras interface {
+	SimilarSongs(ctx context.Context, id string, limit int) ([]Track, error)
+	CloudMatch(ctx context.Context, fileID, targetID string) error
+	ResolveLink(ctx context.Context, text string) (*ResolvedLink, error)
+	SortedComments(ctx context.Context, thread, sort string, pageNo, pageSize int, cursor string) (*SortedCommentPage, error)
+	ListeningCount(ctx context.Context, id string) (*ListeningCount, error)
+	NewSongs(ctx context.Context, area, limit int) ([]Track, error)
+	NewAlbums(ctx context.Context, area string, limit, offset int) (*NewAlbumsPage, error)
+	PlaylistTags(ctx context.Context) (*PlaylistTagCatalog, error)
+	HighQualityByTag(ctx context.Context, tag string, limit int, before int64) (*HighQualityPage, error)
+	MVURL(ctx context.Context, id string) (*TrackMV, error)
+}
+
+// ResolvedLink is a music resource identified from a shared URL or text.
+type ResolvedLink struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	URL  string `json:"url,omitempty"`
+}
+
+// SortedCommentPage is a page of comments ordered by recommend, hot, or latest.
+type SortedCommentPage struct {
+	Comments []Comment `json:"comments,omitempty"`
+	Total    int       `json:"total,omitempty"`
+	More     bool      `json:"more,omitempty"`
+	Cursor   string    `json:"cursor,omitempty"`
+}
+
+// ListeningCount reports how many listeners are currently playing a track.
+type ListeningCount struct {
+	Count int    `json:"count"`
+	Text  string `json:"text,omitempty"`
+}
+
+// NewAlbumsPage is a page of newly released albums.
+type NewAlbumsPage struct {
+	Albums []Album `json:"albums,omitempty"`
+	Total  int     `json:"total,omitempty"`
+	More   bool    `json:"more,omitempty"`
+}
+
+// PlaylistTagGroup is one category of playlist tags.
+type PlaylistTagGroup struct {
+	Name string   `json:"name"`
+	Tags []string `json:"tags,omitempty"`
+}
+
+// PlaylistTagCatalog lists playlist plaza categories and high-quality tags.
+type PlaylistTagCatalog struct {
+	Categories      []PlaylistTagGroup `json:"categories,omitempty"`
+	HighQualityTags []string           `json:"highQualityTags,omitempty"`
+}
+
+// HighQualityPage is a cursor-paginated page of high-quality playlists.
+type HighQualityPage struct {
+	Playlists []Playlist `json:"playlists,omitempty"`
+	More      bool       `json:"more,omitempty"`
+	LastTime  int64      `json:"lastTime,omitempty"`
+}
+
+// TrackMV describes a playable music video for a track.
+type TrackMV struct {
+	MVID     string `json:"mvId"`
+	Title    string `json:"title,omitempty"`
+	Artist   string `json:"artist,omitempty"`
+	CoverURL string `json:"coverUrl,omitempty"`
+	URL      string `json:"url"`
+	Quality  int    `json:"quality,omitempty"`
+	Duration int64  `json:"duration,omitempty"`
 }

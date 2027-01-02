@@ -56,6 +56,12 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 	if a.profile != nil && song.Source == accountSource() && accountExtensions().Together != nil {
 		next = append([]menuAction{a.togetherAction(*t)}, next...)
 	}
+	if a.canSimilarRoam(t) {
+		next = append(next, menuAction{label: "以此歌漫游", icon: iconRadio, do: func() { a.startSimilarRoam(song) }})
+	}
+	if a.canOpenTrackMV(t) {
+		next = append(next, menuAction{label: "播放 MV", icon: iconPlay, do: func() { a.openTrackMV(song) }})
+	}
 	copies := []menuAction{
 		{label: "复制歌名", icon: iconCopy, do: func() { copyText(song.Name) }},
 		{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(song.Name + " - " + song.ArtistNames()) }},
@@ -73,6 +79,11 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 		files = append(files, a.saveAction(song))
 	}
 	files = append(files, menuAction{label: "下载歌词", icon: iconLyrics, do: func() { a.openLyricDownload(song) }})
+	if a.pl != nil {
+		if cur := a.pl.Current(); cur != nil && cur.Key() == song.Key() && cur.LocalPath == song.LocalPath && a.canOpenLyricCard() {
+			files = append(files, menuAction{label: "生成歌词卡片", icon: iconImage, do: a.openLyricCard})
+		}
+	}
 	files = append(files, a.ownLyricsActions(song)...)
 	if t.Album.ImageURL != "" {
 		files = append(files, a.coverAction(t))
@@ -100,14 +111,20 @@ func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]
 	if label, do := a.dislikeKind(t); do != nil {
 		groups = append(groups, []menuAction{{label: label, icon: iconTrash, do: do}})
 	}
+	var cloudActs []menuAction
+	if a.canCloudMatch(t) {
+		cloudActs = append(cloudActs, menuAction{label: "匹配歌曲信息", icon: iconSearch, do: func() { a.openCloudMatch(song) }})
+	}
 	// On the drive's page, a song of the drive can leave it (#75).
 	if a.route.page == pageCloud {
 		if _, ok := a.cloud.drive.File(*t); ok {
-			song := *t
-			groups = append(groups, []menuAction{{label: "从云盘删除", icon: iconTrash, danger: true, do: func() {
+			cloudActs = append(cloudActs, menuAction{label: "从云盘删除", icon: iconTrash, danger: true, do: func() {
 				a.confirmCloudDelete([]music.Track{song})
-			}}})
+			}})
 		}
+	}
+	if len(cloudActs) > 0 {
+		groups = append(groups, cloudActs)
 	}
 	return groups
 }

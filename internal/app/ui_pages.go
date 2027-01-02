@@ -96,6 +96,7 @@ func (a *app) homePage() {
 				// The sections, in the order the listener chose, those hidden
 				// left out (#228).
 				ui.For(ui.NewMemoFunc(now(a.homeSections), slices.Equal[[]string]), func(id string) string { return id }, a.homeSection)
+				a.newReleasesSection()
 			})
 		}
 	})

@@ -410,6 +410,12 @@ type app struct {
 	queueAdding   bool         // the queue's drawer of playlists to add it to is open
 	radar         radarState   // NetEase's radars on the home page
 	lyricDownload lyricDownloadState
+	lyricCard     lyricCardState
+	similarRoam   similarRoamState
+	cloudMatch    cloudMatchState
+	liveCount     liveCountState
+	newReleases   newReleasesState
+	playlistPlaza playlistPlazaState
 	progressAt    progressShown // what the taskbar button last showed of the song
 }
 
@@ -617,6 +623,7 @@ func Run() error {
 			a.remember(m, played, ended)
 			if ended {
 				a.together.natural = true
+				a.tryAutoContinueSimilar()
 			}
 		}
 		a.pl.Leaving = a.noteSpot

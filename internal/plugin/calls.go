@@ -44,7 +44,8 @@ func share(method string) bool {
 		"cloudy.messages.send", "cloudy.messages.read",
 		"cloudy.together.create", "cloudy.together.accept", "cloudy.together.invite", "cloudy.together.heartbeat",
 		"cloudy.together.send", "cloudy.together.replace", "cloudy.together.end",
-		"cloudy.cloud.delete", "cloudy.cloud.upload", "cloudy.scrobble.start", "cloudy.scrobble.end":
+		"cloudy.cloud.delete", "cloudy.cloud.upload", "cloudy.scrobble.start", "cloudy.scrobble.end",
+		"cloudy.extras.cloudMatch":
 		return false
 	}
 	return true

@@ -91,7 +91,14 @@ func (a *app) commentsFor(tr *music.Track) *commentState {
 	cs := &a.comments
 	if cs.track != tr.Key() {
 		*cs = commentState{track: tr.Key(), source: tr.Source, thread: tr.Thread}
-		a.loadComments(cs)
+		if a.liveCount.sorts != nil {
+			delete(a.liveCount.sorts, commentSortKey(cs))
+		}
+		if a.commentSortSupported(cs) {
+			a.loadSortedComments(cs, commentSortRecommend, false)
+		} else {
+			a.loadComments(cs)
+		}
 	}
 	return cs
 }
@@ -106,7 +113,7 @@ func (a *app) loadComments(cs *commentState) {
 	go func() {
 		page, err := threadComments(source, thread, offset, commentPage)
 		a.post(func() {
-			if cs.thread != thread {
+			if cs.thread != thread || cs.source != source || a.commentSortActive(cs) {
 				return
 			}
 			cs.loading = false
@@ -491,7 +498,7 @@ func (a *app) commentsBody(cs *commentState) {
 			ui.Column().Style(s.Grow(1), centered, s.Gap(14)).Children(func() {
 				if k.err != "" {
 					ui.Text(k.err).Style(s.FontSize(15), s.TextColor(ink.Alpha(0.5)))
-					pillButton(iconComment, "重试", ink.Alpha(0.14), ink).OnClick(func() { a.loadComments(cs) })
+					pillButton(iconComment, "重试", ink.Alpha(0.14), ink).OnClick(func() { a.loadMoreComments(cs) })
 					return
 				}
 				ui.Icon(iconComment).Style(square(40), s.TextColor(ink.Alpha(0.3)))
@@ -616,7 +623,7 @@ func (a *app) latestComments(cs *commentState) {
 			case k.err != "":
 				ui.ButtonBase().Label("重试").Style(s.Padding(6, 14), s.Radius(999), s.Background(ink.Alpha(0.1))).Children(func() {
 					ui.Text("加载失败，点按重试").Style(s.FontSize(12.5), s.TextColor(ink.Alpha(0.7)))
-				}).OnClick(func() { a.loadComments(cs) })
+				}).OnClick(func() { a.loadMoreComments(cs) })
 			case !k.more:
 				ui.Text("没有更多评论了").Style(s.FontSize(12), s.TextColor(ink.Alpha(0.35)))
 			}
@@ -633,7 +640,7 @@ func (a *app) latestComments(cs *commentState) {
 		return 0
 	}), func(ask, _ int) {
 		if ask > 0 {
-			a.loadComments(cs)
+			a.loadMoreComments(cs)
 		}
 	})
 }
