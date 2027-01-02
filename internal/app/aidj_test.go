@@ -515,7 +515,7 @@ func TestAIDJFrequencyAndDuckSettingsUI(t *testing.T) {
 	// Playback settings page displays Private DJ diagnostics, frequency picker, and ducking slider.
 	a.settingsView.open = true
 	a.settingsView.tab = settingsPlayback
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := ui.NewTester(a.view, 1200, 1200)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	for _, want := range []string{"私人DJ", "可用性状态", "解读频率", "人声压低力度"} {
